@@ -1,0 +1,58 @@
+// Messages between the browser and the RealtimeHub Durable Object.
+//
+// A hub serves one scope: `deployment` (everyone signed in) or `site:<id>` (people with
+// access to that site). The server never sends data over the socket, only which topics
+// changed; the browser re-fetches those with remote functions, so every read still goes
+// through the same permission checks.
+
+export type Scope = 'deployment' | `site:${string}`;
+
+export interface PresenceEntry {
+	userId: string;
+	name: string;
+	color: string;
+	/** Path the person is looking at, e.g. `/s/abc/people`. */
+	location: string | null;
+	/** What they are working on within the page, e.g. `item:123` or `field:title`. */
+	focus: string | null;
+}
+
+export type ServerMessage =
+	| { type: 'hello'; you: { userId: string; connectionId: string }; presence: PresenceEntry[] }
+	| { type: 'presence'; presence: PresenceEntry[] }
+	| { type: 'changed'; topics: string[]; by: string | null }
+	/** The person's access changed: the client should refetch and reconnect. */
+	| { type: 'access-changed' };
+
+export type ClientMessage = { type: 'presence'; location: string | null; focus: string | null };
+
+export const PING = 'ping';
+export const PONG = 'pong';
+
+/** Topic names. Site topics are published to that site's hub, the rest to `deployment`. */
+export const topics = {
+	sites: 'sites',
+	branding: 'branding',
+	users: 'users',
+	invites: 'invites',
+	audit: 'audit',
+	siteMembers: (siteId: string) => `site:${siteId}:members`
+};
+
+const COLORS = [
+	'#e11d48',
+	'#d97706',
+	'#16a34a',
+	'#0891b2',
+	'#2563eb',
+	'#7c3aed',
+	'#c026d3',
+	'#ea580c'
+];
+
+/** A stable color per person, for avatars and cursors. */
+export function colorFor(userId: string): string {
+	let h = 0;
+	for (const ch of userId) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+	return COLORS[h % COLORS.length];
+}

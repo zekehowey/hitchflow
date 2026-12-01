@@ -15,7 +15,7 @@ import CircleIcon from 'phosphor-svelte/lib/Circle';
 import CopyIcon from 'phosphor-svelte/lib/Copy';
 import CubeIcon from 'phosphor-svelte/lib/Cube';
 import DatabaseIcon from 'phosphor-svelte/lib/Database';
-import DotsThreeIcon from 'phosphor-svelte/lib/DotsThree';
+import DotsThreeOutlineIcon from 'phosphor-svelte/lib/DotsThreeOutline';
 import FileTextIcon from 'phosphor-svelte/lib/FileText';
 import GearIcon from 'phosphor-svelte/lib/Gear';
 import GlobeIcon from 'phosphor-svelte/lib/Globe';
@@ -78,7 +78,7 @@ export default {
 	MinusIcon: MinusIcon,
 	MonitorIcon: MonitorIcon,
 	MoonIcon: MoonIcon,
-	MoreHorizontalIcon: DotsThreeIcon,
+	MoreHorizontalIcon: DotsThreeOutlineIcon,
 	OctagonXIcon: XCircleIcon,
 	PaletteIcon: PaletteIcon,
 	PanelLeftIcon: SidebarIcon,

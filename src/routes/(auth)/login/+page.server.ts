@@ -5,6 +5,8 @@ import { passwordPepper } from '#lib/server/secrets.js';
 import { hashPassword, verifyPassword } from '#lib/server/auth/password.js';
 import { createSession } from '#lib/server/auth/session.js';
 import { formText } from '#lib/server/forms.js';
+import { clear, hit, limited, SIGN_IN } from '#lib/server/throttle.js';
+import { audit } from '#lib/server/audit.js';
 import type { Actions, PageServerLoad } from './$types';
 
 /** Only same-site paths, so the login page cannot be used as an open redirect. */
@@ -32,6 +34,19 @@ export const actions: Actions = {
 		const fail401 = () => fail(401, { email, error: 'Email or password is incorrect.' });
 		if (!email || !password) return fail401();
 
+		const ip = getClientAddress();
+		const emailKey = SIGN_IN.emailKey(email);
+		const ipKey = SIGN_IN.ipKey(ip);
+		if (
+			(await limited(locals.db, emailKey, SIGN_IN.maxPerEmail)) ||
+			(await limited(locals.db, ipKey, SIGN_IN.maxPerIp))
+		) {
+			return fail(429, {
+				email,
+				error: 'Too many attempts. Wait 15 minutes, or ask an admin to reset your password.'
+			});
+		}
+
 		const pepper = await passwordPepper();
 		const user = await locals.db
 			.select({
@@ -47,7 +62,22 @@ export const actions: Actions = {
 		// Spend the same time whether or not the account exists.
 		dummyHash ??= hashPassword('not-a-real-password', pepper);
 		const ok = await verifyPassword(password, pepper, user?.hash ?? (await dummyHash));
-		if (!user || !user.hash || !ok || user.disabledAt) return fail401();
+		if (!user || !user.hash || !ok || user.disabledAt) {
+			const [byEmail] = await Promise.all([
+				hit(locals.db, emailKey, SIGN_IN.windowMs),
+				hit(locals.db, ipKey, SIGN_IN.windowMs)
+			]);
+			if (byEmail.count === SIGN_IN.maxPerEmail) {
+				await audit(locals.db, {
+					actorUserId: user?.id ?? null,
+					action: 'signin.locked',
+					target: email,
+					ip
+				});
+			}
+			return fail401();
+		}
+		await clear(locals.db, emailKey);
 
 		await createSession(locals.db, cookies, url, user.id, {
 			ip: getClientAddress(),

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { deserialize } from '$app/forms';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import Icon from '#lib/components/icon.svelte';
@@ -22,19 +21,10 @@
 		body.set('slot', slot);
 		body.set('file', file);
 		try {
-			const response = await fetch('?/upload', {
-				method: 'POST',
-				body,
-				headers: { 'x-sveltekit-action': 'true' }
-			});
-			const result = deserialize(await response.text());
-			if (result.type === 'success' && result.data?.uploaded) {
-				value = (result.data.uploaded as { id: string }).id;
-			} else if (result.type === 'failure') {
-				toast.error(typeof result.data?.error === 'string' ? result.data.error : 'Upload failed.');
-			} else {
-				toast.error('Upload failed.');
-			}
+			const response = await fetch('/api/brand-assets', { method: 'POST', body });
+			const result = await response.json<{ id?: string; message?: string }>();
+			if (response.ok && result.id) value = result.id;
+			else toast.error(result.message ?? 'Upload failed.');
 		} finally {
 			uploading = false;
 			input.value = '';
