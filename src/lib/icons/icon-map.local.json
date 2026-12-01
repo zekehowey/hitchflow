@@ -1,0 +1,62 @@
+{
+	"BoxIcon": {
+		"tabler": "IconBox",
+		"hugeicons": "PackageIcon",
+		"phosphor": "CubeIcon",
+		"remixicon": "RiBox3Line"
+	},
+	"DatabaseIcon": {
+		"tabler": "IconDatabase",
+		"hugeicons": "DatabaseIcon",
+		"phosphor": "DatabaseIcon",
+		"remixicon": "RiDatabase2Line"
+	},
+	"KeyIcon": {
+		"tabler": "IconKey",
+		"hugeicons": "Key01Icon",
+		"phosphor": "KeyIcon",
+		"remixicon": "RiKey2Line"
+	},
+	"LayersIcon": {
+		"tabler": "IconStack2",
+		"hugeicons": "Layers01Icon",
+		"phosphor": "StackIcon",
+		"remixicon": "RiStackLine"
+	},
+	"Redo2Icon": {
+		"tabler": "IconArrowForwardUp",
+		"hugeicons": "RedoIcon",
+		"phosphor": "ArrowUUpRightIcon",
+		"remixicon": "RiArrowGoForwardLine"
+	},
+	"RotateCcwIcon": {
+		"tabler": "IconRotate",
+		"hugeicons": "RotateLeft01Icon",
+		"phosphor": "ArrowCounterClockwiseIcon",
+		"remixicon": "RiArrowGoBackLine"
+	},
+	"ShuffleIcon": {
+		"tabler": "IconArrowsShuffle",
+		"hugeicons": "ShuffleIcon",
+		"phosphor": "ShuffleIcon",
+		"remixicon": "RiShuffleLine"
+	},
+	"TypeIcon": {
+		"tabler": "IconTypography",
+		"hugeicons": "TextFontIcon",
+		"phosphor": "TextAaIcon",
+		"remixicon": "RiFontSize"
+	},
+	"Undo2Icon": {
+		"tabler": "IconArrowBackUp",
+		"hugeicons": "UndoIcon",
+		"phosphor": "ArrowUUpLeftIcon",
+		"remixicon": "RiArrowGoBackLine"
+	},
+	"UsersIcon": {
+		"tabler": "IconUsers",
+		"hugeicons": "UserMultipleIcon",
+		"phosphor": "UsersIcon",
+		"remixicon": "RiGroupLine"
+	}
+}

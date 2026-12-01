@@ -1,0 +1,21 @@
+# Package Managers
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
+bun.lock
+bun.lockb
+
+# Miscellaneous
+/static/
+
+# Vendored from shadcn-svelte (scripts/sync-shadcn.mjs) and generated files: keep them byte-identical
+src/lib/components/ui/
+src/lib/theme/upstream/
+src/lib/theme/styles/style-*.css
+src/lib/icons/sets/
+src/lib/icons/icon-map.json
+src/lib/icons/names.ts
+src/lib/theme/assets.ts
+migrations/meta/
+worker-configuration.d.ts
+PLAN.md
