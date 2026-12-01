@@ -383,9 +383,9 @@ Field data is stored as JSON with generated columns and indexes for name, slug, 
 
 ## 8. Auth and security
 
-- **First run.** `/setup` asks for the `APP_SECRET` value entered at deploy time, so a stranger cannot claim a fresh deployment. It then creates the owner account.
+- **First run.** `/setup` creates the owner account and is closed once any account exists. Whoever opens a fresh deployment first becomes the owner, so the deployer should do this right after deploying.
 - **Invites.** Single-use, expiring links that the admin copies and sends. The recipient sets a password or registers a passkey.
-- **Passwords.** PBKDF2-SHA256 through WebCrypto at 600,000 iterations (about 100 ms of CPU in workerd), with a per-user salt and a pepper derived from `APP_SECRET`. The iteration count is stored per hash.
+- **Passwords.** PBKDF2-SHA256 through WebCrypto at 100,000 iterations (the most Cloudflare's production runtime allows), with a per-user salt and a pepper derived from `APP_SECRET`. The iteration count is stored per hash.
 - **Passkeys.** WebAuthn.
 - **Sessions.** Random tokens stored hashed in D1, in a `__Host-` cookie that is HttpOnly, Secure and SameSite=Lax, with 30-day idle and 90-day absolute expiry. State-changing requests require a matching Origin (SvelteKit's built-in check).
 - **Login throttling** per account and per address.
@@ -399,7 +399,7 @@ Field data is stored as JSON with generated columns and indexes for name, slug, 
 
 - The README carries a Deploy to Cloudflare button. Cloudflare clones the repo into the deployer's GitHub or GitLab account, provisions D1, R2 and the Durable Objects from `wrangler.jsonc`, and prompts for `APP_SECRET` (declared in `.dev.vars.example`, described in `package.json` under `cloudflare.bindings`).
 - The `deploy` script applies D1 migrations by binding name, then runs `wrangler deploy`, so upgrades migrate automatically.
-- After deploy: open the Worker URL, enter `APP_SECRET`, create the owner, paste a Webflow token. The setup wizard lists the exact scopes to tick when generating the token.
+- After deploy: open the Worker URL, create the owner, paste a Webflow token. The setup wizard lists the exact scopes to tick when generating the token.
 - **Updates.** The deployer's copy is a clone, not a fork. The repo ships a GitHub Action that pulls upstream releases into the clone on request, which triggers a Workers Build.
 - **Prerequisites:** the repository must be public (it is private today), and the deploying account needs the Workers Paid plan with R2 enabled.
 - `wrangler.jsonc` ships placeholder resource IDs, the pattern Cloudflare's own templates use; the button creates the D1 database and R2 bucket and rewrites them in the deployer's copy.
@@ -454,7 +454,7 @@ These are settled in phase 0, before feature work depends on them.
 
 | Risk | Spike | Fallback |
 | --- | --- | --- |
-| ~~Password hashing exceeds the CPU limit~~ | **Done.** 600k-iteration PBKDF2 costs about 100 ms CPU in workerd: fine on the paid plan | n/a |
+| ~~Password hashing exceeds the CPU limit~~ | **Done.** Production Workers cap PBKDF2 at 100,000 iterations (found on the first real deploy; local workerd has no cap); 100k costs about 17 ms CPU | n/a |
 | ~~The sandboxed proxy breaks real Webflow sites~~ | **Done.** 7 of 7 production Webflow sites render faithfully in an opaque-origin sandbox with storage shims; same-site navigation stays proxied. Needed: www/apex as one site, start the agent on DOMContentLoaded, a `history` shim for embedded single-page apps | Embed mode stays a phase 6 fallback |
 | ~~SvelteKit adapter and Durable Object or Workflow exports~~ | **Done.** Wrapper entry works under `wrangler dev` on the production build (DO RPC, Workflow instances completing, alarm-started Workflow, cron); dev mode works via the sibling runtime Worker | n/a |
 | Deploy button does not provision everything in `wrangler.jsonc` | **Open:** needs a public repo and a Cloudflare account. Config follows Cloudflare's own templates (placeholder IDs, migrations in the deploy script) | First-run wizard creates missing resources through documented manual steps |
