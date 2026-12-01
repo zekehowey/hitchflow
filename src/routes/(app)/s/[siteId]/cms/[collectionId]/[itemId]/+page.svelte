@@ -35,7 +35,9 @@
 
 	const result = $derived(getItem({ siteId, collectionId, itemId }));
 	const data = $derived(result.current);
-	const access = $derived(data?.access ?? { edit: false, publish: false, delete: false });
+	const access = $derived(
+		data?.rights ?? { edit: false, publish: false, archive: false, delete: false, why: {} }
+	);
 	const collectionName = $derived(
 		data?.collection.displayName ??
 			listCollections(siteId).current?.collections.find((c) => c.id === collectionId)
@@ -74,7 +76,7 @@
 	const realtime = getRealtime();
 	live(
 		() => realtime.site,
-		() => [topics.collection(siteId, collectionId)],
+		() => [topics.collection(siteId, collectionId), topics.roles(siteId)],
 		() => result.refresh()
 	);
 
@@ -222,6 +224,7 @@
 					{busy}
 					canSave={editor.dirty}
 					canPublish={access.publish && !data.item.isArchived}
+					canQueue={access.publish}
 				/>
 			{:else}
 				<Badge variant="outline" class="gap-1">
@@ -256,6 +259,8 @@
 							{siteId}
 							names={data.refs}
 							canEdit={access.edit}
+							modes={data.modes}
+							richText={data.rights.richText}
 							{others}
 							onFocusField={focusField}
 						/>
@@ -294,6 +299,10 @@
 										</dd>
 									</div>
 								{/each}
+								<div class="flex justify-between gap-3">
+									<dt class="text-muted-foreground">Item ID</dt>
+									<dd><code class="text-xs select-all">{data.item.id}</code></dd>
+								</div>
 							{:else}
 								{#each { length: 4 } as _, i (i)}
 									<div class="flex justify-between">
@@ -302,7 +311,7 @@
 								{/each}
 							{/if}
 						</dl>
-						{#if data && (access.edit || access.publish || access.delete)}
+						{#if data && (access.edit || access.publish || access.archive || access.delete)}
 							<DropdownMenu.Root>
 								<DropdownMenu.Trigger>
 									{#snippet child({ props })}
@@ -317,20 +326,22 @@
 											<Icon name="EyeOffIcon" />Unpublish
 										</DropdownMenu.Item>
 									{/if}
-									{#if access.edit && !data.item.isArchived}
-										{#if data.item.isDraft}
+									{#if !data.item.isArchived}
+										{#if data.item.isDraft && access.publish}
 											<DropdownMenu.Item onSelect={() => act('ready')}>
 												<Icon name="ClockIcon" />Queue for next publish
 											</DropdownMenu.Item>
-										{:else}
+										{:else if !data.item.isDraft && access.edit}
 											<DropdownMenu.Item onSelect={() => act('draft')}>
 												<Icon name="PencilIcon" />Set to draft
 											</DropdownMenu.Item>
 										{/if}
-										<DropdownMenu.Item onSelect={() => act('archive')}>
-											<Icon name="ArchiveIcon" />Archive
-										</DropdownMenu.Item>
-									{:else if access.edit}
+										{#if access.archive}
+											<DropdownMenu.Item onSelect={() => act('archive')}>
+												<Icon name="ArchiveIcon" />Archive
+											</DropdownMenu.Item>
+										{/if}
+									{:else if access.archive}
 										<DropdownMenu.Item onSelect={() => act('unarchive')}>
 											<Icon name="ArchiveRestoreIcon" />Restore from archive
 										</DropdownMenu.Item>

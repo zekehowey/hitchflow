@@ -37,6 +37,8 @@ export const topics = {
 	invites: 'invites',
 	audit: 'audit',
 	siteMembers: (siteId: string) => `site:${siteId}:members`,
+	roles: (siteId: string) => `site:${siteId}:roles`,
+	groups: 'groups',
 	/** The site's collections, their item counts and the sync status. */
 	cms: (siteId: string) => `site:${siteId}:cms`,
 	/** A collection's items; item changes publish `…:item:<id>` beneath it. */

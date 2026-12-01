@@ -1,0 +1,376 @@
+// The permission model, shared by server checks and the UI (which only hides what the server
+// would refuse anyway). Pure functions, no I/O.
+//
+// A role is a policy: which modules someone may use, what they may do on the site, and, per CMS
+// collection, what they may see and do down to single fields and items. A person can hold several
+// roles on a site (directly and through groups); their effective policy is the union: anything any
+// of their roles allows is allowed. To restrict someone, give them a narrower role.
+
+export type Access = 'none' | 'view' | 'edit';
+export type FieldMode = 'hidden' | 'read' | 'edit';
+/** direct: save and publish freely; approval: changes wait for a reviewer; draft: drafts only. */
+export type WriteMode = 'direct' | 'approval' | 'draft';
+
+export type ItemScope =
+	| { kind: 'all' }
+	/** Items this person created in Hitchflow. */
+	| { kind: 'own' }
+	/** Items whose field equals a value (an option id, a referenced item id, or text). */
+	| { kind: 'match'; field: string; value: string };
+
+export interface RichTextRules {
+	headings: boolean;
+	images: boolean;
+	embeds: boolean;
+}
+
+export interface CollectionRule {
+	access: Access;
+	create: boolean;
+	publish: boolean;
+	archive: boolean;
+	delete: boolean;
+	writeMode: WriteMode;
+	/** Which items are visible and editable. Several scopes combine with OR. */
+	items: ItemScope[];
+	/** Per field slug; fields not listed follow the collection's access. */
+	fields: Record<string, FieldMode>;
+	/** Most items this person may create in the collection; null for no limit. */
+	maxItems: number | null;
+	richText: RichTextRules;
+}
+
+export const MODULES = ['cms', 'assets', 'pages', 'forms', 'review'] as const;
+export type Module = (typeof MODULES)[number];
+
+export interface Policy {
+	modules: Record<Module, boolean>;
+	/** Add, remove and re-role people on the site. */
+	people: boolean;
+	/** Create and edit the site's roles. */
+	roles: boolean;
+	/** Run a full sync from Webflow. */
+	sync: boolean;
+	/** Publish the whole site (phase 3). */
+	publishSite: boolean;
+	cms: { default: CollectionRule; collections: Record<string, CollectionRule> };
+}
+
+export const PRESETS = ['manager', 'editor', 'author', 'reviewer', 'viewer'] as const;
+export type Preset = (typeof PRESETS)[number];
+
+export const PRESET_INFO: Record<Preset, { label: string; description: string }> = {
+	manager: {
+		label: 'Site manager',
+		description: 'Everything on this site, including its people and roles.'
+	},
+	editor: { label: 'Editor', description: 'Edits and publishes all content. Cannot delete.' },
+	author: {
+		label: 'Author',
+		description: 'Creates items and edits their own, as drafts for someone else to publish.'
+	},
+	reviewer: { label: 'Reviewer', description: 'Reads content and leaves comments.' },
+	viewer: { label: 'Viewer', description: 'Read-only access to this site.' }
+};
+
+const ALL: ItemScope[] = [{ kind: 'all' }];
+const richAll: RichTextRules = { headings: true, images: true, embeds: true };
+
+export function rule(overrides: Partial<CollectionRule> = {}): CollectionRule {
+	return {
+		access: 'none',
+		create: false,
+		publish: false,
+		archive: false,
+		delete: false,
+		writeMode: 'direct',
+		items: ALL,
+		fields: {},
+		maxItems: null,
+		richText: richAll,
+		...overrides
+	};
+}
+
+const modules = (on: Partial<Record<Module, boolean>>): Record<Module, boolean> => ({
+	cms: false,
+	assets: false,
+	pages: false,
+	forms: false,
+	review: false,
+	...on
+});
+
+export function presetPolicy(preset: Preset | 'admin'): Policy {
+	const allModules = modules({ cms: true, assets: true, pages: true, forms: true, review: true });
+	switch (preset) {
+		case 'admin':
+		case 'manager':
+			return {
+				modules: allModules,
+				people: true,
+				roles: true,
+				sync: true,
+				publishSite: true,
+				cms: {
+					default: rule({
+						access: 'edit',
+						create: true,
+						publish: true,
+						archive: true,
+						delete: true
+					}),
+					collections: {}
+				}
+			};
+		case 'editor':
+			return {
+				modules: allModules,
+				people: false,
+				roles: false,
+				sync: false,
+				publishSite: true,
+				cms: {
+					default: rule({ access: 'edit', create: true, publish: true, archive: true }),
+					collections: {}
+				}
+			};
+		case 'author':
+			return {
+				modules: modules({ cms: true, assets: true, review: true }),
+				people: false,
+				roles: false,
+				sync: false,
+				publishSite: false,
+				cms: {
+					default: rule({
+						access: 'edit',
+						create: true,
+						writeMode: 'draft',
+						items: [{ kind: 'own' }]
+					}),
+					collections: {}
+				}
+			};
+		case 'reviewer':
+			return {
+				modules: modules({ cms: true, review: true }),
+				people: false,
+				roles: false,
+				sync: false,
+				publishSite: false,
+				cms: { default: rule({ access: 'view' }), collections: {} }
+			};
+		case 'viewer':
+			return {
+				modules: modules({ cms: true, pages: true, review: true }),
+				people: false,
+				roles: false,
+				sync: false,
+				publishSite: false,
+				cms: { default: rule({ access: 'view' }), collections: {} }
+			};
+	}
+}
+
+/** A policy that allows nothing: the starting point for merging. */
+export function emptyPolicy(): Policy {
+	return {
+		modules: modules({}),
+		people: false,
+		roles: false,
+		sync: false,
+		publishSite: false,
+		cms: { default: rule(), collections: {} }
+	};
+}
+
+const ACCESS_ORDER: Access[] = ['none', 'view', 'edit'];
+const FIELD_ORDER: FieldMode[] = ['hidden', 'read', 'edit'];
+const WRITE_ORDER: WriteMode[] = ['draft', 'approval', 'direct'];
+const most = <T>(order: T[], a: T, b: T) => (order.indexOf(a) >= order.indexOf(b) ? a : b);
+
+function sameScope(a: ItemScope, b: ItemScope) {
+	return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** The union of two collection rules: whatever either allows. */
+export function mergeRules(a: CollectionRule, b: CollectionRule): CollectionRule {
+	if (a.access === 'none') return b;
+	if (b.access === 'none') return a;
+	const items =
+		a.items.some((s) => s.kind === 'all') || b.items.some((s) => s.kind === 'all')
+			? ALL
+			: [...a.items, ...b.items.filter((s) => !a.items.some((x) => sameScope(x, s)))];
+	const fields: Record<string, FieldMode> = {};
+	const fallbackA: FieldMode = a.access === 'edit' ? 'edit' : 'read';
+	const fallbackB: FieldMode = b.access === 'edit' ? 'edit' : 'read';
+	for (const slug of new Set([...Object.keys(a.fields), ...Object.keys(b.fields)])) {
+		fields[slug] = most(FIELD_ORDER, a.fields[slug] ?? fallbackA, b.fields[slug] ?? fallbackB);
+	}
+	return {
+		access: most(ACCESS_ORDER, a.access, b.access),
+		create: a.create || b.create,
+		publish: a.publish || b.publish,
+		archive: a.archive || b.archive,
+		delete: a.delete || b.delete,
+		writeMode: most(WRITE_ORDER, a.writeMode, b.writeMode),
+		items,
+		fields,
+		maxItems: a.maxItems === null || b.maxItems === null ? null : Math.max(a.maxItems, b.maxItems),
+		richText: {
+			headings: a.richText.headings || b.richText.headings,
+			images: a.richText.images || b.richText.images,
+			embeds: a.richText.embeds || b.richText.embeds
+		}
+	};
+}
+
+export function collectionRule(policy: Policy, collectionId: string): CollectionRule {
+	return policy.cms.collections[collectionId] ?? policy.cms.default;
+}
+
+export function mergePolicies(policies: Policy[]): Policy {
+	return policies.reduce((acc, p) => {
+		const ids = new Set([...Object.keys(acc.cms.collections), ...Object.keys(p.cms.collections)]);
+		const collections: Record<string, CollectionRule> = {};
+		for (const id of ids)
+			collections[id] = mergeRules(collectionRule(acc, id), collectionRule(p, id));
+		return {
+			modules: Object.fromEntries(
+				MODULES.map((m) => [m, acc.modules[m] || p.modules[m]])
+			) as Record<Module, boolean>,
+			people: acc.people || p.people,
+			roles: acc.roles || p.roles,
+			sync: acc.sync || p.sync,
+			publishSite: acc.publishSite || p.publishSite,
+			cms: { default: mergeRules(acc.cms.default, p.cms.default), collections }
+		};
+	}, emptyPolicy());
+}
+
+/** How a field may be used under a rule. Name and slug are never hidden from someone who can see items. */
+export function fieldMode(r: CollectionRule, slug: string): FieldMode {
+	if (r.access === 'none') return 'hidden';
+	const mode = r.fields[slug] ?? (r.access === 'edit' ? 'edit' : 'read');
+	if (r.access === 'view' && mode === 'edit') return 'read';
+	if (slug === 'name' && mode === 'hidden') return 'read';
+	return mode;
+}
+
+export type CmsAction = 'view' | 'edit' | 'create' | 'publish' | 'archive' | 'delete';
+
+export interface Decision {
+	ok: boolean;
+	/** Why, in words someone can act on (shown on refusals and disabled buttons). */
+	reason: string;
+}
+
+const VERBS: Record<CmsAction, string> = {
+	view: 'see',
+	edit: 'edit items in',
+	create: 'create items in',
+	publish: 'publish items in',
+	archive: 'archive items in',
+	delete: 'delete items in'
+};
+
+/** Whether a policy allows a CMS action on a collection, and why. */
+export function canCms(
+	policy: Policy,
+	action: CmsAction,
+	collectionId: string,
+	name = 'this collection'
+): Decision {
+	if (!policy.modules.cms) return { ok: false, reason: 'Your role does not include the CMS.' };
+	const r = collectionRule(policy, collectionId);
+	const deny = (why: string) => ({
+		ok: false,
+		reason: `Your role can't ${VERBS[action]} ${name}${why}.`
+	});
+	if (r.access === 'none') return deny('');
+	if (action === 'view') return { ok: true, reason: '' };
+	if (r.access !== 'edit') return deny(' (read-only)');
+	if (action === 'edit') return { ok: true, reason: '' };
+	if (action === 'publish' && r.writeMode !== 'direct') {
+		return deny(r.writeMode === 'draft' ? ' (drafts only)' : ' (changes need approval)');
+	}
+	return r[action] ? { ok: true, reason: '' } : deny('');
+}
+
+/** The rights the UI needs for one collection. */
+export interface CollectionRights {
+	view: boolean;
+	edit: boolean;
+	create: boolean;
+	publish: boolean;
+	archive: boolean;
+	delete: boolean;
+	writeMode: WriteMode;
+	richText: RichTextRules;
+	/** Reasons for anything refused, by action. */
+	why: Partial<Record<CmsAction, string>>;
+}
+
+export function collectionRights(
+	policy: Policy,
+	collectionId: string,
+	name?: string
+): CollectionRights {
+	const actions: CmsAction[] = ['view', 'edit', 'create', 'publish', 'archive', 'delete'];
+	const decisions = Object.fromEntries(
+		actions.map((a) => [a, canCms(policy, a, collectionId, name)])
+	) as Record<CmsAction, Decision>;
+	const r = collectionRule(policy, collectionId);
+	return {
+		view: decisions.view.ok,
+		edit: decisions.edit.ok,
+		create: decisions.create.ok,
+		publish: decisions.publish.ok,
+		archive: decisions.archive.ok,
+		delete: decisions.delete.ok,
+		writeMode: r.writeMode,
+		richText: r.richText,
+		why: Object.fromEntries(
+			actions.filter((a) => !decisions[a].ok).map((a) => [a, decisions[a].reason])
+		)
+	};
+}
+
+/** Reads a stored policy, filling anything missing (policies saved by older versions). */
+export function normalizePolicy(raw: unknown, base: Preset = 'viewer'): Policy {
+	const fallback = presetPolicy(base);
+	if (!raw || typeof raw !== 'object') return fallback;
+	const p = raw as Partial<Policy>;
+	const fixRule = (r: Partial<CollectionRule> | undefined, d: CollectionRule): CollectionRule => ({
+		...d,
+		...(r ?? {}),
+		items: Array.isArray(r?.items) && r.items.length ? r.items : d.items,
+		fields: { ...(r?.fields ?? {}) },
+		richText: { ...d.richText, ...(r?.richText ?? {}) }
+	});
+	const def = fixRule(p.cms?.default, fallback.cms.default);
+	return {
+		modules: { ...fallback.modules, ...(p.modules ?? {}) },
+		people: p.people ?? fallback.people,
+		roles: p.roles ?? fallback.roles,
+		sync: p.sync ?? fallback.sync,
+		publishSite: p.publishSite ?? fallback.publishSite,
+		cms: {
+			default: def,
+			collections: Object.fromEntries(
+				Object.entries(p.cms?.collections ?? {}).map(([id, r]) => [id, fixRule(r, def)])
+			)
+		}
+	};
+}
+
+/** Counts tags a rich text rule forbids, to refuse new ones while keeping what was already there. */
+export function richTextViolations(html: string, rules: RichTextRules) {
+	const count = (re: RegExp) => (html.match(re) ?? []).length;
+	return {
+		headings: rules.headings ? 0 : count(/<h[1-6][\s>]/gi),
+		images: rules.images ? 0 : count(/<figure[^>]*figure-type-image|<img[\s>]/gi),
+		embeds: rules.embeds ? 0 : count(/class="[^"]*w-embed|<iframe[\s>]|<wf-component[\s>]/gi)
+	};
+}

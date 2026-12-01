@@ -21,6 +21,7 @@ import ClockIcon from '@lucide/svelte/icons/clock';
 import CopyIcon from '@lucide/svelte/icons/copy';
 import DatabaseIcon from '@lucide/svelte/icons/database';
 import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
+import EyeIcon from '@lucide/svelte/icons/eye';
 import EyeOffIcon from '@lucide/svelte/icons/eye-off';
 import FileTextIcon from '@lucide/svelte/icons/file-text';
 import GlobeIcon from '@lucide/svelte/icons/globe';
@@ -100,6 +101,7 @@ export default {
 	CopyIcon: CopyIcon,
 	DatabaseIcon: DatabaseIcon,
 	ExternalLinkIcon: ExternalLinkIcon,
+	EyeIcon: EyeIcon,
 	EyeOffIcon: EyeOffIcon,
 	FileTextIcon: FileTextIcon,
 	GlobeIcon: GlobeIcon,

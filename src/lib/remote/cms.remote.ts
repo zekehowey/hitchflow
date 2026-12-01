@@ -5,7 +5,18 @@ import { command, query, getRequestEvent } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import * as v from 'valibot';
-import { canManageSitePeople, cmsAccess } from '#lib/access.js';
+import {
+	canCms,
+	collectionRights,
+	collectionRule,
+	fieldMode,
+	richTextViolations,
+	type CmsAction,
+	type CollectionRule,
+	type FieldMode,
+	type Policy
+} from '#lib/permissions/policy.js';
+import { itemScopeSql } from '#lib/server/permissions.js';
 import { schema } from '#lib/server/db/index.js';
 import { requireSite } from '#lib/server/guard.js';
 import { audit } from '#lib/server/audit.js';
@@ -68,7 +79,8 @@ async function syncStatus(siteId: string): Promise<SyncStatus> {
 }
 
 export const listCollections = query(Id, async (siteId) => {
-	const { user, role } = await requireSite(siteId);
+	const { user, policy } = await requireSite(siteId);
+	if (!policy.modules.cms) error(403, 'Your role does not include the CMS.');
 	const collections = await db()
 		.select({
 			id: schema.wfCollections.id,
@@ -83,17 +95,50 @@ export const listCollections = query(Id, async (siteId) => {
 		.from(schema.wfCollections)
 		.where(eq(schema.wfCollections.siteId, siteId))
 		.orderBy(asc(schema.wfCollections.displayName));
+	const visible = collections.filter((c) => collectionRule(policy, c.id).access !== 'none');
+	// Someone limited to some items sees how many of those there are, not the whole collection.
+	const counts = await Promise.all(
+		visible.map(async (c) => {
+			const scope = itemScopeSql(collectionRule(policy, c.id), user.id);
+			if (!scope) return c.itemCount;
+			const row = await db()
+				.select({ n: sql<number>`count(*)` })
+				.from(t)
+				.where(and(eq(t.collectionId, c.id), eq(t.localeId, ''), scope))
+				.get();
+			return row?.n ?? 0;
+		})
+	);
 	return {
-		collections: collections.map(({ fields, syncedAt, ...c }) => ({
+		collections: visible.map(({ fields, syncedAt, ...c }, i) => ({
 			...c,
-			fieldCount: fields.length,
-			syncedAt: syncedAt.toISOString()
+			itemCount: counts[i],
+			fieldCount: fields.filter((f) => fieldMode(collectionRule(policy, c.id), f.slug) !== 'hidden')
+				.length,
+			syncedAt: syncedAt.toISOString(),
+			rights: collectionRights(policy, c.id, c.displayName)
 		})),
 		sync: await syncStatus(siteId),
-		canSync: canManageSitePeople(user.role, role),
-		access: cmsAccess(user.role, role)
+		canSync: policy.sync
 	};
 });
+
+/** A collection the person may see, with their rule for it and the fields they may see. */
+async function visibleCollection(policy: Policy, siteId: string, collectionId: string) {
+	const collection = await loadCollection(siteId, collectionId);
+	const decision = canCms(policy, 'view', collectionId, collection.displayName);
+	if (!decision.ok) error(404, 'Collection not found.');
+	const rule = collectionRule(policy, collectionId);
+	const modes: Record<string, FieldMode> = {};
+	for (const f of collection.fields) modes[f.slug] = fieldMode(rule, f.slug);
+	const fields = collection.fields.filter((f) => modes[f.slug] !== 'hidden');
+	return { collection, rule, fields, modes };
+}
+
+/** Field data without the fields this person may not see. */
+function stripHidden(data: Record<string, unknown>, modes: Record<string, FieldMode>) {
+	return Object.fromEntries(Object.entries(data).filter(([slug]) => modes[slug] !== 'hidden'));
+}
 
 async function loadCollection(siteId: string, collectionId: string) {
 	const collection = await db()
@@ -109,14 +154,15 @@ async function loadCollection(siteId: string, collectionId: string) {
 export const getCollection = query(
 	v.object({ siteId: Id, collectionId: Id }),
 	async ({ siteId, collectionId }) => {
-		const { user, role } = await requireSite(siteId);
-		const c = await loadCollection(siteId, collectionId);
+		const { policy } = await requireSite(siteId);
+		const { collection: c, fields, modes } = await visibleCollection(policy, siteId, collectionId);
 		return {
 			id: c.id,
 			displayName: c.displayName,
 			singularName: c.singularName,
-			fields: c.fields,
-			access: cmsAccess(user.role, role)
+			fields,
+			modes,
+			rights: collectionRights(policy, c.id, c.displayName)
 		};
 	}
 );
@@ -170,10 +216,12 @@ export const listItems = query(
 		page: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(10_000)), 1)
 	}),
 	async ({ siteId, collectionId, search, status, sort, dir, page }) => {
-		await requireSite(siteId);
-		const collection = await loadCollection(siteId, collectionId);
+		const { user, policy } = await requireSite(siteId);
+		const { fields, rule } = await visibleCollection(policy, siteId, collectionId);
 
 		const base = [eq(t.collectionId, collectionId), eq(t.localeId, '')];
+		const scope = itemScopeSql(rule, user.id);
+		if (scope) base.push(scope);
 		if (search) {
 			const pattern = `%${search.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
 			base.push(
@@ -182,7 +230,7 @@ export const listItems = query(
 		}
 		const where = and(...base, ...(status === 'all' ? [] : [statusWhere[status]]));
 
-		const thumb = thumbnailPath(collection.fields);
+		const thumb = thumbnailPath(fields);
 		const order = dir === 'asc' ? asc : desc;
 		const [rows, totals] = await Promise.all([
 			db()
@@ -234,43 +282,58 @@ export const listItems = query(
 export const getItem = query(
 	v.object({ siteId: Id, collectionId: Id, itemId: Id }),
 	async ({ siteId, collectionId, itemId }) => {
-		const { user, role } = await requireSite(siteId);
-		const collection = await loadCollection(siteId, collectionId);
+		const { user, policy } = await requireSite(siteId);
+		const { collection, fields, modes, rule } = await visibleCollection(
+			policy,
+			siteId,
+			collectionId
+		);
+		const scope = itemScopeSql(rule, user.id);
 		const item = await db()
 			.select()
 			.from(t)
-			.where(and(eq(t.collectionId, collectionId), eq(t.id, itemId), eq(t.localeId, '')))
+			.where(
+				and(
+					eq(t.collectionId, collectionId),
+					eq(t.id, itemId),
+					eq(t.localeId, ''),
+					...(scope ? [scope] : [])
+				)
+			)
 			.get();
 		if (!item) error(404, 'Item not found. It may have been deleted in Webflow.');
 
 		// Names of referenced items, so Reference fields can show and link to them.
 		const refIds = new Set<string>();
-		for (const field of collection.fields) {
+		for (const field of fields) {
 			if (!referencedCollection(field)) continue;
 			const value = item.fieldData[field.slug];
 			for (const id of Array.isArray(value) ? value : [value]) {
 				if (typeof id === 'string' && id) refIds.add(id);
 			}
 		}
-		const refs = refIds.size
-			? await db()
-					.select({ id: t.id, name: t.name, collectionId: t.collectionId })
-					.from(t)
-					.where(and(eq(t.siteId, siteId), eq(t.localeId, ''), inArray(t.id, [...refIds])))
-			: [];
+		const refs = (
+			refIds.size
+				? await db()
+						.select({ id: t.id, name: t.name, collectionId: t.collectionId })
+						.from(t)
+						.where(and(eq(t.siteId, siteId), eq(t.localeId, ''), inArray(t.id, [...refIds])))
+				: []
+		).filter((r) => canCms(policy, 'view', r.collectionId).ok);
 
 		return {
 			collection: {
 				id: collection.id,
 				displayName: collection.displayName,
 				singularName: collection.singularName,
-				fields: collection.fields
+				fields
 			},
+			modes,
 			item: {
 				id: item.id,
 				name: item.name,
 				slug: item.slug,
-				fieldData: item.fieldData,
+				fieldData: stripHidden(item.fieldData, modes),
 				isDraft: item.isDraft,
 				isArchived: item.isArchived,
 				lastPublished: item.lastPublished,
@@ -282,16 +345,14 @@ export const getItem = query(
 			refs: Object.fromEntries(
 				refs.map((r) => [r.id, { name: r.name, collectionId: r.collectionId }])
 			),
-			access: cmsAccess(user.role, role)
+			rights: collectionRights(policy, collection.id, collection.displayName)
 		};
 	}
 );
 
 export const syncNow = command(Id, async (siteId) => {
-	const { user, role } = await requireSite(siteId);
-	if (!canManageSitePeople(user.role, role)) {
-		error(403, 'Only site managers and admins can start a sync.');
-	}
+	const { policy } = await requireSite(siteId);
+	if (!policy.sync) error(403, 'Only site managers and admins can start a sync.');
 	const result = await startSync(db(), siteId, 'manual');
 	void listCollections(siteId).refresh();
 	return result;
@@ -306,9 +367,11 @@ export const searchItems = query(
 		ids: v.optional(v.pipe(v.array(Id), v.maxLength(100)))
 	}),
 	async ({ siteId, collectionId, search, ids }) => {
-		await requireSite(siteId);
-		await loadCollection(siteId, collectionId);
+		const { user, policy } = await requireSite(siteId);
+		const { rule } = await visibleCollection(policy, siteId, collectionId);
 		const where = [eq(t.collectionId, collectionId), eq(t.localeId, '')];
+		const scope = itemScopeSql(rule, user.id);
+		if (scope) where.push(scope);
 		if (ids) where.push(inArray(t.id, ids.length ? ids : ['']));
 		else if (search) {
 			const pattern = `%${search.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
@@ -356,20 +419,69 @@ function explain(e: unknown): never {
 	throw e;
 }
 
-async function writer(siteId: string, collectionId: string, need: 'edit' | 'publish' | 'delete') {
+/** Loads what a write needs, after checking the person's role allows `need` on the collection. */
+async function writer(siteId: string, collectionId: string, need: CmsAction) {
 	const access = await requireSite(siteId);
-	if (!cmsAccess(access.user.role, access.role)[need]) {
-		error(403, `Your role on this site cannot ${need} CMS items.`);
-	}
-	const collection = await loadCollection(siteId, collectionId);
-	return { ...access, collection, client: await clientForSite(access.site) };
+	const { collection, rule, modes } = await visibleCollection(access.policy, siteId, collectionId);
+	const decision = canCms(access.policy, need, collectionId, collection.displayName);
+	if (!decision.ok) error(403, decision.reason);
+	return { ...access, collection, rule, modes, client: await clientForSite(access.site) };
 }
 
-/** Only fields the collection has and lets people edit. */
-function checkFields(fields: CmsField[], data: Record<string, unknown>) {
-	const editable = new Set(fields.filter((f) => f.isEditable).map((f) => f.slug));
-	const unknown = Object.keys(data).filter((slug) => !editable.has(slug));
-	if (unknown.length) error(400, `These fields can't be edited: ${unknown.join(', ')}.`);
+/** Refuses items outside the person's item scope (e.g. someone else's, for "own items" roles). */
+async function requireInScope(
+	rule: CollectionRule,
+	userId: string,
+	collectionId: string,
+	ids: string[]
+) {
+	const scope = itemScopeSql(rule, userId);
+	if (!scope) return;
+	const rows = await db()
+		.select({ id: t.id })
+		.from(t)
+		.where(and(eq(t.collectionId, collectionId), eq(t.localeId, ''), inArray(t.id, ids), scope));
+	if (rows.length !== new Set(ids).size) {
+		error(
+			403,
+			'Your role can only change some items in this collection, and this is not one of them.'
+		);
+	}
+}
+
+/** Only fields the collection lets people edit and this person's role makes editable. */
+function checkFields(
+	fields: CmsField[],
+	modes: Record<string, FieldMode>,
+	data: Record<string, unknown>
+) {
+	const editable = new Set(
+		fields.filter((f) => f.isEditable && modes[f.slug] === 'edit').map((f) => f.slug)
+	);
+	const refused = Object.keys(data).filter((slug) => !editable.has(slug));
+	if (refused.length) {
+		const names = refused.map((slug) => fields.find((f) => f.slug === slug)?.displayName ?? slug);
+		error(403, `Your role can't change ${names.join(', ')}.`);
+	}
+}
+
+/** Refuses rich text that adds formatting the role does not allow (what was there may stay). */
+function checkRichText(
+	fields: CmsField[],
+	rule: CollectionRule,
+	data: Record<string, unknown>,
+	base: Record<string, unknown>
+) {
+	for (const field of fields.filter((f) => f.type === 'RichText' && f.slug in data)) {
+		const html = (v: unknown) => (typeof v === 'string' ? v : '');
+		const now = richTextViolations(html(data[field.slug]), rule.richText);
+		const before = richTextViolations(html(base[field.slug]), rule.richText);
+		for (const kind of ['headings', 'images', 'embeds'] as const) {
+			if (now[kind] > before[kind]) {
+				error(403, `Your role can't add ${kind} to ${field.displayName}.`);
+			}
+		}
+	}
 }
 
 async function announce(
@@ -405,12 +517,16 @@ export const saveItem = command(
 		publish: v.optional(v.boolean())
 	}),
 	async (input) => {
-		const { user, site, collection, client } = await writer(
+		const { user, site, collection, client, rule, modes } = await writer(
 			input.siteId,
 			input.collectionId,
 			input.publish ? 'publish' : 'edit'
 		);
-		checkFields(collection.fields, input.fieldData);
+		await requireInScope(rule, user.id, input.collectionId, [input.itemId]);
+		checkFields(collection.fields, modes, input.fieldData);
+		checkRichText(collection.fields, rule, input.fieldData, input.base);
+		// Drafts-only roles (and roles whose changes need approval) never queue anything to go live.
+		if (rule.writeMode !== 'direct') input.isDraft = true;
 		const { db } = getRequestEvent().locals;
 		let result;
 		try {
@@ -465,16 +581,39 @@ export const createItem = command(
 		publish: v.optional(v.boolean())
 	}),
 	async (input) => {
-		const { user, site, collection, client } = await writer(
+		const { user, site, collection, client, rule, modes } = await writer(
 			input.siteId,
 			input.collectionId,
-			input.publish ? 'publish' : 'edit'
+			input.publish ? 'publish' : 'create'
 		);
-		checkFields(collection.fields, input.fieldData);
+		if (input.publish) {
+			const createDecision = canCms(
+				(await requireSite(input.siteId)).policy,
+				'create',
+				input.collectionId
+			);
+			if (!createDecision.ok) error(403, createDecision.reason);
+		}
+		checkFields(collection.fields, modes, input.fieldData);
+		checkRichText(collection.fields, rule, input.fieldData, {});
+		if (rule.writeMode !== 'direct') input.isDraft = true;
 		const { db } = getRequestEvent().locals;
+		if (rule.maxItems !== null) {
+			const mine = await db
+				.select({ n: sql<number>`count(*)` })
+				.from(t)
+				.where(and(eq(t.collectionId, input.collectionId), eq(t.createdBy, user.id)))
+				.get();
+			if ((mine?.n ?? 0) >= rule.maxItems) {
+				error(
+					403,
+					`Your role can create at most ${rule.maxItems} items in ${collection.displayName}.`
+				);
+			}
+		}
 		let id: string;
 		try {
-			const item = await create(db, client, { ...input, siteId: site.id });
+			const item = await create(db, client, { ...input, siteId: site.id, createdBy: user.id });
 			id = item.id;
 			if (input.publish) {
 				await applyItemAction(db, client, {
@@ -518,8 +657,17 @@ export const itemAction = command(
 		action: v.picklist(ACTIONS)
 	}),
 	async ({ siteId, collectionId, itemIds, action }) => {
-		const need = action === 'delete' ? 'delete' : action.endsWith('publish') ? 'publish' : 'edit';
-		const { user, site, collection, client } = await writer(siteId, collectionId, need);
+		// Queuing an item for the next publish puts it live, so it needs the publish right too.
+		const need: CmsAction =
+			action === 'delete'
+				? 'delete'
+				: action === 'publish' || action === 'unpublish' || action === 'ready'
+					? 'publish'
+					: action === 'draft'
+						? 'edit'
+						: 'archive';
+		const { user, site, collection, client, rule } = await writer(siteId, collectionId, need);
+		await requireInScope(rule, user.id, collectionId, itemIds);
 		const { db } = getRequestEvent().locals;
 		let errors: string[];
 		try {
@@ -554,7 +702,8 @@ export const itemAction = command(
 export const freshenItem = command(
 	v.object({ siteId: Id, collectionId: Id, itemId: Id }),
 	async ({ siteId, collectionId, itemId }) => {
-		const { user, site, client } = await writer(siteId, collectionId, 'edit');
+		const { user, site, client, rule } = await writer(siteId, collectionId, 'edit');
+		await requireInScope(rule, user.id, collectionId, [itemId]);
 		const { db } = getRequestEvent().locals;
 		const before = await db
 			.select({ lastUpdated: t.lastUpdated })

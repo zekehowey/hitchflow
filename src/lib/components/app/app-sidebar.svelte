@@ -6,7 +6,7 @@
 	import BrandLogo from '#lib/components/brand-logo.svelte';
 	import type { IconName } from '#lib/icons/names.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
-	import { isAdminRole, canManageSitePeople, type DeploymentRole } from '#lib/access.js';
+	import { isAdminRole, type DeploymentRole } from '#lib/access.js';
 	import { getMySites } from '#lib/remote/app.remote.js';
 	import SiteSwitcher from './site-switcher.svelte';
 	import NavUser from './nav-user.svelte';
@@ -17,20 +17,25 @@
 	const sites = $derived(sitesQuery.current ?? []);
 	const isAdmin = $derived(isAdminRole(user.role));
 	const current = $derived(sites.find((s) => s.id === page.params.siteId) ?? null);
-	const canManagePeople = $derived(!!current && canManageSitePeople(user.role, current.role));
+	const canManagePeople = $derived(!!current?.can.people);
 
 	type NavItem = { title: string; href?: string; icon: IconName; soon?: string };
 	const siteNav = $derived<NavItem[]>(
 		current
 			? [
 					{ title: 'Overview', href: `/s/${current.id}`, icon: 'LayoutDashboardIcon' },
-					{ title: 'CMS', href: `/s/${current.id}/cms`, icon: 'DatabaseIcon' },
+					...(current.can.modules.cms
+						? [{ title: 'CMS', href: `/s/${current.id}/cms`, icon: 'DatabaseIcon' } as NavItem]
+						: []),
 					{ title: 'Pages & SEO', icon: 'FileTextIcon', soon: 'Phase 5' },
 					{ title: 'Assets', icon: 'ImageIcon', soon: 'Phase 2' },
 					{ title: 'Forms', icon: 'InboxIcon', soon: 'Phase 5' },
 					{ title: 'Review', icon: 'MessageSquareIcon', soon: 'Phase 4' },
 					...(canManagePeople
 						? [{ title: 'People', href: `/s/${current.id}/people`, icon: 'UsersIcon' } as NavItem]
+						: []),
+					...(current.can.roles
+						? [{ title: 'Roles', href: `/s/${current.id}/roles`, icon: 'ShieldIcon' } as NavItem]
 						: [])
 				]
 			: []
@@ -39,6 +44,7 @@
 		{ title: 'Sites', href: '/sites', icon: 'GlobeIcon' },
 		{ title: 'Branding', href: '/settings/branding', icon: 'PaletteIcon' },
 		{ title: 'Users', href: '/settings/users', icon: 'UsersIcon' },
+		{ title: 'Groups', href: '/settings/groups', icon: 'LayersIcon' },
 		{ title: 'Audit log', href: '/settings/audit', icon: 'ShieldIcon' }
 	];
 	const isActive = (href?: string) =>

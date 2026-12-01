@@ -44,6 +44,7 @@ export async function createSession(
 interface SessionRow {
 	createdAt: Date;
 	lastSeenAt: Date;
+	viewAsUserId: string | null;
 	user: SessionUser & { disabledAt: Date | null };
 }
 
@@ -62,6 +63,7 @@ export async function lookupSession(
 		.select({
 			createdAt: schema.sessions.createdAt,
 			lastSeenAt: schema.sessions.lastSeenAt,
+			viewAsUserId: schema.sessions.viewAsUserId,
 			user: {
 				id: schema.users.id,
 				email: schema.users.email,
@@ -95,11 +97,18 @@ export function tokenFromCookieHeader(header: string | null): string | null {
 	return null;
 }
 
+export interface ValidatedSession {
+	sessionId: string;
+	user: SessionUser;
+	/** Set while an admin previews the app as someone else. */
+	viewAsUserId: string | null;
+}
+
 export async function validateSession(
 	db: Db,
 	cookies: Cookies,
 	url: URL
-): Promise<SessionUser | null> {
+): Promise<ValidatedSession | null> {
 	const token = cookies.get(sessionCookieName(url));
 	if (!token) return null;
 	const now = Date.now();
@@ -114,7 +123,11 @@ export async function validateSession(
 			.set({ lastSeenAt: new Date(now), expiresAt: new Date(now + IDLE_MS) })
 			.where(eq(schema.sessions.id, found.id));
 	}
-	return toSessionUser(found.row);
+	return {
+		sessionId: found.id,
+		user: toSessionUser(found.row),
+		viewAsUserId: found.row.viewAsUserId ?? null
+	};
 }
 
 /** Signs a user out everywhere (used when an account is disabled or removed). */

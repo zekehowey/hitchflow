@@ -10,7 +10,12 @@ export const SITE_ROLES: { value: SiteRole; label: string; description: string }
 		label: 'Site manager',
 		description: 'Manages who can use this site, and can do everything an editor can.'
 	},
-	{ value: 'editor', label: 'Editor', description: 'Edits and publishes content on this site.' },
+	{ value: 'editor', label: 'Editor', description: 'Edits and publishes content. Cannot delete.' },
+	{
+		value: 'author',
+		label: 'Author',
+		description: 'Creates items and edits their own, as drafts for someone else to publish.'
+	},
 	{ value: 'reviewer', label: 'Reviewer', description: 'Leaves comments; cannot edit content.' },
 	{ value: 'viewer', label: 'Viewer', description: 'Read-only access to this site.' }
 ];
@@ -69,27 +74,4 @@ export function canChangeDeploymentRole(
 	// Keep at least one owner.
 	if (target.role === 'owner' && next !== 'owner' && ownerCount <= 1) return false;
 	return true;
-}
-
-export interface CmsAccess {
-	/** Change fields, create items, archive and restore. */
-	edit: boolean;
-	/** Publish and unpublish items on the live site. */
-	publish: boolean;
-	/** Delete items for good. */
-	delete: boolean;
-}
-
-/**
- * CMS rights by role, until per-collection and per-field rules arrive with the permission
- * engine: editors edit and publish, site managers and admins can also delete, reviewers and
- * viewers only read.
- */
-export function cmsAccess(
-	deploymentRole: DeploymentRole,
-	siteRole: SiteRole | 'admin' | null | undefined
-): CmsAccess {
-	const manager = isAdminRole(deploymentRole) || siteRole === 'admin' || siteRole === 'manager';
-	const editor = manager || siteRole === 'editor';
-	return { edit: editor, publish: editor, delete: manager };
 }

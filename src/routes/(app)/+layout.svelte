@@ -20,6 +20,16 @@
 		if (siteId && !sites.current?.some((s) => s.id === siteId)) await goto('/', { replace: true });
 	}
 
+	async function exitViewAs() {
+		await fetch('/api/view-as', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ userId: null })
+		});
+		// A full reload: every query and socket should belong to the real account again.
+		location.assign('/settings/users');
+	}
+
 	const realtime = new AppRealtime(() => void recheckAccess());
 	onDestroy(() => realtime.close());
 
@@ -39,6 +49,21 @@
 	);
 </script>
 
+{#if data.viewAs}
+	<div
+		class="sticky top-0 z-50 flex items-center justify-center gap-3 bg-amber-500 px-4 py-1.5 text-sm font-medium text-amber-950"
+		role="status"
+	>
+		<span>Viewing as {data.user.name}. This is a read-only preview.</span>
+		<button
+			type="button"
+			class="rounded-md bg-amber-950/10 px-2 py-0.5 hover:bg-amber-950/20"
+			onclick={exitViewAs}
+		>
+			Exit
+		</button>
+	</div>
+{/if}
 <Sidebar.Provider>
 	<AppSidebar user={data.user} />
 	<Sidebar.Inset>

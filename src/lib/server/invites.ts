@@ -28,7 +28,7 @@ export async function createInvite(
 	input: {
 		email: string;
 		role: 'admin' | 'member';
-		sites: { siteId: string; role: SiteRole }[];
+		sites: { siteId: string; role: SiteRole; roleId?: string | null }[];
 		invitedBy: string;
 	}
 ) {
@@ -84,21 +84,24 @@ export async function findUserByEmail(db: Db, email: string) {
 export function membershipStatements(
 	db: Db,
 	userId: string,
-	sites: { siteId: string; role: SiteRole }[]
+	sites: { siteId: string; role: SiteRole; roleId?: string | null }[]
 ) {
+	// An invite to a site the person is already on keeps the stronger of the two roles.
+	const stronger = sql`${rank(sql`excluded.role`)} < ${rank(schema.siteMembers.role)}`;
 	return sites.map((s) =>
 		db
 			.insert(schema.siteMembers)
-			.values({ siteId: s.siteId, userId, role: s.role })
+			.values({ siteId: s.siteId, userId, role: s.role, roleId: s.roleId ?? null })
 			.onConflictDoUpdate({
 				target: [schema.siteMembers.siteId, schema.siteMembers.userId],
 				set: {
-					role: sql`CASE WHEN ${rank(sql`excluded.role`)} < ${rank(schema.siteMembers.role)} THEN excluded.role ELSE ${schema.siteMembers.role} END`
+					role: sql`CASE WHEN ${stronger} THEN excluded.role ELSE ${schema.siteMembers.role} END`,
+					roleId: sql`CASE WHEN ${stronger} THEN excluded.role_id ELSE ${schema.siteMembers.roleId} END`
 				}
 			})
 	);
 }
 
 function rank(column: ReturnType<typeof sql> | typeof schema.siteMembers.role) {
-	return sql`CASE ${column} WHEN 'manager' THEN 0 WHEN 'editor' THEN 1 WHEN 'reviewer' THEN 2 ELSE 3 END`;
+	return sql`CASE ${column} WHEN 'manager' THEN 0 WHEN 'editor' THEN 1 WHEN 'author' THEN 2 WHEN 'reviewer' THEN 3 ELSE 4 END`;
 }

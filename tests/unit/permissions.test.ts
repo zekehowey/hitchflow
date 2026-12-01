@@ -1,0 +1,118 @@
+// The permission engine: presets, how roles combine, and refusals that explain themselves.
+import { describe, expect, it } from 'vitest';
+import {
+	canCms,
+	collectionRights,
+	fieldMode,
+	mergePolicies,
+	normalizePolicy,
+	presetPolicy,
+	richTextViolations,
+	rule,
+	type Policy
+} from '../../src/lib/permissions/policy';
+
+const POSTS = 'c-posts';
+const AUTHORS = 'c-authors';
+
+function custom(collections: Policy['cms']['collections'], base = presetPolicy('viewer')): Policy {
+	return { ...base, cms: { default: base.cms.default, collections } };
+}
+
+describe('presets', () => {
+	const table: [string, Parameters<typeof canCms>[1], boolean][] = [
+		['manager', 'delete', true],
+		['editor', 'publish', true],
+		['editor', 'delete', false],
+		['author', 'create', true],
+		['author', 'publish', false],
+		['reviewer', 'view', true],
+		['reviewer', 'edit', false],
+		['viewer', 'edit', false]
+	];
+	it.each(table)('%s may %s: %s', (preset, action, allowed) => {
+		expect(canCms(presetPolicy(preset as never), action, POSTS).ok).toBe(allowed);
+	});
+
+	it('limits authors to their own items, as drafts', () => {
+		const r = presetPolicy('author').cms.default;
+		expect(r.items).toEqual([{ kind: 'own' }]);
+		expect(r.writeMode).toBe('draft');
+		expect(canCms(presetPolicy('author'), 'publish', POSTS, 'Blog Posts').reason).toBe(
+			"Your role can't publish items in Blog Posts (drafts only)."
+		);
+	});
+});
+
+describe('custom rules', () => {
+	const clientEditor = custom({
+		[POSTS]: rule({
+			access: 'edit',
+			publish: true,
+			fields: { slug: 'read', 'internal-notes': 'hidden' },
+			items: [{ kind: 'match', field: 'client', value: 'acme' }]
+		}),
+		[AUTHORS]: rule({ access: 'none' })
+	});
+
+	it('applies per-collection and per-field rules over the default', () => {
+		expect(canCms(clientEditor, 'edit', POSTS).ok).toBe(true);
+		expect(canCms(clientEditor, 'view', AUTHORS).ok).toBe(false);
+		expect(canCms(clientEditor, 'view', 'c-other').ok).toBe(true); // viewer default
+		const r = clientEditor.cms.collections[POSTS];
+		expect(fieldMode(r, 'summary')).toBe('edit');
+		expect(fieldMode(r, 'slug')).toBe('read');
+		expect(fieldMode(r, 'internal-notes')).toBe('hidden');
+		expect(fieldMode(rule({ access: 'view', fields: { name: 'hidden' } }), 'name')).toBe('read');
+	});
+
+	it('combines roles as a union: whatever any role allows', () => {
+		const merged = mergePolicies([clientEditor, presetPolicy('author')]);
+		const posts = merged.cms.collections[POSTS];
+		expect(posts.items).toEqual([
+			{ kind: 'match', field: 'client', value: 'acme' },
+			{ kind: 'own' }
+		]);
+		expect(posts.create).toBe(true); // from author's default
+		expect(posts.writeMode).toBe('direct'); // client editor may publish
+		expect(fieldMode(posts, 'internal-notes')).toBe('edit'); // author sees every field
+		expect(canCms(merged, 'edit', AUTHORS).ok).toBe(true); // author's default covers it
+		expect(merged.people).toBe(false);
+		expect(mergePolicies([presetPolicy('viewer'), presetPolicy('manager')]).people).toBe(true);
+	});
+
+	it('explains refusals and reports rights for the UI', () => {
+		const rights = collectionRights(presetPolicy('reviewer'), POSTS, 'Blog Posts');
+		expect(rights).toMatchObject({ view: true, edit: false, publish: false });
+		expect(rights.why.edit).toBe("Your role can't edit items in Blog Posts (read-only).");
+		const noCms = {
+			...presetPolicy('editor'),
+			modules: { ...presetPolicy('editor').modules, cms: false }
+		};
+		expect(canCms(noCms, 'view', POSTS).reason).toBe('Your role does not include the CMS.');
+	});
+
+	it('fills in policies saved by older versions', () => {
+		const p = normalizePolicy(
+			{ cms: { default: { access: 'edit' }, collections: { x: { publish: true } } } },
+			'viewer'
+		);
+		expect(p.cms.default).toMatchObject({
+			access: 'edit',
+			create: false,
+			items: [{ kind: 'all' }]
+		});
+		expect(p.cms.collections.x).toMatchObject({ access: 'edit', publish: true });
+		expect(p.modules.cms).toBe(true);
+	});
+
+	it('counts rich text a role may not add', () => {
+		const html =
+			'<h2>A</h2><p>b</p><figure class="w-richtext-figure-type-image"></figure><div class="w-embed"></div>';
+		expect(richTextViolations(html, { headings: false, images: false, embeds: true })).toEqual({
+			headings: 1,
+			images: 1,
+			embeds: 0
+		});
+	});
+});

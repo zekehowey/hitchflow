@@ -25,6 +25,7 @@ import CubeIcon from 'phosphor-svelte/lib/Cube';
 import DatabaseIcon from 'phosphor-svelte/lib/Database';
 import DotsThreeOutlineIcon from 'phosphor-svelte/lib/DotsThreeOutline';
 import EnvelopeIcon from 'phosphor-svelte/lib/Envelope';
+import EyeIcon from 'phosphor-svelte/lib/Eye';
 import EyeSlashIcon from 'phosphor-svelte/lib/EyeSlash';
 import FileTextIcon from 'phosphor-svelte/lib/FileText';
 import FloppyDiskIcon from 'phosphor-svelte/lib/FloppyDisk';
@@ -99,6 +100,7 @@ export default {
 	CopyIcon: CopyIcon,
 	DatabaseIcon: DatabaseIcon,
 	ExternalLinkIcon: ArrowSquareOutIcon,
+	EyeIcon: EyeIcon,
 	EyeOffIcon: EyeSlashIcon,
 	FileTextIcon: FileTextIcon,
 	GlobeIcon: GlobeIcon,

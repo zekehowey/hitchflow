@@ -100,12 +100,13 @@
 	]}
 >
 	{#snippet actions()}
-		{#if data?.access.edit}
+		{#if data?.rights.create}
 			<SaveButtons
 				onSave={save}
 				{busy}
 				canSave={!!editor}
-				canPublish={data.access.publish}
+				canPublish={data.rights.publish}
+				canQueue={data.rights.publish}
 				publishLabel="Create and publish"
 			/>
 		{/if}
@@ -115,7 +116,7 @@
 <div class="p-4 md:p-6">
 	{#if collection.error}
 		<p class="text-sm text-destructive">{errorMessage(collection.error)}</p>
-	{:else if data && !data.access.edit}
+	{:else if data && !data.rights.create}
 		<Empty.Root class="border">
 			<Empty.Header>
 				<Empty.Media variant="icon"><Icon name="LockIcon" /></Empty.Media>
@@ -132,7 +133,14 @@
 		<Card.Root class="max-w-3xl">
 			<Card.Content>
 				{#if data && editor}
-					<ItemForm {editor} {siteId} names={{}} canEdit />
+					<ItemForm
+						{editor}
+						{siteId}
+						names={{}}
+						canEdit
+						modes={data.modes}
+						richText={data.rights.richText}
+					/>
 				{:else}
 					<div class="flex flex-col gap-5">
 						{#each { length: 5 } as _, i (i)}

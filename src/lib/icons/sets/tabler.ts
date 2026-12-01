@@ -27,6 +27,7 @@ import IconDeviceDesktop from '@tabler/icons-svelte/icons/device-desktop';
 import IconDeviceFloppy from '@tabler/icons-svelte/icons/device-floppy';
 import IconDots from '@tabler/icons-svelte/icons/dots';
 import IconExternalLink from '@tabler/icons-svelte/icons/external-link';
+import IconEye from '@tabler/icons-svelte/icons/eye';
 import IconEyeClosed from '@tabler/icons-svelte/icons/eye-closed';
 import IconFileText from '@tabler/icons-svelte/icons/file-text';
 import IconHash from '@tabler/icons-svelte/icons/hash';
@@ -99,6 +100,7 @@ export default {
 	CopyIcon: IconCopy,
 	DatabaseIcon: IconDatabase,
 	ExternalLinkIcon: IconExternalLink,
+	EyeIcon: IconEye,
 	EyeOffIcon: IconEyeClosed,
 	FileTextIcon: IconFileText,
 	GlobeIcon: IconWorld,
