@@ -10,6 +10,37 @@
 	import { DEPLOYMENT_ROLES } from '#lib/access.js';
 	import { errorMessage } from '#lib/errors.js';
 	import { changePassword, getAccount, updateName } from '#lib/remote/account.remote.js';
+	import { browserSupportsWebAuthn, startRegistration } from '@simplewebauthn/browser';
+	import { onMount } from 'svelte';
+	import Icon from '#lib/components/icon.svelte';
+	import {
+		deletePasskey,
+		finishPasskeyRegistration,
+		listPasskeys,
+		renamePasskey,
+		startPasskeyRegistration
+	} from '#lib/remote/passkeys.remote.js';
+	import { clock, formatDateTime, timeAgo } from '#lib/time.js';
+
+	const passkeys = listPasskeys();
+	let canPasskey = $state(false);
+	let addingPasskey = $state(false);
+	onMount(() => {
+		canPasskey = browserSupportsWebAuthn();
+	});
+	async function addPasskey() {
+		addingPasskey = true;
+		try {
+			const { challengeId, options } = await startPasskeyRegistration();
+			const response = await startRegistration({ optionsJSON: options });
+			const { name } = await finishPasskeyRegistration({ challengeId, response });
+			toast.success(`Passkey added (${name}).`);
+		} catch (e) {
+			if ((e as Error)?.name !== 'NotAllowedError') toast.error(errorMessage(e));
+		} finally {
+			addingPasskey = false;
+		}
+	}
 
 	const account = getAccount();
 	let name = $state('');
@@ -83,22 +114,82 @@
 	</Card.Root>
 	<Card.Root>
 		<Card.Header>
-			<Card.Title>Password</Card.Title>
+			<Card.Title>Passkeys</Card.Title>
+			<Card.Description>
+				Sign in with your fingerprint, face or device PIN instead of a password.
+			</Card.Description>
+			{#if canPasskey}
+				<Card.Action>
+					<Button size="sm" variant="outline" disabled={addingPasskey} onclick={addPasskey}>
+						<Icon name="PlusIcon" />Add a passkey
+					</Button>
+				</Card.Action>
+			{/if}
+		</Card.Header>
+		<Card.Content class="flex flex-col gap-3">
+			{#if !passkeys.current}
+				<Skeleton class="h-9 w-full" />
+			{:else}
+				{#each passkeys.current.passkeys as key (key.id)}
+					<div class="flex flex-wrap items-center gap-3">
+						<Icon name="KeyIcon" class="size-4 text-muted-foreground" />
+						<input
+							class="min-w-0 flex-1 rounded bg-transparent text-sm font-medium outline-none focus:ring-2 focus:ring-ring"
+							value={key.name}
+							aria-label="Passkey name"
+							onchange={(e) =>
+								renamePasskey({ id: key.id, name: e.currentTarget.value }).catch((err) =>
+									toast.error(errorMessage(err))
+								)}
+						/>
+						<span class="text-xs text-muted-foreground" title={formatDateTime(key.lastUsedAt)}>
+							{key.lastUsedAt ? `Used ${timeAgo(key.lastUsedAt, clock.now)}` : 'Not used yet'}
+						</span>
+						<Button
+							size="icon-sm"
+							variant="ghost"
+							aria-label="Remove {key.name}"
+							onclick={() => {
+								if (confirm(`Remove the passkey “${key.name}”?`)) {
+									deletePasskey(key.id)
+										.then(() => toast.success('Passkey removed.'))
+										.catch((err) => toast.error(errorMessage(err)));
+								}
+							}}
+						>
+							<Icon name="Trash2Icon" />
+						</Button>
+					</div>
+				{:else}
+					<p class="text-sm text-muted-foreground">
+						{canPasskey ? 'No passkeys yet.' : "This browser doesn't support passkeys."}
+					</p>
+				{/each}
+			{/if}
+		</Card.Content>
+	</Card.Root>
+	<Card.Root>
+		<Card.Header>
+			<Card.Title>
+				{passkeys.current?.hasPassword === false ? 'Set a password' : 'Password'}
+			</Card.Title>
 			<Card.Description>Changing it signs you out everywhere else.</Card.Description>
 		</Card.Header>
 		<Card.Content>
 			<form onsubmit={savePassword}>
 				<Field.Group>
-					<Field.Field>
-						<Field.Label for="current">Current password</Field.Label>
-						<Input
-							id="current"
-							type="password"
-							autocomplete="current-password"
-							bind:value={current}
-							required
-						/>
-					</Field.Field>
+					{#if passkeys.current?.hasPassword !== false}
+						<Field.Field>
+							<Field.Label for="current">Current password</Field.Label>
+							<Input
+								id="current"
+								type="password"
+								autocomplete="current-password"
+								bind:value={current}
+								required
+							/>
+						</Field.Field>
+					{/if}
 					<Field.Field>
 						<Field.Label for="next">New password</Field.Label>
 						<Input
