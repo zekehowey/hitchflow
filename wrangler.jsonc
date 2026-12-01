@@ -1,0 +1,61 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "hitchflow",
+	"compatibility_date": "2026-12-01",
+	"compatibility_flags": ["nodejs_als"],
+	"workers_dev": true,
+	"preview_urls": true,
+	"observability": { "enabled": true },
+	"upload_source_maps": true,
+	"assets": {
+		"binding": "ASSETS",
+		"directory": ".svelte-kit/cloudflare/client"
+	},
+	// The adapter sets the SvelteKit entry; scripts/postbuild.mjs then wraps it so the
+	// Durable Object, Workflow and cron exports below come from the same Worker.
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "hitchflow",
+			// Placeholder: the Deploy to Cloudflare button creates the database and rewrites this.
+			"database_id": "c75f0f6f-eceb-4c8e-88e6-fa156fd1b5a2",
+			"migrations_dir": "migrations"
+		}
+	],
+	"r2_buckets": [
+		{
+			"binding": "FILES",
+			"bucket_name": "hitchflow-files","preview_bucket_name": "hitchflow-files"
+		}
+	],
+	"durable_objects": {
+		"bindings": [
+			// Per-Webflow-token rate limiter.
+			{ "name": "WEBFLOW_GATE", "class_name": "WebflowGate" },
+			// Realtime comments and presence, one per review project.
+			{ "name": "REVIEW_ROOM", "class_name": "ReviewRoom" },
+			// Debounces webhook bursts into targeted mirror refreshes, one per site.
+			{ "name": "SITE_SYNC", "class_name": "SiteSync" }
+		]
+	},
+	"migrations": [
+		{
+			"tag": "v1",
+			"new_sqlite_classes": ["WebflowGate", "ReviewRoom", "SiteSync"]
+		}
+	],
+	"workflows": [
+		{
+			"name": "hitchflow-site-sync",
+			"binding": "SITE_SYNC_WORKFLOW",
+			"class_name": "SiteSyncWorkflow"
+		}
+	],
+	"triggers": {
+		// Mirror reconciliation and webhook health check.
+		"crons": ["23 */3 * * *"]
+	},
+	"vars": {
+		"APP_NAME": "Hitchflow"
+	}
+}

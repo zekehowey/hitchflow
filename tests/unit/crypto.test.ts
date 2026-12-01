@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import {
+	decryptString,
+	deriveAesKey,
+	encryptString,
+	newId,
+	safeEqual
+} from '../../src/lib/server/crypto';
+import { hashPassword, verifyPassword } from '../../src/lib/server/auth/password';
+
+describe('crypto helpers', () => {
+	it('encrypts and decrypts tokens, and a different secret cannot decrypt', async () => {
+		const key = await deriveAesKey('a'.repeat(32), 'webflow-token-encryption/v1');
+		const other = await deriveAesKey('b'.repeat(32), 'webflow-token-encryption/v1');
+		const sealed = await encryptString(key, 'wf-token-123');
+		expect(sealed.startsWith('v1.')).toBe(true);
+		expect(await decryptString(key, sealed)).toBe('wf-token-123');
+		await expect(decryptString(other, sealed)).rejects.toThrow();
+	});
+
+	it('hashes and verifies passwords with the pepper', async () => {
+		const hash = await hashPassword('correct horse battery', 'pepper', 1_000);
+		expect(await verifyPassword('correct horse battery', 'pepper', hash)).toBe(true);
+		expect(await verifyPassword('wrong', 'pepper', hash)).toBe(false);
+		expect(await verifyPassword('correct horse battery', 'other-pepper', hash)).toBe(false);
+	});
+
+	it('compares secrets and makes sortable ids', async () => {
+		expect(await safeEqual('abc', 'abc')).toBe(true);
+		expect(await safeEqual('abc', 'abd')).toBe(false);
+		const a = newId();
+		await new Promise((r) => setTimeout(r, 2));
+		expect(newId() > a).toBe(true);
+	});
+});

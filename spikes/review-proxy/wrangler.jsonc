@@ -1,0 +1,9 @@
+{
+	// Spike only: `npx wrangler dev -c spikes/review-proxy/wrangler.jsonc`
+	"name": "hitchflow-review-proxy-spike",
+	"main": "worker.ts",
+	"compatibility_date": "2026-12-01",
+	"vars": {
+		"ALLOWED_HOSTS": "webflow.com,www.jasper.ai,www.relume.ai,www.finsweet.com,www.lattice.com,www.flowbase.co,www.mural.co"
+	}
+}
