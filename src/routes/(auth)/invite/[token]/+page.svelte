@@ -6,6 +6,40 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { getTheme } from '#lib/theme/theme-state.svelte.js';
 	import type { PageProps } from './$types';
+	import { onMount } from 'svelte';
+	import { page } from '$app/state';
+	import { browserSupportsWebAuthn, startRegistration } from '@simplewebauthn/browser';
+	import Icon from '#lib/components/icon.svelte';
+	import { errorMessage } from '#lib/errors.js';
+	import { finishInvitePasskey, startInvitePasskey } from '#lib/remote/passkeys.remote.js';
+
+	let canPasskey = $state(false);
+	let passkeyBusy = $state(false);
+	let passkeyError = $state('');
+	onMount(() => {
+		canPasskey = browserSupportsWebAuthn();
+	});
+
+	async function createWithPasskey() {
+		const name = (document.getElementById('name') as HTMLInputElement | null)?.value.trim() ?? '';
+		if (!name) {
+			passkeyError = 'Enter your name first.';
+			return;
+		}
+		passkeyBusy = true;
+		passkeyError = '';
+		try {
+			const token = page.params.token!;
+			const { challengeId, options } = await startInvitePasskey({ token, name });
+			const response = await startRegistration({ optionsJSON: options });
+			await finishInvitePasskey({ token, challengeId, response });
+			location.assign('/');
+		} catch (e) {
+			if ((e as Error)?.name !== 'NotAllowedError') passkeyError = errorMessage(e);
+		} finally {
+			passkeyBusy = false;
+		}
+	}
 
 	let { data, form }: PageProps = $props();
 	const theme = getTheme();
@@ -78,6 +112,20 @@
 						<Button type="submit" disabled={submitting}>
 							{submitting ? 'Creating account…' : 'Create account'}
 						</Button>
+						{#if canPasskey}
+							<Field.Separator>or</Field.Separator>
+							<Button
+								type="button"
+								variant="outline"
+								disabled={passkeyBusy}
+								onclick={createWithPasskey}
+							>
+								<Icon name="KeyIcon" />{passkeyBusy
+									? 'Waiting for your passkey…'
+									: 'Use a passkey instead of a password'}
+							</Button>
+							{#if passkeyError}<Field.Error>{passkeyError}</Field.Error>{/if}
+						{/if}
 					</Field.Group>
 				</form>
 			{/if}

@@ -5,9 +5,39 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import type { PageProps } from './$types';
+	import { onMount } from 'svelte';
+	import { page } from '$app/state';
+	import { browserSupportsWebAuthn, startAuthentication } from '@simplewebauthn/browser';
+	import Icon from '#lib/components/icon.svelte';
+	import { errorMessage } from '#lib/errors.js';
+	import { finishPasskeyLogin, startPasskeyLogin } from '#lib/remote/passkeys.remote.js';
 
 	let { form }: PageProps = $props();
 	let submitting = $state(false);
+	let passkeyBusy = $state(false);
+	let passkeyError = $state('');
+	let canPasskey = $state(false);
+
+	onMount(() => {
+		canPasskey = browserSupportsWebAuthn();
+	});
+
+	async function signInWithPasskey() {
+		passkeyBusy = true;
+		passkeyError = '';
+		try {
+			const { challengeId, options } = await startPasskeyLogin();
+			const response = await startAuthentication({ optionsJSON: options });
+			await finishPasskeyLogin({ challengeId, response });
+			const target = page.url.searchParams.get('redirectTo') ?? '/';
+			location.assign(target.startsWith('/') && !target.startsWith('//') ? target : '/');
+		} catch (e) {
+			// Cancelling the browser's prompt is not an error worth showing.
+			if ((e as Error)?.name !== 'NotAllowedError') passkeyError = errorMessage(e);
+		} finally {
+			passkeyBusy = false;
+		}
+	}
 </script>
 
 <Card.Root>
@@ -55,5 +85,22 @@
 				</Button>
 			</Field.Group>
 		</form>
+		{#if canPasskey}
+			<Field.Separator class="my-4">or</Field.Separator>
+			<Button
+				type="button"
+				variant="outline"
+				class="w-full"
+				disabled={passkeyBusy}
+				onclick={signInWithPasskey}
+			>
+				<Icon name="KeyIcon" />{passkeyBusy
+					? 'Waiting for your passkey…'
+					: 'Sign in with a passkey'}
+			</Button>
+			{#if passkeyError}<p class="mt-2 text-sm text-destructive" role="alert">
+					{passkeyError}
+				</p>{/if}
+		{/if}
 	</Card.Content>
 </Card.Root>

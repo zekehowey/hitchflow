@@ -315,6 +315,38 @@ export const syncState = sqliteTable('sync_state', {
 	itemsCopied: integer('items_copied').notNull().default(0)
 });
 
+/** WebAuthn credentials (passkeys). The id is the credential id, base64url. */
+export const passkeys = sqliteTable(
+	'passkeys',
+	{
+		id: text('id').primaryKey(),
+		userId: text('user_id')
+			.notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
+		publicKey: text('public_key').notNull(),
+		counter: integer('counter').notNull().default(0),
+		transports: text('transports', { mode: 'json' }).$type<string[]>(),
+		deviceType: text('device_type'),
+		backedUp: integer('backed_up', { mode: 'boolean' }).notNull().default(false),
+		name: text('name').notNull(),
+		createdAt: timestamps.createdAt,
+		lastUsedAt: integer('last_used_at', { mode: 'timestamp_ms' })
+	},
+	(t) => [index('passkeys_user_idx').on(t.userId)]
+);
+
+/** One-time WebAuthn challenges, valid for a few minutes. */
+export const webauthnChallenges = sqliteTable('webauthn_challenges', {
+	id: text('id').primaryKey(),
+	challenge: text('challenge').notNull(),
+	purpose: text('purpose', { enum: ['register', 'login', 'invite'] }).notNull(),
+	userId: text('user_id'),
+	/** For "invite": the invite being accepted and the name the person gave. */
+	inviteId: text('invite_id'),
+	name: text('name'),
+	expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull()
+});
+
 export type User = typeof users.$inferSelect;
 export type WfCollection = typeof wfCollections.$inferSelect;
 export type WfItem = typeof wfItems.$inferSelect;

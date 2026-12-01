@@ -45,16 +45,20 @@ export const changePassword = command(
 			.from(schema.passwordCredentials)
 			.where(eq(schema.passwordCredentials.userId, user.id))
 			.get();
-		if (!row || !(await verifyPassword(current, pepper, row.hash)))
+		// People who joined with a passkey have no password yet and may set one.
+		if (row && !(await verifyPassword(current, pepper, row.hash)))
 			error(400, 'Your current password is incorrect.');
 		const hash = await hashPassword(next, pepper);
 		const token = event.cookies.get(sessionCookieName(event.url));
 		const keep = token ? await sha256(token) : '';
 		await db.batch([
 			db
-				.update(schema.passwordCredentials)
-				.set({ hash, updatedAt: new Date() })
-				.where(eq(schema.passwordCredentials.userId, user.id)),
+				.insert(schema.passwordCredentials)
+				.values({ userId: user.id, hash })
+				.onConflictDoUpdate({
+					target: schema.passwordCredentials.userId,
+					set: { hash, updatedAt: new Date() }
+				}),
 			// Sign out every other session.
 			db
 				.delete(schema.sessions)

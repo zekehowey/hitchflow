@@ -28,6 +28,8 @@ export const AUDIT_LABELS: Record<string, string> = {
 	'cms.item.ready': 'Queued CMS items to publish',
 	'cms.item.delete': 'Deleted CMS items',
 	'user.view_as': 'Viewed the app as someone else',
+	'passkey.add': 'Added a passkey',
+	'passkey.remove': 'Removed a passkey',
 	'role.create': 'Created a role',
 	'role.update': 'Changed a role',
 	'role.delete': 'Deleted a role',
