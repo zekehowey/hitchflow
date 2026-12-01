@@ -104,7 +104,7 @@
 	"cloudflare": {
 		"bindings": {
 			"APP_SECRET": {
-				"description": "A long random string that protects this deployment. You will type it once to create the owner account, and it encrypts stored Webflow tokens, so keep it safe and never change it. Generate one with `openssl rand -hex 32`."
+				"description": "A long random string that protects this deployment. It encrypts stored Webflow tokens and protects passwords, so keep it safe and never change it. Generate one with `openssl rand -hex 32`."
 			},
 			"DB": {
 				"description": "Stores users, permissions, sites, settings and (later) the CMS mirror."

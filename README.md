@@ -26,8 +26,8 @@ Requirements: a Cloudflare account on the **Workers Paid** plan with **R2** enab
 1. Click **Deploy to Cloudflare** above. Cloudflare copies this repository into your GitHub or
    GitLab account, creates the D1 database, R2 bucket, Durable Objects and Workflow, and builds it.
 2. When asked for **`APP_SECRET`**, paste a long random string (`openssl rand -hex 32`). Keep it:
-   it encrypts your Webflow tokens and you need it once to create the owner account. Never change it.
-3. Open your Worker's URL. Enter `APP_SECRET` as the setup key and create the owner account.
+   it encrypts your Webflow tokens. Never change it.
+3. Open your Worker's URL straight away and create the owner account. The first account created becomes the owner, so do this before sharing the URL.
 4. Go to **Sites**, paste a Webflow site API token (Site settings → Apps & integrations → API
    access), and connect the sites it covers. The page lists which scopes unlock which features.
 5. Go to **Branding** to make the portal yours.
@@ -65,7 +65,7 @@ pnpm dev
 ```
 
 `pnpm dev` creates `.dev.vars` with a random `APP_SECRET` on first run (printed in the
-terminal; use it as the setup key), applies migrations to a local D1, and starts two processes:
+terminal), applies migrations to a local D1, and starts two processes:
 Vite for the app, and a small Wrangler Worker that hosts the Durable Objects and Workflow
 (see `scripts/dev.mjs` for why).
 

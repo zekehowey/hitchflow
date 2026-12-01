@@ -1,4 +1,4 @@
-import type { Handle } from '@sveltejs/kit/hooks';
+import type { Handle, HandleServerError } from '@sveltejs/kit/hooks';
 import { getBranding } from '#lib/server/branding.js';
 import { getDb } from '#lib/server/db/index.js';
 import { validateSession } from '#lib/server/auth/session.js';
@@ -31,4 +31,20 @@ export const handle: Handle = async ({ event, resolve }) => {
 	response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 	if (!response.headers.has('X-Frame-Options')) response.headers.set('X-Frame-Options', 'DENY');
 	return response;
+};
+
+/** Unexpected errors go to the Worker's logs (Cloudflare dashboard → Workers → Logs). */
+export const handleError: HandleServerError = ({ kind, error, event }) => {
+	if (kind !== 'unknown') return;
+	console.error(
+		JSON.stringify({
+			event: 'unhandled_error',
+			method: event.request.method,
+			path: event.url.pathname,
+			error:
+				error instanceof Error
+					? { name: error.name, message: error.message, stack: error.stack }
+					: String(error)
+		})
+	);
 };
