@@ -1,6 +1,11 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { toast } from 'svelte-sonner';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -8,13 +13,20 @@
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import Icon from '#lib/components/icon.svelte';
 	import PageHeader from '#lib/components/app/page-header.svelte';
-	import FieldValue from '#lib/components/cms/field-value.svelte';
+	import ItemForm from '#lib/components/cms/item-form.svelte';
+	import SaveButtons from '#lib/components/cms/save-buttons.svelte';
 	import StatusBadge from '#lib/components/cms/status-badge.svelte';
-	import { fieldType } from '#lib/cms/fields.js';
+	import { ItemEditor, type SaveMode } from '#lib/cms/editor.svelte.js';
 	import { errorMessage } from '#lib/errors.js';
 	import { getRealtime, live } from '#lib/realtime/connection.svelte.js';
-	import { topics } from '#lib/realtime/protocol.js';
-	import { getItem, listCollections } from '#lib/remote/cms.remote.js';
+	import { topics, type PresenceEntry } from '#lib/realtime/protocol.js';
+	import {
+		freshenItem,
+		getItem,
+		itemAction,
+		listCollections,
+		saveItem
+	} from '#lib/remote/cms.remote.js';
 	import { clock, formatDateTime, timeAgo } from '#lib/time.js';
 
 	const siteId = $derived(page.params.siteId!);
@@ -23,7 +35,7 @@
 
 	const result = $derived(getItem({ siteId, collectionId, itemId }));
 	const data = $derived(result.current);
-	// The collection name is usually cached already from the CMS sidebar.
+	const access = $derived(data?.access ?? { edit: false, publish: false, delete: false });
 	const collectionName = $derived(
 		data?.collection.displayName ??
 			listCollections(siteId).current?.collections.find((c) => c.id === collectionId)
@@ -31,12 +43,148 @@
 			'Collection'
 	);
 
+	// One editor per item; later server data (anyone's save, a sync) flows into it.
+	let editor = $state<ItemEditor | null>(null);
+	let editorFor = '';
+	$effect(() => {
+		const current = data;
+		const key = `${collectionId}/${itemId}`;
+		untrack(() => {
+			if (!current) return;
+			if (editorFor !== key || !editor) {
+				editor = new ItemEditor(current.collection.fields, current.item.fieldData);
+				editorFor = key;
+			} else {
+				editor.receive(current.item.fieldData);
+			}
+		});
+	});
+
+	// Start editing from Webflow's current values, not just the last sync's.
+	let freshened = '';
+	$effect(() => {
+		const key = `${siteId}/${collectionId}/${itemId}`;
+		if (!access.edit || freshened === key) return;
+		freshened = key;
+		freshenItem({ siteId, collectionId, itemId }).catch(() => {
+			// Best effort: the copy is still shown, and saves check Webflow anyway.
+		});
+	});
+
 	const realtime = getRealtime();
 	live(
 		() => realtime.site,
 		() => [topics.collection(siteId, collectionId)],
 		() => result.refresh()
 	);
+
+	// Field presence: who else is on this item, and in which field.
+	const others = $derived.by(() => {
+		const byField: Record<string, PresenceEntry[]> = {};
+		const site = realtime.site;
+		for (const p of site?.presence ?? []) {
+			if (p.userId === site?.userId || p.location !== page.url.pathname) continue;
+			if (!p.focus?.startsWith('field:')) continue;
+			const slug = p.focus.slice('field:'.length);
+			const list = (byField[slug] ??= []);
+			if (!list.some((x) => x.userId === p.userId)) list.push(p);
+		}
+		return byField;
+	});
+	function focusField(slug: string | null) {
+		realtime.setPresence(page.url.pathname, slug ? `field:${slug}` : null);
+	}
+
+	let busy = $state<SaveMode | null>(null);
+	async function save(mode: SaveMode) {
+		if (!editor || busy) return;
+		editor.showErrors = true;
+		if (!editor.valid) {
+			toast.error('Fix the highlighted fields first.');
+			return;
+		}
+		if (editor.hasConflicts) {
+			toast.error('Choose which version to keep for the highlighted fields first.');
+			return;
+		}
+		const changes = editor.changes();
+		busy = mode;
+		editor.begin(changes.fieldData);
+		try {
+			const res = await saveItem({
+				siteId,
+				collectionId,
+				itemId,
+				...changes,
+				isDraft: mode === 'draft' ? true : mode === 'save' ? false : undefined,
+				publish: mode === 'publish'
+			});
+			if (res.ok) {
+				editor.saved(changes.fieldData);
+				toast.success(
+					mode === 'publish' ? 'Published.' : mode === 'draft' ? 'Saved as a draft.' : 'Saved.'
+				);
+			} else if (res.reason === 'conflict') {
+				editor.failed();
+				editor.conflict(res.conflicts);
+				toast.warning('Someone else changed some of these fields. Choose which version to keep.');
+			} else {
+				editor.failed();
+				toast.error('This item was deleted in Webflow.');
+			}
+		} catch (e) {
+			editor.failed();
+			toast.error(errorMessage(e));
+		} finally {
+			busy = null;
+		}
+	}
+
+	let acting = $state(false);
+	let confirmDelete = $state(false);
+	async function act(action: 'unpublish' | 'archive' | 'unarchive' | 'draft' | 'ready' | 'delete') {
+		acting = true;
+		try {
+			const { errors } = await itemAction({ siteId, collectionId, itemIds: [itemId], action });
+			if (errors.length) toast.error(errors.join(' '));
+			else if (action === 'delete') {
+				toast.success('Deleted.');
+				await goto(`/s/${siteId}/cms/${collectionId}`, { replace: true });
+			} else {
+				toast.success(
+					{
+						unpublish: 'Unpublished.',
+						archive: 'Archived.',
+						unarchive: 'Restored.',
+						draft: 'Set to draft.',
+						ready: 'Queued for the next publish.'
+					}[action]
+				);
+			}
+		} catch (e) {
+			toast.error(errorMessage(e));
+		} finally {
+			acting = false;
+			confirmDelete = false;
+		}
+	}
+
+	beforeNavigate((nav) => {
+		if (
+			editor?.dirty &&
+			!busy &&
+			nav.type !== 'leave' &&
+			!confirm('Leave without saving your changes?')
+		) {
+			nav.cancel();
+		}
+	});
+	function onKeydown(event: KeyboardEvent) {
+		if ((event.metaKey || event.ctrlKey) && event.key === 's') {
+			event.preventDefault();
+			if (access.edit && editor?.dirty) void save('save');
+		}
+	}
 
 	const details = $derived(
 		data
@@ -50,15 +198,37 @@
 	);
 </script>
 
+<svelte:window
+	onkeydown={onKeydown}
+	onbeforeunload={(e: BeforeUnloadEvent) => {
+		if (editor?.dirty) e.preventDefault();
+	}}
+/>
+
 <PageHeader
-	title={data?.item.name || (result.error ? 'Item' : '…')}
+	title={(typeof editor?.draft.name === 'string' && editor.draft.name) ||
+		data?.item.name ||
+		(result.error ? 'Item' : '…')}
 	crumbs={[
 		{ label: 'CMS', href: `/s/${siteId}/cms` },
 		{ label: collectionName, href: `/s/${siteId}/cms/${collectionId}` }
 	]}
 >
 	{#snippet actions()}
-		<Badge variant="outline" class="gap-1"><Icon name="LockIcon" class="size-3" />Read-only</Badge>
+		{#if data && editor}
+			{#if access.edit}
+				<SaveButtons
+					onSave={save}
+					{busy}
+					canSave={editor.dirty}
+					canPublish={access.publish && !data.item.isArchived}
+				/>
+			{:else}
+				<Badge variant="outline" class="gap-1">
+					<Icon name="LockIcon" class="size-3" />Read-only
+				</Badge>
+			{/if}
+		{/if}
 	{/snippet}
 </PageHeader>
 
@@ -79,78 +249,129 @@
 	{:else}
 		<div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
 			<Card.Root>
-				<Card.Content class="flex flex-col gap-5">
-					{#if data}
-						{#each data.collection.fields as field, i (field.id)}
-							{#if i > 0}<Separator />{/if}
-							<section class="grid gap-1.5" aria-labelledby="field-{field.id}">
-								<h2 id="field-{field.id}" class="flex items-center gap-1.5 text-sm font-medium">
-									<Icon name={fieldType(field).icon} class="size-3.5 text-muted-foreground" />
-									{field.displayName}
-									{#if field.isRequired}<span class="text-destructive" aria-label="required">
-											*
-										</span>{/if}
-									<span class="ms-auto text-xs font-normal text-muted-foreground">
-										{fieldType(field).label}
-									</span>
-								</h2>
-								{#if field.helpText}
-									<p class="text-xs text-muted-foreground">{field.helpText}</p>
-								{/if}
-								<FieldValue
-									{field}
-									value={data.item.fieldData[field.slug]}
-									refs={data.refs}
-									{siteId}
-								/>
-							</section>
-						{/each}
+				<Card.Content>
+					{#if data && editor}
+						<ItemForm
+							{editor}
+							{siteId}
+							names={data.refs}
+							canEdit={access.edit}
+							{others}
+							onFocusField={focusField}
+						/>
 					{:else}
-						{#each { length: 6 } as _, i (i)}
-							{#if i > 0}<Separator />{/if}
-							<div class="grid gap-2">
-								<Skeleton class="h-4 w-28" />
-								<Skeleton class="h-5 w-full max-w-md" />
-							</div>
-						{/each}
+						<div class="flex flex-col gap-5">
+							{#each { length: 6 } as _, i (i)}
+								{#if i > 0}<Separator />{/if}
+								<div class="grid gap-2">
+									<Skeleton class="h-4 w-28" />
+									<Skeleton class="h-9 w-full" />
+								</div>
+							{/each}
+						</div>
 					{/if}
 				</Card.Content>
 			</Card.Root>
 
-			<Card.Root class="lg:sticky lg:top-4">
-				<Card.Header>
-					<Card.Title>Status</Card.Title>
-					<Card.Action>
-						{#if data}<StatusBadge status={data.item.status} />{:else}<Skeleton
-								class="h-5 w-20"
-							/>{/if}
-					</Card.Action>
-				</Card.Header>
-				<Card.Content>
-					<dl class="grid gap-3 text-sm">
-						{#if data}
-							{#each details as d (d.label)}
-								<div class="flex justify-between gap-3">
-									<dt class="text-muted-foreground">{d.label}</dt>
-									<dd title={formatDateTime(d.value)}>
-										{d.value ? timeAgo(d.value, clock.now) : '—'}
-									</dd>
-								</div>
-							{/each}
-							<div class="flex justify-between gap-3">
-								<dt class="text-muted-foreground">Item ID</dt>
-								<dd><code class="text-xs">{data.item.id}</code></dd>
-							</div>
-						{:else}
-							{#each { length: 5 } as _, i (i)}
-								<div class="flex justify-between">
-									<Skeleton class="h-4 w-24" /><Skeleton class="h-4 w-16" />
-								</div>
-							{/each}
+			<div class="flex flex-col gap-4 lg:sticky lg:top-4">
+				<Card.Root>
+					<Card.Header>
+						<Card.Title>Status</Card.Title>
+						<Card.Action>
+							{#if data}<StatusBadge status={data.item.status} />{:else}<Skeleton
+									class="h-5 w-20"
+								/>{/if}
+						</Card.Action>
+					</Card.Header>
+					<Card.Content class="flex flex-col gap-4">
+						<dl class="grid gap-3 text-sm">
+							{#if data}
+								{#each details as d (d.label)}
+									<div class="flex justify-between gap-3">
+										<dt class="text-muted-foreground">{d.label}</dt>
+										<dd title={formatDateTime(d.value)}>
+											{d.value ? timeAgo(d.value, clock.now) : '—'}
+										</dd>
+									</div>
+								{/each}
+							{:else}
+								{#each { length: 4 } as _, i (i)}
+									<div class="flex justify-between">
+										<Skeleton class="h-4 w-24" /><Skeleton class="h-4 w-16" />
+									</div>
+								{/each}
+							{/if}
+						</dl>
+						{#if data && (access.edit || access.publish || access.delete)}
+							<DropdownMenu.Root>
+								<DropdownMenu.Trigger>
+									{#snippet child({ props })}
+										<Button {...props} variant="outline" size="sm" disabled={acting}>
+											<Icon name="MoreHorizontalIcon" />More actions
+										</Button>
+									{/snippet}
+								</DropdownMenu.Trigger>
+								<DropdownMenu.Content align="start" class="w-56">
+									{#if access.publish && data.item.lastPublished}
+										<DropdownMenu.Item onSelect={() => act('unpublish')}>
+											<Icon name="EyeOffIcon" />Unpublish
+										</DropdownMenu.Item>
+									{/if}
+									{#if access.edit && !data.item.isArchived}
+										{#if data.item.isDraft}
+											<DropdownMenu.Item onSelect={() => act('ready')}>
+												<Icon name="ClockIcon" />Queue for next publish
+											</DropdownMenu.Item>
+										{:else}
+											<DropdownMenu.Item onSelect={() => act('draft')}>
+												<Icon name="PencilIcon" />Set to draft
+											</DropdownMenu.Item>
+										{/if}
+										<DropdownMenu.Item onSelect={() => act('archive')}>
+											<Icon name="ArchiveIcon" />Archive
+										</DropdownMenu.Item>
+									{:else if access.edit}
+										<DropdownMenu.Item onSelect={() => act('unarchive')}>
+											<Icon name="ArchiveRestoreIcon" />Restore from archive
+										</DropdownMenu.Item>
+									{/if}
+									{#if access.delete}
+										<DropdownMenu.Separator />
+										<DropdownMenu.Item
+											variant="destructive"
+											onSelect={() => (confirmDelete = true)}
+										>
+											<Icon name="Trash2Icon" />Delete
+										</DropdownMenu.Item>
+									{/if}
+								</DropdownMenu.Content>
+							</DropdownMenu.Root>
 						{/if}
-					</dl>
-				</Card.Content>
-			</Card.Root>
+					</Card.Content>
+				</Card.Root>
+				{#if editor?.dirty}
+					<Button variant="ghost" size="sm" class="self-start" onclick={() => editor?.discard()}>
+						<Icon name="Undo2Icon" />Discard my changes
+					</Button>
+				{/if}
+			</div>
 		</div>
 	{/if}
 </div>
+
+<AlertDialog.Root bind:open={confirmDelete}>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>Delete “{data?.item.name}”?</AlertDialog.Title>
+			<AlertDialog.Description>
+				It is removed from the live site and from Webflow. This can't be undone.
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+			<AlertDialog.Action variant="destructive" disabled={acting} onclick={() => act('delete')}>
+				Delete
+			</AlertDialog.Action>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>

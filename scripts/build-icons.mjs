@@ -46,9 +46,12 @@ for (const file of walk(path.join(root, 'src'))) {
 			...Object.fromEntries(Object.entries(rest).filter(([, v]) => v))
 		});
 	}
-	// Names chosen in code (`icon: 'ImageIcon'`, `IconName` maps) outside the vendored components.
-	const own = !file.includes(`${path.sep}components${path.sep}ui${path.sep}`);
-	const inCode = own ? [...text.matchAll(/\bicon:\s*'([A-Za-z0-9]+Icon)'/g)] : [];
+	// Names chosen in code (`icon: 'ImageIcon'`, `tool('Bold', 'BoldIcon', …)`) outside the
+	// vendored components: any quoted Lucide-style name ending in "Icon".
+	const own =
+		!file.includes(`${path.sep}components${path.sep}ui${path.sep}`) &&
+		!file.includes(`${path.sep}icons${path.sep}`);
+	const inCode = own ? [...text.matchAll(/['"]([A-Z][A-Za-z0-9]*Icon)['"]/g)] : [];
 	for (const m of [...text.matchAll(/<Icon\b[^>]*?\bname="([A-Za-z0-9]+)"/gs), ...inCode]) {
 		const name = m[1];
 		if (!map[name])

@@ -1,4 +1,4 @@
 {
 	"//": "Path prefixes served by src/worker (workerd-only code) instead of SvelteKit. Read by scripts/postbuild.mjs (production entry) and vite.config.ts (dev proxy).",
-	"prefixes": ["/api/realtime"]
+	"prefixes": ["/api/realtime", "/api/assets"]
 }

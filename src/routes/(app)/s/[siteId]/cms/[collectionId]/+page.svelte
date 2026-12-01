@@ -16,7 +16,11 @@
 	import { errorMessage } from '#lib/errors.js';
 	import { getRealtime, live } from '#lib/realtime/connection.svelte.js';
 	import { topics, type PresenceEntry } from '#lib/realtime/protocol.js';
-	import { listCollections, listItems } from '#lib/remote/cms.remote.js';
+	import { itemAction, listCollections, listItems } from '#lib/remote/cms.remote.js';
+	import { SvelteSet } from 'svelte/reactivity';
+	import { toast } from 'svelte-sonner';
+	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { clock, formatDateTime, timeAgo } from '#lib/time.js';
 
 	type Status = 'all' | ItemStatus;
@@ -101,6 +105,45 @@
 		setParams({ sort: isDefault ? null : column, dir: isDefault ? null : nextDir, page: null });
 	}
 
+	// Bulk actions on selected rows (the current page's).
+	const access = $derived(
+		collections.current?.access ?? { edit: false, publish: false, delete: false }
+	);
+	const canSelect = $derived(access.edit || access.publish || access.delete);
+	const selected = new SvelteSet<string>();
+	$effect(() => {
+		// A different page, filter or collection starts a fresh selection.
+		void page.url.href;
+		selected.clear();
+	});
+	const pageIds = $derived(shown?.items.map((i) => i.id) ?? []);
+	const allSelected = $derived(pageIds.length > 0 && pageIds.every((id) => selected.has(id)));
+	let bulkBusy = $state(false);
+	let confirmBulkDelete = $state(false);
+	type BulkAction = 'publish' | 'unpublish' | 'archive' | 'unarchive' | 'delete';
+	async function bulk(action: BulkAction) {
+		bulkBusy = true;
+		const ids = [...selected];
+		try {
+			const { errors } = await itemAction({ siteId, collectionId, itemIds: ids, action });
+			const done = {
+				publish: 'Published',
+				unpublish: 'Unpublished',
+				archive: 'Archived',
+				unarchive: 'Restored',
+				delete: 'Deleted'
+			}[action];
+			if (errors.length) toast.warning(`${done} with problems: ${errors.join(' ')}`);
+			else toast.success(`${done} ${ids.length} ${ids.length === 1 ? 'item' : 'items'}.`);
+			selected.clear();
+		} catch (e) {
+			toast.error(errorMessage(e));
+		} finally {
+			bulkBusy = false;
+			confirmBulkDelete = false;
+		}
+	}
+
 	const pages = $derived(shown ? Math.max(1, Math.ceil(shown.total / shown.perPage)) : 1);
 	const initials = (name: string) =>
 		name
@@ -142,6 +185,11 @@
 	{#snippet actions()}
 		{#if collections.current?.canSync}
 			<SyncButton {siteId} sync={collections.current.sync} />
+		{/if}
+		{#if collections.current?.access.edit && collection}
+			<Button size="sm" href="/s/{siteId}/cms/{collectionId}/new">
+				<Icon name="PlusIcon" />New {collection.singularName.toLowerCase()}
+			</Button>
 		{/if}
 	{/snippet}
 </PageHeader>
@@ -214,10 +262,72 @@
 			</Empty.Header>
 		</Empty.Root>
 	{:else}
+		{#if selected.size}
+			<div
+				class="sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-lg border bg-background p-2 shadow-sm"
+				role="toolbar"
+				aria-label="Selected items"
+			>
+				<span class="px-1 text-sm font-medium">{selected.size} selected</span>
+				{#if access.publish}
+					<Button size="sm" disabled={bulkBusy} onclick={() => bulk('publish')}>
+						<Icon name="SendIcon" />Publish
+					</Button>
+					<Button size="sm" variant="outline" disabled={bulkBusy} onclick={() => bulk('unpublish')}>
+						<Icon name="EyeOffIcon" />Unpublish
+					</Button>
+				{/if}
+				{#if access.edit}
+					<Button size="sm" variant="outline" disabled={bulkBusy} onclick={() => bulk('archive')}>
+						<Icon name="ArchiveIcon" />Archive
+					</Button>
+					{#if status === 'archived'}
+						<Button
+							size="sm"
+							variant="outline"
+							disabled={bulkBusy}
+							onclick={() => bulk('unarchive')}
+						>
+							<Icon name="ArchiveRestoreIcon" />Restore
+						</Button>
+					{/if}
+				{/if}
+				{#if access.delete}
+					<Button
+						size="sm"
+						variant="outline"
+						class="text-destructive"
+						disabled={bulkBusy}
+						onclick={() => (confirmBulkDelete = true)}
+					>
+						<Icon name="Trash2Icon" />Delete
+					</Button>
+				{/if}
+				{#if bulkBusy}<Spinner />{/if}
+				<Button size="sm" variant="ghost" class="ms-auto" onclick={() => selected.clear()}>
+					Clear
+				</Button>
+			</div>
+		{/if}
 		<div class="overflow-hidden rounded-lg border">
 			<Table.Root>
 				<Table.Header>
 					<Table.Row>
+						{#if canSelect}
+							<Table.Head class="w-10">
+								<Checkbox
+									aria-label="Select all on this page"
+									checked={allSelected}
+									indeterminate={!allSelected && pageIds.some((id) => selected.has(id))}
+									onCheckedChange={(checked) => {
+										for (const id of pageIds) {
+											if (checked) selected.add(id);
+											else selected.delete(id);
+										}
+									}}
+								/>
+							</Table.Head>
+						{/if}
 						{@render sortHeader('name', 'Name')}
 						<Table.Head class="hidden w-40 sm:table-cell">Status</Table.Head>
 						{@render sortHeader('updated', 'Updated', 'hidden w-36 sm:table-cell')}
@@ -229,7 +339,22 @@
 					{#if shown}
 						{#each shown.items as item (item.id)}
 							{@const here = viewers[item.id] ?? []}
-							<Table.Row class="relative cursor-pointer">
+							<Table.Row
+								class="relative cursor-pointer"
+								data-state={selected.has(item.id) ? 'selected' : undefined}
+							>
+								{#if canSelect}
+									<Table.Cell class="relative z-10">
+										<Checkbox
+											aria-label="Select {item.name}"
+											checked={selected.has(item.id)}
+											onCheckedChange={(checked) => {
+												if (checked) selected.add(item.id);
+												else selected.delete(item.id);
+											}}
+										/>
+									</Table.Cell>
+								{/if}
 								<Table.Cell>
 									<div class="flex items-center gap-3">
 										<div
@@ -291,6 +416,7 @@
 					{:else}
 						{#each { length: 8 } as _, i (i)}
 							<Table.Row>
+								{#if canSelect}<Table.Cell><Skeleton class="size-4" /></Table.Cell>{/if}
 								<Table.Cell>
 									<div class="flex items-center gap-3">
 										<Skeleton class="size-9 rounded-md" />
@@ -340,3 +466,23 @@
 		{/if}
 	{/if}
 </div>
+
+<AlertDialog.Root bind:open={confirmBulkDelete}>
+	<AlertDialog.Content>
+		<AlertDialog.Header>
+			<AlertDialog.Title>
+				Delete {selected.size}
+				{selected.size === 1 ? 'item' : 'items'}?
+			</AlertDialog.Title>
+			<AlertDialog.Description>
+				They are removed from the live site and from Webflow. This can't be undone.
+			</AlertDialog.Description>
+		</AlertDialog.Header>
+		<AlertDialog.Footer>
+			<AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+			<AlertDialog.Action variant="destructive" disabled={bulkBusy} onclick={() => bulk('delete')}>
+				Delete
+			</AlertDialog.Action>
+		</AlertDialog.Footer>
+	</AlertDialog.Content>
+</AlertDialog.Root>

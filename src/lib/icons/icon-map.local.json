@@ -1,4 +1,10 @@
 {
+	"ArchiveRestoreIcon": {
+		"tabler": "IconArchiveOff",
+		"hugeicons": "Archive01Icon",
+		"phosphor": "ArrowCounterClockwiseIcon",
+		"remixicon": "RiInboxUnarchiveLine"
+	},
 	"ArrowUpDownIcon": {
 		"tabler": "IconArrowsSort",
 		"hugeicons": "ArrowUpDownIcon",
@@ -23,6 +29,12 @@
 		"phosphor": "DatabaseIcon",
 		"remixicon": "RiDatabase2Line"
 	},
+	"GripVerticalIcon": {
+		"tabler": "IconGripVertical",
+		"hugeicons": "DragDropVerticalIcon",
+		"phosphor": "DotsSixVerticalIcon",
+		"remixicon": "RiDraggable"
+	},
 	"HashIcon": {
 		"tabler": "IconHash",
 		"hugeicons": "HashtagIcon",
@@ -41,11 +53,23 @@
 		"phosphor": "StackIcon",
 		"remixicon": "RiStackLine"
 	},
+	"ListOrderedIcon": {
+		"tabler": "IconListNumbers",
+		"hugeicons": "LeftToRightListNumberIcon",
+		"phosphor": "ListNumbersIcon",
+		"remixicon": "RiListOrdered"
+	},
 	"PhoneIcon": {
 		"tabler": "IconPhone",
 		"hugeicons": "CallIcon",
 		"phosphor": "PhoneIcon",
 		"remixicon": "RiPhoneLine"
+	},
+	"QuoteIcon": {
+		"tabler": "IconQuote",
+		"hugeicons": "QuoteDownIcon",
+		"phosphor": "QuotesIcon",
+		"remixicon": "RiDoubleQuotesL"
 	},
 	"Redo2Icon": {
 		"tabler": "IconArrowForwardUp",
@@ -65,6 +89,18 @@
 		"phosphor": "ShuffleIcon",
 		"remixicon": "RiShuffleLine"
 	},
+	"SubscriptIcon": {
+		"tabler": "IconSubscript",
+		"hugeicons": "SubscriptIcon",
+		"phosphor": "TextSubscriptIcon",
+		"remixicon": "RiSubscript"
+	},
+	"SuperscriptIcon": {
+		"tabler": "IconSuperscript",
+		"hugeicons": "SuperscriptIcon",
+		"phosphor": "TextSuperscriptIcon",
+		"remixicon": "RiSuperscript"
+	},
 	"ToggleLeftIcon": {
 		"tabler": "IconToggleLeft",
 		"hugeicons": "ToggleOffIcon",
@@ -82,6 +118,12 @@
 		"hugeicons": "UndoIcon",
 		"phosphor": "ArrowUUpLeftIcon",
 		"remixicon": "RiArrowGoBackLine"
+	},
+	"UnlinkIcon": {
+		"tabler": "IconUnlink",
+		"hugeicons": "Unlink01Icon",
+		"phosphor": "LinkBreakIcon",
+		"remixicon": "RiLinkUnlink"
 	},
 	"UsersIcon": {
 		"tabler": "IconUsers",
