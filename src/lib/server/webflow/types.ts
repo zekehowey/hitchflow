@@ -70,3 +70,46 @@ export interface Pagination {
 	offset: number;
 	total: number;
 }
+
+/** GET /sites/{site_id}/collections */
+export interface WebflowCollectionSummary {
+	id: string;
+	displayName: string;
+	singularName: string;
+	slug: string;
+	createdOn?: string;
+	lastUpdated?: string;
+}
+
+export interface WebflowField {
+	id: string;
+	slug: string;
+	displayName: string;
+	type: string;
+	isRequired: boolean;
+	isEditable?: boolean;
+	helpText?: string | null;
+	validations?: Record<string, unknown> | null;
+}
+
+/** GET /collections/{collection_id} */
+export interface WebflowCollection extends WebflowCollectionSummary {
+	fields: WebflowField[];
+}
+
+/** An item in GET /collections/{collection_id}/items and friends. */
+export interface WebflowItem {
+	id: string;
+	cmsLocaleId?: string | null;
+	lastPublished: string | null;
+	lastUpdated: string;
+	createdOn: string;
+	isArchived: boolean;
+	isDraft: boolean;
+	fieldData: { name: string; slug: string } & Record<string, unknown>;
+}
+
+export interface WebflowItemList {
+	items: WebflowItem[];
+	pagination: Pagination;
+}

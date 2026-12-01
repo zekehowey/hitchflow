@@ -69,6 +69,7 @@
 		"@types/node": "^22",
 		"bits-ui": "^2.22.0",
 		"cn": "^0.5.2",
+		"dompurify": "^3.5.0",
 		"drizzle-kit": "^0.31.11",
 		"drizzle-orm": "^0.45.4",
 		"esbuild": "^0.28.2",

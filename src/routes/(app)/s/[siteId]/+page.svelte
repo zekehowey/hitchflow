@@ -11,12 +11,18 @@
 
 	const site = $derived(getSite(page.params.siteId!));
 
-	const modules: { title: string; icon: IconName; description: string; phase: string }[] = [
+	const modules: {
+		title: string;
+		icon: IconName;
+		description: string;
+		phase?: string;
+		href?: string;
+	}[] = [
 		{
 			title: 'CMS',
 			icon: 'DatabaseIcon',
-			description: 'Edit, draft and publish collection items with field-level permissions.',
-			phase: 'Phase 2'
+			description: 'Browse every collection and item. Editing and publishing come next.',
+			href: 'cms'
 		},
 		{
 			title: 'Approvals',
@@ -69,15 +75,28 @@
 	{/if}
 	<div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
 		{#each modules as m (m.title)}
-			<Card.Root>
-				<Card.Header>
-					<Card.Title class="flex items-center gap-2">
-						<Icon name={m.icon} class="size-4" />{m.title}
-					</Card.Title>
-					<Card.Description>{m.description}</Card.Description>
-					<Card.Action><Badge variant="outline">{m.phase}</Badge></Card.Action>
-				</Card.Header>
-			</Card.Root>
+			{#snippet card()}
+				<Card.Root class={m.href ? 'h-full transition-colors group-hover:bg-muted/50' : 'h-full'}>
+					<Card.Header>
+						<Card.Title class="flex items-center gap-2">
+							<Icon name={m.icon} class="size-4" />{m.title}
+						</Card.Title>
+						<Card.Description>{m.description}</Card.Description>
+						<Card.Action>
+							{#if m.phase}
+								<Badge variant="outline">{m.phase}</Badge>
+							{:else}
+								<Icon name="ChevronRightIcon" class="size-4 text-muted-foreground" />
+							{/if}
+						</Card.Action>
+					</Card.Header>
+				</Card.Root>
+			{/snippet}
+			{#if m.href}
+				<a href="/s/{page.params.siteId}/{m.href}" class="group rounded-xl">{@render card()}</a>
+			{:else}
+				{@render card()}
+			{/if}
 		{/each}
 	</div>
 </div>

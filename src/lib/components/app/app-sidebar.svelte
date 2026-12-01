@@ -24,7 +24,7 @@
 		current
 			? [
 					{ title: 'Overview', href: `/s/${current.id}`, icon: 'LayoutDashboardIcon' },
-					{ title: 'CMS', icon: 'DatabaseIcon', soon: 'Phase 2' },
+					{ title: 'CMS', href: `/s/${current.id}/cms`, icon: 'DatabaseIcon' },
 					{ title: 'Pages & SEO', icon: 'FileTextIcon', soon: 'Phase 5' },
 					{ title: 'Assets', icon: 'ImageIcon', soon: 'Phase 2' },
 					{ title: 'Forms', icon: 'InboxIcon', soon: 'Phase 5' },

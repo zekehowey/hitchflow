@@ -3,6 +3,9 @@
 // named exports become Durable Object / Workflow classes; the default export's `fetch`
 // serves the paths in routes.json, and `scheduled` is the cron handler.
 
+import { drizzle } from 'drizzle-orm/d1';
+import * as schema from '../lib/server/db/schema';
+import { startSync } from '../lib/server/cms/start';
 import { handleRealtime } from './realtime-route';
 
 export { WebflowGate } from './webflow-gate';
@@ -16,10 +19,19 @@ export default {
 		if (pathname === '/api/realtime') return handleRealtime(request, env);
 		return new Response('Not found', { status: 404 });
 	},
-	/** Cron trigger: mirror reconciliation and webhook health check (implemented in phase 2). */
-	async scheduled(controller: ScheduledController) {
-		console.log(
-			JSON.stringify({ event: 'cron', cron: controller.cron, at: controller.scheduledTime })
-		);
+	/** Cron trigger: re-syncs every site's CMS, catching changes made directly in Webflow. */
+	async scheduled(controller: ScheduledController, env) {
+		const db = drizzle(env.DB, { schema });
+		const sites = await db.select({ id: schema.sites.id }).from(schema.sites);
+		for (const site of sites) {
+			try {
+				await startSync(db, site.id, 'cron');
+			} catch (error) {
+				console.error(
+					JSON.stringify({ event: 'cron_sync_failed', siteId: site.id, error: String(error) })
+				);
+			}
+		}
+		console.log(JSON.stringify({ event: 'cron', cron: controller.cron, sites: sites.length }));
 	}
 } satisfies ExportedHandler<Env>;

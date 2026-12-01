@@ -1,6 +1,7 @@
 import { command, query, getRequestEvent } from '$app/server';
 import { error } from '@sveltejs/kit';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
+import { startSync } from '#lib/server/cms/start.js';
 import * as v from 'valibot';
 import { schema } from '#lib/server/db/index.js';
 import { requireAdmin } from '#lib/server/guard.js';
@@ -63,10 +64,10 @@ export const connectSites = command(
 	async ({ token, region, siteIds }) => {
 		const user = requireAdmin();
 		const { db } = getRequestEvent().locals;
-		let count: number;
+		let webflowIds: string[];
 		try {
 			// Re-inspect rather than trusting the browser's copy of the result.
-			count = await connect(db, user, {
+			webflowIds = await connect(db, user, {
 				token,
 				region,
 				inspection: await inspectToken(token, region),
@@ -75,10 +76,16 @@ export const connectSites = command(
 		} catch (e) {
 			explain(e);
 		}
+		// Copy each site's CMS straight away.
+		const connected = await db
+			.select({ id: schema.sites.id })
+			.from(schema.sites)
+			.where(inArray(schema.sites.webflowSiteId, webflowIds));
+		for (const site of connected) await startSync(db, site.id, 'connect');
 		await publish('deployment', [topics.sites], user.id);
 		void listConnectedSites().refresh();
 		void getMySites().refresh();
-		return { connected: count };
+		return { connected: webflowIds.length };
 	}
 );
 

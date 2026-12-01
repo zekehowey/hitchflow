@@ -17,8 +17,7 @@
 		const sites = getMySites();
 		await sites.refresh();
 		const siteId = page.params.siteId;
-		if (siteId && !sites.current?.some((s) => s.id === siteId))
-			await goto('/', { replaceState: true });
+		if (siteId && !sites.current?.some((s) => s.id === siteId)) await goto('/', { replace: true });
 	}
 
 	const realtime = new AppRealtime(() => void recheckAccess());
