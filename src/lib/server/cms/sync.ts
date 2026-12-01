@@ -1,6 +1,6 @@
 // Copies a site's CMS from Webflow into D1. Each function is one small, retryable unit of
 // work, so the SiteSync Workflow can run them as separate steps.
-import { and, eq, inArray, lt, notInArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
 import * as schema from '../db/schema';
 import type { WebflowClient } from '../webflow/client';
@@ -29,11 +29,16 @@ export function toCmsField(f: WebflowCollection['fields'][number]): CmsField {
 	};
 }
 
+/**
+ * A D1 row for an item read without `cmsLocaleId`, which Webflow answers in the primary locale.
+ * Webflow still sends the primary locale's id on each item, so it is not used as the key: the
+ * primary locale is always stored as ''.
+ */
 export function toItemRow(siteId: string, collectionId: string, item: WebflowItem, syncedAt: Date) {
 	return {
 		collectionId,
 		id: item.id,
-		localeId: item.cmsLocaleId ?? '',
+		localeId: '',
 		siteId,
 		name: String(item.fieldData?.name ?? ''),
 		slug: String(item.fieldData?.slug ?? ''),
@@ -124,7 +129,10 @@ export async function upsertItems(
 	}
 }
 
-/** Copies one page of a collection's (staged) items. Returns the next offset, or null at the end. */
+/**
+ * Copies one page of a collection's (staged) items. Returns the next offset (null at the end),
+ * how many items the page held, and the collection's total.
+ */
 export async function syncItemsPage(
 	db: Db,
 	client: WebflowClient,
@@ -132,7 +140,7 @@ export async function syncItemsPage(
 	collectionId: string,
 	offset: number,
 	runStartedAt: Date
-): Promise<{ next: number | null; total: number }> {
+): Promise<{ next: number | null; count: number; total: number }> {
 	const page = await client.request<WebflowItemList>(
 		'GET',
 		`/collections/${encodeURIComponent(collectionId)}/items`,
@@ -143,8 +151,42 @@ export async function syncItemsPage(
 	);
 	await upsertItems(db, siteId, collectionId, page.items ?? [], runStartedAt);
 	const total = page.pagination?.total ?? 0;
-	const next = offset + (page.items?.length ?? 0);
-	return { next: page.items?.length && next < total ? next : null, total };
+	const count = page.items?.length ?? 0;
+	const next = offset + count;
+	return { next: count && next < total ? next : null, count, total };
+}
+
+/** A sync still marked running after this long is assumed dead and may be restarted. */
+export const STALE_SYNC_MS = 15 * 60 * 1000;
+
+/**
+ * Marks a site's sync as running unless one already is. Atomic, so two tabs opening the CMS at
+ * once (or a click during the cron) start one Workflow, not two. Returns whether we claimed it.
+ */
+export async function claimSync(db: Db, siteId: string, now = new Date()): Promise<boolean> {
+	const fresh = {
+		status: 'running' as const,
+		instanceId: null,
+		startedAt: now,
+		finishedAt: null,
+		lastError: null,
+		collectionsTotal: 0,
+		collectionsDone: 0,
+		itemsCopied: 0
+	};
+	const claimed = await db
+		.insert(schema.syncState)
+		.values({ siteId, ...fresh })
+		.onConflictDoUpdate({
+			target: schema.syncState.siteId,
+			set: fresh,
+			setWhere: or(
+				ne(schema.syncState.status, 'running'),
+				lt(schema.syncState.startedAt, new Date(now.getTime() - STALE_SYNC_MS))
+			)
+		})
+		.returning({ siteId: schema.syncState.siteId });
+	return claimed.length > 0;
 }
 
 /** Removes items deleted in Webflow (not seen by this run) and stores the item count. */

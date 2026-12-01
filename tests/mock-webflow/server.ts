@@ -9,6 +9,8 @@ import { buildMockCms } from './cms.ts';
 import { createMockWebflow } from './mock.ts';
 
 const port = Number(process.env.PORT ?? 8791);
+// Simulated network latency per request, e.g. MOCK_LATENCY_MS=300 to watch loading states.
+const latency = Number(process.env.MOCK_LATENCY_MS ?? 0);
 const mock = createMockWebflow({
 	cms: buildMockCms(['6407f0b1a6d5cba5bd2a1e83', '6407f0b1a6d5cba5bd2a1e84']),
 	sites: [
@@ -59,6 +61,7 @@ async function respond(req: http.IncomingMessage, res: http.ServerResponse) {
 		const chunks: Buffer[] = [];
 		for await (const chunk of req) chunks.push(chunk as Buffer);
 		const body = chunks.length ? Buffer.concat(chunks) : undefined;
+		if (latency) await new Promise((r) => setTimeout(r, latency));
 		const response = await mock.fetch(`http://localhost:${port}${req.url}`, {
 			method: req.method,
 			headers: req.headers as Record<string, string>,

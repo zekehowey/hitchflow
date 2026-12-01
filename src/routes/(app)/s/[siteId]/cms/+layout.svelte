@@ -44,7 +44,11 @@
 						<span class="ms-auto text-xs text-muted-foreground tabular-nums">{c.itemCount}</span>
 					</a>
 				{:else}
-					<p class="px-2 py-1.5 text-sm text-muted-foreground">No collections yet.</p>
+					<p class="px-2 py-1.5 text-sm text-muted-foreground">
+						{collections.current.sync.status === 'running'
+							? 'Collections appear here as they are copied.'
+							: 'No collections.'}
+					</p>
 				{/each}
 			{:else}
 				{#each { length: 4 } as _, i (i)}
@@ -56,11 +60,7 @@
 		</nav>
 		<div class="border-t px-4 py-2">
 			{#if collections.current}
-				<SyncStatus
-					{siteId}
-					sync={collections.current.sync}
-					canSync={collections.current.canSync}
-				/>
+				<SyncStatus sync={collections.current.sync} />
 			{:else}
 				<Skeleton class="h-4 w-32" />
 			{/if}

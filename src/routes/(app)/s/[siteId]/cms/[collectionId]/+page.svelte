@@ -10,6 +10,8 @@
 	import Icon from '#lib/components/icon.svelte';
 	import PageHeader from '#lib/components/app/page-header.svelte';
 	import StatusBadge from '#lib/components/cms/status-badge.svelte';
+	import SyncAlert from '#lib/components/cms/sync-alert.svelte';
+	import SyncButton from '#lib/components/cms/sync-button.svelte';
 	import { STATUS_LABELS, type ItemStatus } from '#lib/cms/types.js';
 	import { errorMessage } from '#lib/errors.js';
 	import { getRealtime, live } from '#lib/realtime/connection.svelte.js';
@@ -136,8 +138,17 @@
 <PageHeader
 	title={collection?.displayName ?? 'Collection'}
 	crumbs={[{ label: 'CMS', href: `/s/${siteId}/cms` }]}
-/>
+>
+	{#snippet actions()}
+		{#if collections.current?.canSync}
+			<SyncButton {siteId} sync={collections.current.sync} />
+		{/if}
+	{/snippet}
+</PageHeader>
 <div class="@container flex flex-col gap-4 p-4 md:p-6">
+	{#if collections.current}
+		<SyncAlert {siteId} sync={collections.current.sync} canSync={collections.current.canSync} />
+	{/if}
 	<div class="flex flex-col gap-3 @5xl:flex-row @5xl:items-center">
 		<InputGroup.Root class="@5xl:max-w-xs">
 			<InputGroup.Addon><Icon name="SearchIcon" /></InputGroup.Addon>
@@ -178,13 +189,24 @@
 		<Empty.Root class="border">
 			<Empty.Header>
 				<Empty.Media variant="icon">
-					<Icon name={query ? 'SearchIcon' : 'DatabaseIcon'} />
+					{#if query}
+						<Icon name="SearchIcon" />
+					{:else if status === 'all' && collections.current?.sync.status === 'running'}
+						<Spinner />
+					{:else}
+						<Icon name="DatabaseIcon" />
+					{/if}
 				</Empty.Media>
 				{#if query}
 					<Empty.Title>No items match “{query}”</Empty.Title>
 					<Empty.Description>Try another name or slug.</Empty.Description>
 				{:else if status !== 'all'}
 					<Empty.Title>No {STATUS_LABELS[status].toLowerCase()} items</Empty.Title>
+				{:else if collections.current?.sync.status === 'running'}
+					<Empty.Title>Copying items from Webflow</Empty.Title>
+					<Empty.Description>
+						They appear here as soon as this collection finishes.
+					</Empty.Description>
 				{:else}
 					<Empty.Title>No items yet</Empty.Title>
 					<Empty.Description>This collection is empty in Webflow.</Empty.Description>

@@ -24,19 +24,39 @@ export interface SyncStatus {
 	startedAt: string | null;
 	finishedAt: string | null;
 	lastError: string | null;
+	collectionsTotal: number;
+	collectionsDone: number;
+	itemsCopied: number;
 }
 
 async function syncStatus(siteId: string): Promise<SyncStatus> {
-	const row = await db()
+	let row = await db()
 		.select()
 		.from(schema.syncState)
 		.where(eq(schema.syncState.siteId, siteId))
 		.get();
+	if (!row) {
+		// Never copied (a site connected before the CMS existed, or a failed start): start now
+		// rather than make someone find a button. startSync is atomic, so this runs once.
+		try {
+			await startSync(db(), siteId, 'first-visit');
+		} catch (e) {
+			console.error(JSON.stringify({ event: 'sync_start_failed', siteId, error: String(e) }));
+		}
+		row = await db()
+			.select()
+			.from(schema.syncState)
+			.where(eq(schema.syncState.siteId, siteId))
+			.get();
+	}
 	return {
 		status: row?.status ?? 'never',
 		startedAt: row?.startedAt?.toISOString() ?? null,
 		finishedAt: row?.finishedAt?.toISOString() ?? null,
-		lastError: row?.lastError ?? null
+		lastError: row?.lastError ?? null,
+		collectionsTotal: row?.collectionsTotal ?? 0,
+		collectionsDone: row?.collectionsDone ?? 0,
+		itemsCopied: row?.itemsCopied ?? 0
 	};
 }
 
