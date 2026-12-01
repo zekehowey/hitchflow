@@ -2,7 +2,8 @@
 // SvelteKit's Cloudflare adapter only exports a fetch handler. Hitchflow also needs Durable
 // Objects, Workflows and a cron handler in the same Worker, so after `vite build` this script:
 //   1. bundles src/worker/index.ts into the adapter's output as runtime.js
-//   2. writes entry.js, which re-exports SvelteKit's handler plus everything from runtime.js
+//   2. writes entry.js, which re-exports everything from runtime.js and sends the paths in
+//      src/worker/routes.json to runtime.js's fetch, everything else to SvelteKit
 //   3. points the generated deploy config's `main` at entry.js
 import { build } from 'esbuild';
 import fs from 'node:fs';
@@ -11,6 +12,7 @@ import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '..');
 const workerDir = path.join(root, '.svelte-kit/cloudflare/worker');
 const configPath = path.join(workerDir, 'wrangler.json');
+const routes = JSON.parse(fs.readFileSync(path.join(root, 'src/worker/routes.json'), 'utf8'));
 
 if (!fs.existsSync(configPath)) {
 	console.error('postbuild: run `vite build` first (no adapter output found)');
@@ -38,8 +40,16 @@ import kit from './index.js';
 import runtime from './runtime.js';
 export * from './runtime.js';
 
+const RUNTIME_PREFIXES = ${JSON.stringify(routes.prefixes)};
+
 export default {
-	fetch: (request, env, ctx) => kit.fetch(request, env, ctx),
+	fetch(request, env, ctx) {
+		const { pathname } = new URL(request.url);
+		if (RUNTIME_PREFIXES.some((p) => pathname === p || pathname.startsWith(p + '/'))) {
+			return runtime.fetch(request, env, ctx);
+		}
+		return kit.fetch(request, env, ctx);
+	},
 	scheduled: (controller, env, ctx) => runtime.scheduled(controller, env, ctx)
 };
 `

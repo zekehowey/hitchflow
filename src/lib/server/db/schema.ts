@@ -131,5 +131,42 @@ export const auditLog = sqliteTable(
 	(t) => [index('audit_log_at_idx').on(t.at), index('audit_log_site_idx').on(t.siteId, t.at)]
 );
 
+/**
+ * A pending invitation. The link carries a random token; only its SHA-256 is stored. On
+ * acceptance the invitee gets the deployment role and the listed site roles.
+ */
+export const invites = sqliteTable(
+	'invites',
+	{
+		id: text('id').primaryKey(),
+		tokenHash: text('token_hash').notNull(),
+		email: text('email').notNull(),
+		role: text('role', { enum: ['admin', 'member'] })
+			.notNull()
+			.default('member'),
+		sites: text('sites', { mode: 'json' })
+			.$type<{ siteId: string; role: 'manager' | 'editor' | 'reviewer' | 'viewer' }[]>()
+			.notNull(),
+		invitedBy: text('invited_by').references(() => users.id, { onDelete: 'set null' }),
+		createdAt: timestamps.createdAt,
+		expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+		acceptedAt: integer('accepted_at', { mode: 'timestamp_ms' }),
+		acceptedBy: text('accepted_by').references(() => users.id, { onDelete: 'set null' }),
+		revokedAt: integer('revoked_at', { mode: 'timestamp_ms' })
+	},
+	(t) => [
+		uniqueIndex('invites_token_unique').on(t.tokenHash),
+		index('invites_email_idx').on(sql`lower(${t.email})`)
+	]
+);
+
+/** Fixed-window counters, e.g. failed sign-ins per email and per IP address. */
+export const rateLimits = sqliteTable('rate_limits', {
+	key: text('key').primaryKey(),
+	count: integer('count').notNull(),
+	resetAt: integer('reset_at', { mode: 'timestamp_ms' }).notNull()
+});
+
 export type User = typeof users.$inferSelect;
+export type Invite = typeof invites.$inferSelect;
 export type Site = typeof sites.$inferSelect;

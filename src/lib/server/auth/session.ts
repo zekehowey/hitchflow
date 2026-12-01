@@ -41,15 +41,23 @@ export async function createSession(
 	});
 }
 
-export async function validateSession(
+interface SessionRow {
+	createdAt: Date;
+	lastSeenAt: Date;
+	user: SessionUser & { disabledAt: Date | null };
+}
+
+/**
+ * Looks up a session token without touching cookies. Shared by SvelteKit (cookies) and the
+ * Worker's realtime route (raw Cookie header). Returns null for unknown, expired, absolute-
+ * expired or disabled sessions.
+ */
+export async function lookupSession(
 	db: Db,
-	cookies: Cookies,
-	url: URL
-): Promise<SessionUser | null> {
-	const token = cookies.get(sessionCookieName(url));
-	if (!token) return null;
+	token: string,
+	now = Date.now()
+): Promise<{ id: string; row: SessionRow } | null> {
 	const id = await sha256(token);
-	const now = Date.now();
 	const row = await db
 		.select({
 			createdAt: schema.sessions.createdAt,
@@ -66,19 +74,52 @@ export async function validateSession(
 		.innerJoin(schema.users, eq(schema.users.id, schema.sessions.userId))
 		.where(and(eq(schema.sessions.id, id), gt(schema.sessions.expiresAt, new Date(now))))
 		.get();
+	if (!row || row.user.disabledAt || row.createdAt.getTime() + ABSOLUTE_MS < now) return null;
+	return { id, row };
+}
 
-	if (!row || row.user.disabledAt || row.createdAt.getTime() + ABSOLUTE_MS < now) {
+export function toSessionUser(row: SessionRow): SessionUser {
+	const { disabledAt: _disabled, ...user } = row.user;
+	return user;
+}
+
+/** Reads the session token from a raw Cookie header (either cookie name). */
+export function tokenFromCookieHeader(header: string | null): string | null {
+	if (!header) return null;
+	for (const part of header.split(';')) {
+		const [name, ...rest] = part.trim().split('=');
+		if (name === '__Host-hitchflow_session' || name === 'hitchflow_session') {
+			return decodeURIComponent(rest.join('='));
+		}
+	}
+	return null;
+}
+
+export async function validateSession(
+	db: Db,
+	cookies: Cookies,
+	url: URL
+): Promise<SessionUser | null> {
+	const token = cookies.get(sessionCookieName(url));
+	if (!token) return null;
+	const now = Date.now();
+	const found = await lookupSession(db, token, now);
+	if (!found) {
 		cookies.delete(sessionCookieName(url), { path: '/' });
 		return null;
 	}
-	if (now - row.lastSeenAt.getTime() > TOUCH_INTERVAL_MS) {
+	if (now - found.row.lastSeenAt.getTime() > TOUCH_INTERVAL_MS) {
 		await db
 			.update(schema.sessions)
 			.set({ lastSeenAt: new Date(now), expiresAt: new Date(now + IDLE_MS) })
-			.where(eq(schema.sessions.id, id));
+			.where(eq(schema.sessions.id, found.id));
 	}
-	const { disabledAt: _disabled, ...user } = row.user;
-	return user;
+	return toSessionUser(found.row);
+}
+
+/** Signs a user out everywhere (used when an account is disabled or removed). */
+export async function destroyUserSessions(db: Db, userId: string) {
+	await db.delete(schema.sessions).where(eq(schema.sessions.userId, userId));
 }
 
 export async function destroySession(db: Db, cookies: Cookies, url: URL) {

@@ -35,13 +35,19 @@
 			// Realtime comments and presence, one per review project.
 			{ "name": "REVIEW_ROOM", "class_name": "ReviewRoom" },
 			// Debounces webhook bursts into targeted mirror refreshes, one per site.
-			{ "name": "SITE_SYNC", "class_name": "SiteSync" }
+			{ "name": "SITE_SYNC", "class_name": "SiteSync" },
+			// Live updates and presence: one hub for the deployment and one per site.
+			{ "name": "REALTIME_HUB", "class_name": "RealtimeHub" }
 		]
 	},
 	"migrations": [
 		{
 			"tag": "v1",
 			"new_sqlite_classes": ["WebflowGate", "ReviewRoom", "SiteSync"]
+		},
+		{
+			"tag": "v2",
+			"new_sqlite_classes": ["RealtimeHub"]
 		}
 	],
 	"workflows": [

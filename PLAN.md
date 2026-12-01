@@ -69,6 +69,9 @@ You already flagged the risk. The relevant clauses in the Developer Terms are "y
 | Product name | Hitchflow (hitchflow.app). |
 | Design system | shadcn-svelte, default preset `b3S8qor20` (Mira style, neutral base, amber theme, Nunito Sans, Lucide icons). Every dial is changeable at runtime by admins. |
 | Sites | Many sites per deployment, a site switcher, and people managed per site (section 5). |
+| Rendering | Client-side only (`ssr = false`). Navigation is instant; each screen shows skeletons while its data loads. The server sends a shell with the saved branding already in it. |
+| Data | SvelteKit remote functions (`query` / `command`) in `src/lib/remote/*.remote.ts`, each checking permissions on the server. No `load` functions besides the session. |
+| Realtime | A priority. Every write publishes which topics changed to a `RealtimeHub` Durable Object; open screens re-fetch those queries. Presence everywhere (section 3.1). |
 
 ---
 
@@ -124,7 +127,15 @@ No KV and no Queues: sessions live in D1, proxy assets use the Cache API, and we
 
 1. **Durable Objects, Workflows and cron in one Worker.** The SvelteKit adapter only exports a fetch handler. `scripts/postbuild.mjs` bundles `src/worker/` with esbuild and writes a wrapper entry that re-exports SvelteKit's handler plus those classes and `scheduled`. In `vite dev` SvelteKit runs in Node with bindings from Wrangler's platform proxy, which cannot host classes from the app, so `pnpm dev` also starts a sibling `hitchflow-runtime` Worker and points the bindings at it by `script_name`. Both dev configs are generated from `wrangler.jsonc`.
 2. **SvelteKit 3 specifics.** `#lib` replaces `$lib` (Node subpath imports, so imports need `.js` extensions); `Handle` moved to `@sveltejs/kit/hooks` and `$app/environment` to `$app/env`.
-3. **Server rendering is fine on the paid plan,** so pages render on the server as normal. `HTMLRewriter` is not available in Node, so the review proxy lives in `src/worker/` (workerd only) and the Vite dev server forwards `/_r/*` to the runtime Worker.
+3. **Client-side rendering.** `ssr = false` app-wide. `hooks.server.ts` still injects the branding (theme variables, style and font stylesheets, title, favicon) into the HTML shell so the first paint is branded; the root layout takes over those tags on mount. `HTMLRewriter` is workerd-only, so worker-only paths (`src/worker/routes.json`: realtime today, the review proxy later) are routed to `src/worker` by the production entry and proxied to the runtime Worker by Vite in dev.
+
+### 3.1 Realtime and editing collisions
+
+- **Transport.** One `RealtimeHub` Durable Object per scope (`deployment`, and `site:<id>` per site), holding hibernating WebSockets. `/api/realtime` authenticates the session cookie, checks Origin and site access, then hands the socket to the hub.
+- **Invalidation, not data.** After any write, the server publishes the topics that changed (`users`, `site:<id>:members`, later `site:<id>:collection:<cid>`…). Browsers re-fetch the matching remote queries, so every read still passes the same permission checks. After a reconnect, everything open re-fetches.
+- **Access changes are immediate.** Removing or demoting someone closes their sockets and makes their tabs re-check access; removed people are sent off the site at once.
+- **Presence.** Each tab reports its path and focus (`item:<id>`, `field:<slug>`); avatars show who else is on a screen.
+- **Collisions in the CMS (phase 2).** The item editor shows who else has the item open and which field they are in; a field someone else is typing in is softly locked with their name; saves send the item's `lastUpdated` and are refused with a merge view if it changed underneath; other people's saves appear live in open editors (fields you haven't touched update in place).
 
 ### Repository layout
 
@@ -415,7 +426,7 @@ Each phase ends with something usable and a deploy from a clean account.
 | Phase | Scope | Exit criteria |
 | --- | --- | --- |
 | **0. Foundations and spikes** ✅ | Scaffold SvelteKit on Workers with D1, R2, Durable Objects and Workflows. White-label branding. Mock Webflow server. The spikes in section 11. | A blank authenticated, brandable app builds for one Worker. Spike results are written up and the plan is adjusted. |
-| **1. Platform core** | Invites, users and groups, per-site People pages and site managers, login throttling, passkeys. Permission engine, presets, role editor, view-as-user. Audit log viewer. (Setup, sign-in, connecting sites, the site switcher and the Webflow client already exist from phase 0.) | An owner invites a client who logs in and sees only the sites and modules granted; a site manager adds a colleague to their own site and cannot see any other site. |
+| **1. Platform core** (1a ✅) | **1a (done):** invites, Users page, per-site People pages and site managers, Account page, sign-in throttling, audit log viewer, realtime and presence. **Remaining:** groups, passkeys, permission engine, presets, role editor, view-as-user. Original scope: Invites, users and groups, per-site People pages and site managers, login throttling, passkeys. Permission engine, presets, role editor, view-as-user. Audit log viewer. (Setup, sign-in, connecting sites, the site switcher and the Webflow client already exist from phase 0.) | An owner invites a client who logs in and sees only the sites and modules granted; a site manager adds a colleague to their own site and cannot see any other site. |
 | **2. CMS editor** | Mirror and sync with webhooks. Item table. Editor for every field type. Asset picker and upload. Draft, publish, unpublish, archive, delete. Field and item-level rules enforced. Revisions and restore. | A client with a restricted role edits and publishes blog posts on a real site; forbidden fields and items are provably unreachable. |
 | **3. Approvals and publishing** | Change requests with diffs. Write modes per role. Site and page publish with domain permissions. Scheduled publish. | An approval-mode user's edit reaches Webflow only after approval. A scheduled item publishes on time. |
 | **4. Review tool** | Proxy, agent, pins, threads, guests, share links, screenshots, device presets, realtime, inbox and board, rounds. CMS deep links and suggested edits. | A guest opens a share link on a phone, pins a comment with a screenshot, and you apply a suggested copy change to the CMS in one click. |

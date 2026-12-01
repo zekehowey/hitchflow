@@ -5,21 +5,19 @@
 	import Icon from '#lib/components/icon.svelte';
 	import BrandLogo from '#lib/components/brand-logo.svelte';
 	import type { IconName } from '#lib/icons/names.js';
-	import type { SiteSummary } from '#lib/types.js';
+	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import { isAdminRole, canManageSitePeople, type DeploymentRole } from '#lib/access.js';
+	import { getMySites } from '#lib/remote/app.remote.js';
 	import SiteSwitcher from './site-switcher.svelte';
 	import NavUser from './nav-user.svelte';
 
-	let {
-		sites,
-		user,
-		isAdmin
-	}: {
-		sites: SiteSummary[];
-		user: { name: string; email: string; role: string };
-		isAdmin: boolean;
-	} = $props();
+	let { user }: { user: { name: string; email: string; role: DeploymentRole } } = $props();
 
+	const sitesQuery = getMySites();
+	const sites = $derived(sitesQuery.current ?? []);
+	const isAdmin = $derived(isAdminRole(user.role));
 	const current = $derived(sites.find((s) => s.id === page.params.siteId) ?? null);
+	const canManagePeople = $derived(!!current && canManageSitePeople(user.role, current.role));
 
 	type NavItem = { title: string; href?: string; icon: IconName; soon?: string };
 	const siteNav = $derived<NavItem[]>(
@@ -31,14 +29,17 @@
 					{ title: 'Assets', icon: 'ImageIcon', soon: 'Phase 2' },
 					{ title: 'Forms', icon: 'InboxIcon', soon: 'Phase 5' },
 					{ title: 'Review', icon: 'MessageSquareIcon', soon: 'Phase 4' },
-					{ title: 'People', icon: 'UsersIcon', soon: 'Phase 1' }
+					...(canManagePeople
+						? [{ title: 'People', href: `/s/${current.id}/people`, icon: 'UsersIcon' } as NavItem]
+						: [])
 				]
 			: []
 	);
 	const adminNav: NavItem[] = [
 		{ title: 'Sites', href: '/sites', icon: 'GlobeIcon' },
 		{ title: 'Branding', href: '/settings/branding', icon: 'PaletteIcon' },
-		{ title: 'Users & roles', icon: 'ShieldIcon', soon: 'Phase 1' }
+		{ title: 'Users', href: '/settings/users', icon: 'UsersIcon' },
+		{ title: 'Audit log', href: '/settings/audit', icon: 'ShieldIcon' }
 	];
 	const isActive = (href?: string) =>
 		!!href && (page.url.pathname === href || page.url.pathname.startsWith(href + '/'));
@@ -81,7 +82,16 @@
 		<a href="/" class="flex h-8 items-center px-2 group-data-[collapsible=icon]:px-0.5">
 			<BrandLogo class="group-data-[collapsible=icon]:[&_span:last-child]:hidden" />
 		</a>
-		<SiteSwitcher {sites} {current} canManage={isAdmin} />
+		{#if sitesQuery.ready}
+			<SiteSwitcher {sites} {current} canManage={isAdmin} />
+		{:else}
+			<div class="flex items-center gap-2 p-2">
+				<Skeleton class="size-8 rounded-lg" />
+				<div class="flex flex-1 flex-col gap-1.5 group-data-[collapsible=icon]:hidden">
+					<Skeleton class="h-3.5 w-28" /><Skeleton class="h-3 w-16" />
+				</div>
+			</div>
+		{/if}
 	</Sidebar.Header>
 	<Sidebar.Content>
 		{#if current}

@@ -2,10 +2,7 @@ import type { Handle, HandleServerError } from '@sveltejs/kit/hooks';
 import { getBranding } from '#lib/server/branding.js';
 import { getDb } from '#lib/server/db/index.js';
 import { validateSession } from '#lib/server/auth/session.js';
-import { htmlAttributes } from '#lib/theme/catalog.js';
-
-const escapeAttr = (value: string) =>
-	value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
+import { themeHead } from '#lib/server/theme-head.js';
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const db = getDb();
@@ -18,12 +15,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 		// Schema not migrated yet: treat as signed out; the setup screen explains what to do.
 	}
 
-	const attrs = Object.entries(htmlAttributes(event.locals.branding.preset))
-		.map(([k, v]) => `${k}="${escapeAttr(v)}"`)
-		.join(' ');
+	const { head, htmlAttrs } = themeHead(event.locals.branding);
 
 	const response = await resolve(event, {
-		transformPageChunk: ({ html }) => html.replace('%hitchflow.htmlattrs%', attrs)
+		transformPageChunk: ({ html }) =>
+			html.replace('%hitchflow.htmlattrs%', htmlAttrs).replace('%hitchflow.head%', head)
 	});
 
 	response.headers.set('X-Content-Type-Options', 'nosniff');
