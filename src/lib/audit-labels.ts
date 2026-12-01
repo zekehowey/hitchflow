@@ -26,5 +26,17 @@ export const AUDIT_LABELS: Record<string, string> = {
 	'cms.item.unarchive': 'Restored archived CMS items',
 	'cms.item.draft': 'Set CMS items to draft',
 	'cms.item.ready': 'Queued CMS items to publish',
-	'cms.item.delete': 'Deleted CMS items'
+	'cms.item.delete': 'Deleted CMS items',
+	'user.view_as': 'Viewed the app as someone else',
+	'role.create': 'Created a role',
+	'role.update': 'Changed a role',
+	'role.delete': 'Deleted a role',
+	'group.create': 'Created a group',
+	'group.update': 'Renamed a group',
+	'group.delete': 'Deleted a group',
+	'group.member.add': 'Added someone to a group',
+	'group.member.remove': 'Removed someone from a group',
+	'site.group.add': 'Gave a group access to a site',
+	'site.group.role': "Changed a group's role on a site",
+	'site.group.remove': "Removed a group's access to a site"
 };

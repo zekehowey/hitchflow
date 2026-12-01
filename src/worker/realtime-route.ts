@@ -1,7 +1,7 @@
-import { and, eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import * as schema from '../lib/server/db/schema';
 import { lookupSession, tokenFromCookieHeader } from '../lib/server/auth/session';
+import { resolveSiteAccess } from '../lib/server/permissions';
 
 /**
  * GET /api/realtime?scope=deployment|site:<id> with a WebSocket upgrade.
@@ -31,14 +31,9 @@ export async function handleRealtime(request: Request, env: Env): Promise<Respon
 	if (!session) return new Response('Sign in first', { status: 401 });
 	const user = session.row.user;
 
-	if (scope !== 'deployment' && user.role === 'member') {
-		const siteId = scope.slice('site:'.length);
-		const membership = await db
-			.select({ role: schema.siteMembers.role })
-			.from(schema.siteMembers)
-			.where(and(eq(schema.siteMembers.siteId, siteId), eq(schema.siteMembers.userId, user.id)))
-			.get();
-		if (!membership) return new Response('No access to this site', { status: 403 });
+	if (scope !== 'deployment') {
+		const access = await resolveSiteAccess(db, user, scope.slice('site:'.length));
+		if (!access) return new Response('No access to this site', { status: 403 });
 	}
 
 	const hub = env.REALTIME_HUB.get(env.REALTIME_HUB.idFromName(scope));

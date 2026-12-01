@@ -1,0 +1,319 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import { beforeNavigate, goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { toast } from 'svelte-sonner';
+	import * as Card from '#lib/components/ui/card/index.js';
+	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
+	import * as Sheet from '#lib/components/ui/sheet/index.js';
+	import * as Table from '#lib/components/ui/table/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import { Label } from '#lib/components/ui/label/index.js';
+	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import { Switch } from '#lib/components/ui/switch/index.js';
+	import { Textarea } from '#lib/components/ui/textarea/index.js';
+	import Icon from '#lib/components/icon.svelte';
+	import PageHeader from '#lib/components/app/page-header.svelte';
+	import RuleDetails from '#lib/components/roles/rule-details.svelte';
+	import { errorMessage } from '#lib/errors.js';
+	import { deleteRole, getRole, updateRole } from '#lib/remote/roles.remote.js';
+	import {
+		MODULES,
+		type Access,
+		type CollectionRule,
+		type Module,
+		type Policy,
+		type WriteMode
+	} from '#lib/permissions/policy.js';
+
+	const siteId = $derived(page.params.siteId!);
+	const roleId = $derived(page.params.roleId!);
+	const role = $derived(getRole({ siteId, roleId }));
+	const data = $derived(role.current);
+
+	let name = $state('');
+	let description = $state('');
+	let policy = $state<Policy | null>(null);
+	let saved = $state('');
+	let loadedFor = '';
+	const snapshot = () => JSON.stringify({ name, description, policy });
+	$effect(() => {
+		const current = data;
+		untrack(() => {
+			if (!current || loadedFor === `${current.id}:${current.updatedAt}`) return;
+			loadedFor = `${current.id}:${current.updatedAt}`;
+			name = current.name;
+			description = current.description ?? '';
+			policy = structuredClone(current.policy);
+			saved = snapshot();
+		});
+	});
+	const dirty = $derived(!!policy && snapshot() !== saved);
+
+	const MODULE_LABELS: Record<Module, string> = {
+		cms: 'CMS',
+		assets: 'Assets',
+		pages: 'Pages & SEO',
+		forms: 'Forms',
+		review: 'Review and comments'
+	};
+	const SITE_SWITCHES = [
+		['people', 'Manage people on this site'],
+		['roles', 'Manage roles on this site'],
+		['sync', 'Sync the CMS from Webflow'],
+		['publishSite', 'Publish the whole site']
+	] as const;
+
+	/** The rule being detailed in the side sheet: a collection id, or 'default'. */
+	let detail = $state<string | null>(null);
+	const detailFields = $derived(
+		detail && detail !== 'default'
+			? (data?.collections.find((c) => c.id === detail)?.fields ?? [])
+			: []
+	);
+
+	function customize(collectionId: string) {
+		if (!policy) return;
+		policy.cms.collections[collectionId] = structuredClone($state.snapshot(policy.cms.default));
+	}
+	function reset(collectionId: string) {
+		if (!policy) return;
+		delete policy.cms.collections[collectionId];
+	}
+	function setAccess(r: CollectionRule, access: Access) {
+		r.access = access;
+		if (access !== 'edit') {
+			r.create = r.publish = r.archive = r.delete = false;
+		}
+	}
+	const itemsLabel = (r: CollectionRule) =>
+		r.items.some((s) => s.kind === 'all')
+			? 'All'
+			: r.items.map((s) => (s.kind === 'own' ? 'Their own' : 'Matching')).join(' or ');
+	const restricted = (r: CollectionRule) =>
+		Object.values(r.fields).filter((m) => m !== (r.access === 'edit' ? 'edit' : 'read')).length;
+
+	let busy = $state(false);
+	async function save() {
+		if (!policy) return;
+		busy = true;
+		try {
+			await updateRole({
+				siteId,
+				roleId,
+				name,
+				description: description || null,
+				policy: $state.snapshot(policy)
+			});
+			saved = snapshot();
+			toast.success('Role saved. People with it see the change straight away.');
+		} catch (e) {
+			toast.error(errorMessage(e));
+		} finally {
+			busy = false;
+		}
+	}
+	async function remove() {
+		if (!confirm(`Delete ${name}? Anyone with it falls back to the preset it was based on.`))
+			return;
+		try {
+			const { fallback } = await deleteRole({ siteId, roleId });
+			saved = snapshot();
+			toast.success(`Deleted. Its holders are now ${fallback.toLowerCase()}s.`);
+			await goto(`/s/${siteId}/roles`, { replace: true });
+		} catch (e) {
+			toast.error(errorMessage(e));
+		}
+	}
+	beforeNavigate((nav) => {
+		if (dirty && nav.type !== 'leave' && !confirm('Leave without saving this role?')) nav.cancel();
+	});
+</script>
+
+{#snippet ruleCells(r: CollectionRule)}
+	<Table.Cell>
+		<NativeSelect.Root
+			size="sm"
+			value={r.access}
+			aria-label="Access"
+			onchange={(e: Event) => setAccess(r, (e.currentTarget as HTMLSelectElement).value as Access)}
+		>
+			<NativeSelect.Option value="none">Hidden</NativeSelect.Option>
+			<NativeSelect.Option value="view">View</NativeSelect.Option>
+			<NativeSelect.Option value="edit">Edit</NativeSelect.Option>
+		</NativeSelect.Root>
+	</Table.Cell>
+	{#each ['create', 'publish', 'archive', 'delete'] as const as action (action)}
+		<Table.Cell class="text-center">
+			<Checkbox
+				aria-label={action}
+				checked={r[action]}
+				disabled={r.access !== 'edit'}
+				onCheckedChange={(v) => (r[action] = v === true)}
+			/>
+		</Table.Cell>
+	{/each}
+	<Table.Cell>
+		<NativeSelect.Root
+			size="sm"
+			value={r.writeMode}
+			disabled={r.access !== 'edit'}
+			aria-label="How changes go live"
+			onchange={(e: Event) =>
+				(r.writeMode = (e.currentTarget as HTMLSelectElement).value as WriteMode)}
+		>
+			<NativeSelect.Option value="direct">Directly</NativeSelect.Option>
+			<NativeSelect.Option value="approval">After approval</NativeSelect.Option>
+			<NativeSelect.Option value="draft">Drafts only</NativeSelect.Option>
+		</NativeSelect.Root>
+	</Table.Cell>
+{/snippet}
+
+<PageHeader title={name || 'Role'} crumbs={[{ label: 'Roles', href: `/s/${siteId}/roles` }]}>
+	{#snippet actions()}
+		{#if data}
+			<Button size="sm" variant="ghost" onclick={remove}><Icon name="Trash2Icon" />Delete</Button>
+			<Button size="sm" disabled={!dirty || busy} onclick={save}>
+				<Icon name="SaveIcon" />Save
+			</Button>
+		{/if}
+	{/snippet}
+</PageHeader>
+
+<div class="flex flex-col gap-4 p-4 md:p-6">
+	{#if role.error}
+		<p class="text-sm text-destructive">{errorMessage(role.error)}</p>
+	{:else if !data || !policy}
+		<Skeleton class="h-32 w-full" /><Skeleton class="h-64 w-full" />
+	{:else}
+		<Card.Root>
+			<Card.Content class="grid gap-4 md:grid-cols-2">
+				<div class="grid gap-2">
+					<Label for="role-name">Name</Label>
+					<Input id="role-name" bind:value={name} />
+				</div>
+				<div class="grid gap-2">
+					<Label for="role-description">Description</Label>
+					<Textarea id="role-description" bind:value={description} class="min-h-9" />
+				</div>
+			</Card.Content>
+		</Card.Root>
+
+		<Card.Root>
+			<Card.Header>
+				<Card.Title>On this site</Card.Title>
+				<Card.Description>Which parts of Hitchflow people with this role can use.</Card.Description>
+			</Card.Header>
+			<Card.Content class="grid gap-3 sm:grid-cols-2">
+				{#each MODULES as m (m)}
+					<div class="flex items-center gap-2">
+						<Switch id="mod-{m}" bind:checked={policy.modules[m]} />
+						<Label for="mod-{m}" class="font-normal">{MODULE_LABELS[m]}</Label>
+					</div>
+				{/each}
+				{#each SITE_SWITCHES as [key, label] (key)}
+					<div class="flex items-center gap-2">
+						<Switch id="site-{key}" bind:checked={policy[key]} />
+						<Label for="site-{key}" class="font-normal">{label}</Label>
+					</div>
+				{/each}
+			</Card.Content>
+		</Card.Root>
+
+		<Card.Root class={policy.modules.cms ? '' : 'opacity-60'}>
+			<Card.Header>
+				<Card.Title>CMS collections</Card.Title>
+				<Card.Description>
+					Set the rule for every collection, then customize any collection that needs its own. Open
+					a row's details for field rules, which items they get, quotas and rich text limits.
+				</Card.Description>
+			</Card.Header>
+			<Card.Content class="overflow-x-auto">
+				<Table.Root>
+					<Table.Header>
+						<Table.Row>
+							<Table.Head>Collection</Table.Head>
+							<Table.Head class="w-28">Access</Table.Head>
+							<Table.Head class="text-center">Create</Table.Head>
+							<Table.Head class="text-center">Publish</Table.Head>
+							<Table.Head class="text-center">Archive</Table.Head>
+							<Table.Head class="text-center">Delete</Table.Head>
+							<Table.Head class="w-36">Changes go live</Table.Head>
+							<Table.Head>Details</Table.Head>
+						</Table.Row>
+					</Table.Header>
+					<Table.Body>
+						<Table.Row>
+							<Table.Cell class="font-medium">Every other collection</Table.Cell>
+							{@render ruleCells(policy.cms.default)}
+							<Table.Cell>
+								<Button variant="ghost" size="sm" onclick={() => (detail = 'default')}>
+									{itemsLabel(policy.cms.default)} items<Icon name="ChevronRightIcon" />
+								</Button>
+							</Table.Cell>
+						</Table.Row>
+						{#each data.collections as c (c.id)}
+							{@const r = policy.cms.collections[c.id]}
+							<Table.Row>
+								<Table.Cell class="font-medium">{c.displayName}</Table.Cell>
+								{#if r}
+									{@render ruleCells(r)}
+									<Table.Cell>
+										<div class="flex items-center gap-1">
+											<Button variant="ghost" size="sm" onclick={() => (detail = c.id)}>
+												{itemsLabel(r)} items{restricted(r)
+													? ` · ${restricted(r)} field rules`
+													: ''}
+												<Icon name="ChevronRightIcon" />
+											</Button>
+											<Button
+												variant="ghost"
+												size="icon-sm"
+												aria-label="Use the rule for every other collection"
+												title="Use the rule for every other collection"
+												onclick={() => reset(c.id)}
+											>
+												<Icon name="RotateCcwIcon" />
+											</Button>
+										</div>
+									</Table.Cell>
+								{:else}
+									<Table.Cell colspan={6} class="text-sm text-muted-foreground">
+										Same as every other collection
+									</Table.Cell>
+									<Table.Cell>
+										<Button variant="outline" size="sm" onclick={() => customize(c.id)}>
+											Customize
+										</Button>
+									</Table.Cell>
+								{/if}
+							</Table.Row>
+						{/each}
+					</Table.Body>
+				</Table.Root>
+			</Card.Content>
+		</Card.Root>
+	{/if}
+</div>
+
+<Sheet.Root open={detail !== null} onOpenChange={(o) => !o && (detail = null)}>
+	<Sheet.Content class="w-full overflow-y-auto sm:max-w-md">
+		<Sheet.Header>
+			<Sheet.Title>
+				{detail === 'default'
+					? 'Every other collection'
+					: (data?.collections.find((c) => c.id === detail)?.displayName ?? '')}
+			</Sheet.Title>
+			<Sheet.Description>Changes apply when you save the role.</Sheet.Description>
+		</Sheet.Header>
+		{#if policy && detail}
+			{#if detail === 'default'}
+				<RuleDetails bind:rule={policy.cms.default} fields={[]} />
+			{:else if policy.cms.collections[detail]}
+				<RuleDetails bind:rule={policy.cms.collections[detail]} fields={detailFields} />
+			{/if}
+		{/if}
+	</Sheet.Content>
+</Sheet.Root>

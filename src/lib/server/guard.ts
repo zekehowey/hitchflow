@@ -1,8 +1,10 @@
 import { error } from '@sveltejs/kit';
 import { getRequestEvent } from '$app/server';
-import { and, eq } from 'drizzle-orm';
-import { canManageSitePeople, isAdminRole } from '#lib/access.js';
+import { eq } from 'drizzle-orm';
+import { isAdminRole } from '#lib/access.js';
 import type { SiteRole } from '#lib/types.js';
+import type { Policy } from '#lib/permissions/policy.js';
+import { resolveSiteAccess, type ResolvedAccess } from './permissions.js';
 import type { SessionUser } from './auth/session.js';
 import { schema } from './db/index.js';
 
@@ -22,8 +24,11 @@ export function requireAdmin(): SessionUser {
 export interface SiteAccess {
 	user: SessionUser;
 	site: schema.Site;
-	/** `admin` for owners and admins, otherwise the person's role on this site. */
+	/** `admin` for owners and admins, otherwise the strongest preset among the person's roles. */
 	role: SiteRole | 'admin';
+	/** The person's effective permissions on this site. */
+	policy: Policy;
+	resolved: ResolvedAccess;
 }
 
 /** Loads a site the signed-in person can open; 404 otherwise (no hint it exists). */
@@ -32,19 +37,14 @@ export async function requireSite(siteId: string): Promise<SiteAccess> {
 	const { locals } = getRequestEvent();
 	const site = await locals.db.select().from(schema.sites).where(eq(schema.sites.id, siteId)).get();
 	if (!site) error(404, 'Site not found.');
-	if (isAdminRole(user.role)) return { user, site, role: 'admin' };
-	const membership = await locals.db
-		.select({ role: schema.siteMembers.role })
-		.from(schema.siteMembers)
-		.where(and(eq(schema.siteMembers.siteId, siteId), eq(schema.siteMembers.userId, user.id)))
-		.get();
-	if (!membership) error(404, 'Site not found.');
-	return { user, site, role: membership.role };
+	const resolved = await resolveSiteAccess(locals.db, user, siteId);
+	if (!resolved) error(404, 'Site not found.');
+	return { user, site, role: resolved.preset, policy: resolved.policy, resolved };
 }
 
 export async function requireSiteManager(siteId: string): Promise<SiteAccess> {
 	const access = await requireSite(siteId);
-	if (!canManageSitePeople(access.user.role, access.role)) {
+	if (!access.policy.people) {
 		error(403, 'Only site managers and admins can manage people on this site.');
 	}
 	return access;

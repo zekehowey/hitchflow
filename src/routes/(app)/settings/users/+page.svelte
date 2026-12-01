@@ -107,6 +107,21 @@
 		return new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
 	};
 	const roleLabel = (r: string) => DEPLOYMENT_ROLES.find((x) => x.value === r)?.label ?? r;
+
+	async function viewAs(userId: string) {
+		const response = await fetch('/api/view-as', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ userId })
+		});
+		if (!response.ok) {
+			const body = (await response.json().catch(() => ({}))) as { message?: string };
+			toast.error(body.message ?? 'Could not start the preview.');
+			return;
+		}
+		// A full reload so every query and socket runs as the person being previewed.
+		location.assign('/');
+	}
 </script>
 
 <PageHeader title="Users">
@@ -210,6 +225,11 @@
 												{/snippet}
 											</DropdownMenu.Trigger>
 											<DropdownMenu.Content align="end" class="w-44">
+												{#if !u.disabledAt}
+													<DropdownMenu.Item onSelect={() => viewAs(u.id)}>
+														<Icon name="EyeIcon" />View as {u.name.split(' ')[0]}
+													</DropdownMenu.Item>
+												{/if}
 												<DropdownMenu.Item
 													onSelect={() =>
 														run(

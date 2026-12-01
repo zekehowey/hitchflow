@@ -1,8 +1,9 @@
 import { command, query, getRequestEvent } from '$app/server';
 import { error } from '@sveltejs/kit';
-import { and, count, desc, eq, inArray, isNull, lt, max } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, isNull, lt, max, sql } from 'drizzle-orm';
 import * as v from 'valibot';
 import {
+	isAdminRole,
 	assignableDeploymentRoles,
 	canChangeDeploymentRole,
 	canManageSitePeople,
@@ -25,7 +26,19 @@ import { topics } from '#lib/realtime/protocol.js';
 import type { SiteRole } from '#lib/types.js';
 import { getMySites } from './app.remote.js';
 
-const SiteRoleSchema = v.picklist(['manager', 'editor', 'reviewer', 'viewer']);
+const SiteRoleSchema = v.picklist(['manager', 'editor', 'author', 'reviewer', 'viewer']);
+
+/** A preset role, or a custom role of the site (whose preset base is stored alongside). */
+async function roleChoice(siteId: string, role: SiteRole, roleId?: string | null) {
+	if (!roleId) return { role, roleId: null };
+	const custom = await db()
+		.select({ id: schema.roles.id, base: schema.roles.base })
+		.from(schema.roles)
+		.where(and(eq(schema.roles.id, roleId), eq(schema.roles.siteId, siteId)))
+		.get();
+	if (!custom) error(400, 'That role does not exist on this site.');
+	return { role: custom.base, roleId: custom.id };
+}
 const Email = v.pipe(
 	v.string(),
 	v.trim(),
@@ -124,7 +137,7 @@ async function notifyPeople(siteIds: string[], by: string) {
 async function addOrInvite(input: {
 	email: string;
 	role: 'admin' | 'member';
-	sites: { siteId: string; role: SiteRole }[];
+	sites: { siteId: string; role: SiteRole; roleId?: string | null }[];
 	actorId: string;
 }): Promise<{ kind: 'added'; name: string } | { kind: 'invited'; url: string }> {
 	const existing = await findUserByEmail(db(), input.email);
@@ -363,6 +376,7 @@ export const listSiteMembers = query(Id, async (siteId) => {
 			name: schema.users.name,
 			email: schema.users.email,
 			role: schema.siteMembers.role,
+			roleId: schema.siteMembers.roleId,
 			disabledAt: schema.users.disabledAt,
 			addedAt: schema.siteMembers.createdAt
 		})
@@ -375,6 +389,26 @@ export const listSiteMembers = query(Id, async (siteId) => {
 		.from(schema.users)
 		.where(and(inArray(schema.users.role, ['owner', 'admin']), isNull(schema.users.disabledAt)))
 		.orderBy(schema.users.name);
+	const [roles, groups] = await Promise.all([
+		db()
+			.select({ id: schema.roles.id, name: schema.roles.name, base: schema.roles.base })
+			.from(schema.roles)
+			.where(eq(schema.roles.siteId, siteId))
+			.orderBy(schema.roles.name),
+		db()
+			.select({
+				groupId: schema.groups.id,
+				name: schema.groups.name,
+				role: schema.siteGroups.role,
+				roleId: schema.siteGroups.roleId,
+				members: sql<number>`(select count(*) from ${schema.groupMembers} where ${schema.groupMembers.groupId} = ${schema.groups.id})`
+			})
+			.from(schema.siteGroups)
+			.innerJoin(schema.groups, eq(schema.groups.id, schema.siteGroups.groupId))
+			.where(eq(schema.siteGroups.siteId, siteId))
+			.orderBy(schema.groups.name)
+	]);
+	const actor = requireUser();
 	return {
 		site: { id: site.id, name: site.name },
 		members: members.map((m) => ({
@@ -382,18 +416,22 @@ export const listSiteMembers = query(Id, async (siteId) => {
 			disabled: !!m.disabledAt,
 			addedAt: m.addedAt.toISOString()
 		})),
-		admins
+		admins,
+		roles,
+		groups,
+		/** Only owners and admins give groups access, since groups span clients. */
+		canManageGroups: isAdminRole(actor.role)
 	};
 });
 
 export const addSitePerson = command(
-	v.object({ siteId: Id, email: Email, role: SiteRoleSchema }),
-	async ({ siteId, email, role }) => {
+	v.object({ siteId: Id, email: Email, role: SiteRoleSchema, roleId: v.optional(v.nullable(Id)) }),
+	async ({ siteId, email, role, roleId }) => {
 		const { user } = await requireSiteManager(siteId);
 		const result = await addOrInvite({
 			email,
 			role: 'member',
-			sites: [{ siteId, role }],
+			sites: [{ siteId, ...(await roleChoice(siteId, role, roleId)) }],
 			actorId: user.id
 		});
 		await notifyPeople([siteId], user.id);
@@ -404,20 +442,21 @@ export const addSitePerson = command(
 );
 
 export const changeSiteRole = command(
-	v.object({ siteId: Id, userId: Id, role: SiteRoleSchema }),
-	async ({ siteId, userId, role }) => {
+	v.object({ siteId: Id, userId: Id, role: SiteRoleSchema, roleId: v.optional(v.nullable(Id)) }),
+	async ({ siteId, userId, role: preset, roleId: custom }) => {
 		const { user } = await requireSiteManager(siteId);
 		const where = and(eq(schema.siteMembers.siteId, siteId), eq(schema.siteMembers.userId, userId));
 		const current = await db().select().from(schema.siteMembers).where(where).get();
 		if (!current) error(404, 'That person is not on this site.');
+		const { role, roleId } = await roleChoice(siteId, preset, custom);
 		await db().batch([
-			db().update(schema.siteMembers).set({ role }).where(where),
+			db().update(schema.siteMembers).set({ role, roleId }).where(where),
 			auditInsert(db(), {
 				actorUserId: user.id,
 				action: 'member.role',
 				siteId,
 				target: userId,
-				data: { from: current.role, to: role }
+				data: { from: current.role, to: role, roleId }
 			})
 		]);
 		await accessChanged([`site:${siteId}`], userId);
@@ -447,6 +486,88 @@ export const removeSitePerson = command(
 		await notifyPeople([siteId], user.id);
 		void listSiteMembers(siteId).refresh();
 		if (userId === user.id) void getMySites().refresh();
+	}
+);
+
+// ---------------------------------------------------------------- groups on one site
+
+async function groupMemberIds(groupId: string) {
+	const rows = await db()
+		.select({ userId: schema.groupMembers.userId })
+		.from(schema.groupMembers)
+		.where(eq(schema.groupMembers.groupId, groupId));
+	return rows.map((r) => r.userId);
+}
+
+async function groupAccessChanged(siteId: string, groupId: string) {
+	for (const userId of await groupMemberIds(groupId)) {
+		await accessChanged(['deployment', `site:${siteId}`], userId);
+	}
+}
+
+export const setSiteGroup = command(
+	v.object({
+		siteId: Id,
+		groupId: Id,
+		role: SiteRoleSchema,
+		roleId: v.optional(v.nullable(Id))
+	}),
+	async ({ siteId, groupId, role: preset, roleId: custom }) => {
+		const user = requireAdmin();
+		await requireSite(siteId);
+		const group = await db()
+			.select()
+			.from(schema.groups)
+			.where(eq(schema.groups.id, groupId))
+			.get();
+		if (!group) error(404, 'Group not found.');
+		const { role, roleId } = await roleChoice(siteId, preset, custom);
+		const existing = await db()
+			.select()
+			.from(schema.siteGroups)
+			.where(and(eq(schema.siteGroups.siteId, siteId), eq(schema.siteGroups.groupId, groupId)))
+			.get();
+		await db().batch([
+			db()
+				.insert(schema.siteGroups)
+				.values({ siteId, groupId, role, roleId })
+				.onConflictDoUpdate({
+					target: [schema.siteGroups.siteId, schema.siteGroups.groupId],
+					set: { role, roleId }
+				}),
+			auditInsert(db(), {
+				actorUserId: user.id,
+				action: existing ? 'site.group.role' : 'site.group.add',
+				siteId,
+				target: groupId,
+				data: { group: group.name, role, roleId }
+			})
+		]);
+		await groupAccessChanged(siteId, groupId);
+		await notifyPeople([siteId], user.id);
+		void listSiteMembers(siteId).refresh();
+	}
+);
+
+export const removeSiteGroup = command(
+	v.object({ siteId: Id, groupId: Id }),
+	async ({ siteId, groupId }) => {
+		const user = requireAdmin();
+		const where = and(eq(schema.siteGroups.siteId, siteId), eq(schema.siteGroups.groupId, groupId));
+		const existing = await db().select().from(schema.siteGroups).where(where).get();
+		if (!existing) error(404, 'That group is not on this site.');
+		await db().batch([
+			db().delete(schema.siteGroups).where(where),
+			auditInsert(db(), {
+				actorUserId: user.id,
+				action: 'site.group.remove',
+				siteId,
+				target: groupId
+			})
+		]);
+		await groupAccessChanged(siteId, groupId);
+		await notifyPeople([siteId], user.id);
+		void listSiteMembers(siteId).refresh();
 	}
 );
 

@@ -1,11 +1,12 @@
 import { error } from '@sveltejs/kit';
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, inArray, or } from 'drizzle-orm';
 import { encryptString, newId, sha256 } from './crypto';
 import type { Db } from './db';
 import { schema } from './db';
 import type { SessionUser } from './auth/session';
 import { webflowTokenKey } from './secrets';
 import { clientForToken } from './webflow/access';
+import { resolveSiteAccess } from './permissions';
 import type { WebflowRegion, WebflowSite } from './webflow/types';
 import type { SiteSummary } from '#lib/types.js';
 
@@ -46,16 +47,43 @@ export async function sitesForUser(db: Db, user: SessionUser): Promise<SiteSumma
 		previewUrl: schema.sites.previewUrl,
 		region: schema.sites.region
 	};
+	let rows;
 	if (isAdmin(user)) {
-		const rows = await db.select(columns).from(schema.sites).orderBy(asc(schema.sites.name));
-		return rows.map((r) => ({ ...r, role: 'admin' as const }));
+		rows = await db.select(columns).from(schema.sites).orderBy(asc(schema.sites.name));
+	} else {
+		// Sites the person was added to directly, or through one of their groups.
+		const direct = db
+			.select({ siteId: schema.siteMembers.siteId })
+			.from(schema.siteMembers)
+			.where(eq(schema.siteMembers.userId, user.id));
+		const viaGroups = db
+			.select({ siteId: schema.siteGroups.siteId })
+			.from(schema.siteGroups)
+			.innerJoin(schema.groupMembers, eq(schema.groupMembers.groupId, schema.siteGroups.groupId))
+			.where(eq(schema.groupMembers.userId, user.id));
+		rows = await db
+			.select(columns)
+			.from(schema.sites)
+			.where(or(inArray(schema.sites.id, direct), inArray(schema.sites.id, viaGroups)))
+			.orderBy(asc(schema.sites.name));
 	}
-	return db
-		.select({ ...columns, role: schema.siteMembers.role })
-		.from(schema.siteMembers)
-		.innerJoin(schema.sites, eq(schema.sites.id, schema.siteMembers.siteId))
-		.where(eq(schema.siteMembers.userId, user.id))
-		.orderBy(asc(schema.sites.name));
+	const out: SiteSummary[] = [];
+	for (const row of rows) {
+		const access = await resolveSiteAccess(db, user, row.id);
+		if (!access) continue;
+		out.push({
+			...row,
+			role: access.preset,
+			roleLabel: access.label,
+			can: {
+				people: access.policy.people,
+				roles: access.policy.roles,
+				sync: access.policy.sync,
+				modules: access.policy.modules
+			}
+		});
+	}
+	return out;
 }
 
 export { clientForSite, clientForToken, gateFor } from './webflow/access';

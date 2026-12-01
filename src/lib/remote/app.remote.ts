@@ -11,7 +11,7 @@ export const getMySites = query(async (): Promise<SiteSummary[]> => {
 });
 
 export const getSite = query(v.string(), async (siteId): Promise<SiteSummary> => {
-	const { site, role } = await requireSite(siteId);
+	const { site, role, resolved, policy } = await requireSite(siteId);
 	return {
 		id: site.id,
 		webflowSiteId: site.webflowSiteId,
@@ -19,6 +19,8 @@ export const getSite = query(v.string(), async (siteId): Promise<SiteSummary> =>
 		shortName: site.shortName,
 		previewUrl: site.previewUrl,
 		region: site.region,
-		role
+		role,
+		roleLabel: resolved.label,
+		can: { people: policy.people, roles: policy.roles, sync: policy.sync, modules: policy.modules }
 	};
 });

@@ -14,6 +14,7 @@
 	import { videoEmbed } from '#lib/cms/fields.js';
 	import { optionsOf, referencedCollection, type CmsField } from '#lib/cms/types.js';
 	import { slugify } from '#lib/cms/values.js';
+	import type { RichTextRules } from '#lib/permissions/policy.js';
 
 	let {
 		field,
@@ -25,6 +26,7 @@
 		invalid = false,
 		names,
 		itemName,
+		richText,
 		onfocus,
 		onblur
 	}: {
@@ -38,6 +40,8 @@
 		names: Record<string, { name: string; collectionId: string }>;
 		/** The item's current name, for "generate slug". */
 		itemName?: string;
+		/** Formatting the person may add to rich text. */
+		richText?: RichTextRules;
 		onfocus?: () => void;
 		onblur?: () => void;
 	} = $props();
@@ -64,6 +68,7 @@
 	<FieldValue {field} {value} refs={names} {siteId} />
 {:else if field.type === 'RichText'}
 	<RichTextEditor
+		rules={richText}
 		value={text}
 		onChange={(html) => onChange(html)}
 		{siteId}
