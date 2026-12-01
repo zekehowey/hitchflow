@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { CmsField } from '../../cms/types';
+import type { Policy, Preset } from '../../permissions/policy';
 import {
 	index,
 	integer,
@@ -66,7 +67,9 @@ export const sessions = sqliteTable(
 		lastSeenAt: integer('last_seen_at', { mode: 'timestamp_ms' }).notNull(),
 		expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
 		ip: text('ip'),
-		userAgent: text('user_agent')
+		userAgent: text('user_agent'),
+		/** An admin previewing the app as this user ("view as"); read-only while set. */
+		viewAsUserId: text('view_as_user_id')
 	},
 	(t) => [index('sessions_user_idx').on(t.userId)]
 );
@@ -95,6 +98,70 @@ export const sites = sqliteTable(
 	(t) => [uniqueIndex('sites_webflow_site_unique').on(t.webflowSiteId)]
 );
 
+/** Custom roles for a site: a named permission policy, based on a preset. */
+export const roles = sqliteTable(
+	'roles',
+	{
+		id: text('id').primaryKey(),
+		siteId: text('site_id')
+			.notNull()
+			.references(() => sites.id, { onDelete: 'cascade' }),
+		name: text('name').notNull(),
+		description: text('description'),
+		base: text('base', { enum: ['manager', 'editor', 'author', 'reviewer', 'viewer'] })
+			.$type<Preset>()
+			.notNull(),
+		policy: text('policy', { mode: 'json' }).$type<Policy>().notNull(),
+		createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+		...timestamps
+	},
+	(t) => [index('roles_site_idx').on(t.siteId)]
+);
+
+/** Groups of people (a client's team), given roles on sites together. */
+export const groups = sqliteTable('groups', {
+	id: text('id').primaryKey(),
+	name: text('name').notNull(),
+	...timestamps
+});
+
+export const groupMembers = sqliteTable(
+	'group_members',
+	{
+		groupId: text('group_id')
+			.notNull()
+			.references(() => groups.id, { onDelete: 'cascade' }),
+		userId: text('user_id')
+			.notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
+		createdAt: timestamps.createdAt
+	},
+	(t) => [
+		primaryKey({ columns: [t.groupId, t.userId] }),
+		index('group_members_user_idx').on(t.userId)
+	]
+);
+
+/** A group's role on a site: everyone in the group gets it. */
+export const siteGroups = sqliteTable(
+	'site_groups',
+	{
+		siteId: text('site_id')
+			.notNull()
+			.references(() => sites.id, { onDelete: 'cascade' }),
+		groupId: text('group_id')
+			.notNull()
+			.references(() => groups.id, { onDelete: 'cascade' }),
+		role: text('role', { enum: ['manager', 'editor', 'author', 'reviewer', 'viewer'] }).notNull(),
+		roleId: text('role_id').references(() => roles.id, { onDelete: 'set null' }),
+		createdAt: timestamps.createdAt
+	},
+	(t) => [
+		primaryKey({ columns: [t.siteId, t.groupId] }),
+		index('site_groups_group_idx').on(t.groupId)
+	]
+);
+
 /**
  * Who can use a site. Site managers can add and remove people on their own site; the full
  * grant-based permission engine (phase 1) attaches roles here.
@@ -108,7 +175,10 @@ export const siteMembers = sqliteTable(
 		userId: text('user_id')
 			.notNull()
 			.references(() => users.id, { onDelete: 'cascade' }),
-		role: text('role', { enum: ['manager', 'editor', 'reviewer', 'viewer'] }).notNull(),
+		/** A preset role; with roleId set, the preset the custom role was based on. */
+		role: text('role', { enum: ['manager', 'editor', 'author', 'reviewer', 'viewer'] }).notNull(),
+		/** A custom role for this site, used instead of the preset when set. */
+		roleId: text('role_id').references(() => roles.id, { onDelete: 'set null' }),
 		createdAt: timestamps.createdAt
 	},
 	(t) => [
@@ -146,7 +216,13 @@ export const invites = sqliteTable(
 			.notNull()
 			.default('member'),
 		sites: text('sites', { mode: 'json' })
-			.$type<{ siteId: string; role: 'manager' | 'editor' | 'reviewer' | 'viewer' }[]>()
+			.$type<
+				{
+					siteId: string;
+					role: 'manager' | 'editor' | 'author' | 'reviewer' | 'viewer';
+					roleId?: string | null;
+				}[]
+			>()
 			.notNull(),
 		invitedBy: text('invited_by').references(() => users.id, { onDelete: 'set null' }),
 		createdAt: timestamps.createdAt,
@@ -213,7 +289,9 @@ export const wfItems = sqliteTable(
 		lastPublished: text('last_published'),
 		lastUpdated: text('last_updated'),
 		createdOn: text('created_on'),
-		syncedAt: integer('synced_at', { mode: 'timestamp_ms' }).notNull()
+		syncedAt: integer('synced_at', { mode: 'timestamp_ms' }).notNull(),
+		/** The Hitchflow user who created the item, for "own items only" roles. */
+		createdBy: text('created_by')
 	},
 	(t) => [
 		primaryKey({ columns: [t.collectionId, t.id, t.localeId] }),
@@ -243,3 +321,5 @@ export type WfItem = typeof wfItems.$inferSelect;
 export type Invite = typeof invites.$inferSelect;
 export type Site = typeof sites.$inferSelect;
 export type SiteMember = typeof siteMembers.$inferSelect;
+export type Role = typeof roles.$inferSelect;
+export type Group = typeof groups.$inferSelect;

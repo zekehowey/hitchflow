@@ -23,6 +23,7 @@ import { DashboardSquare01Icon } from '@hugeicons/core-free-icons';
 import { DatabaseIcon } from '@hugeicons/core-free-icons';
 import { Delete02Icon } from '@hugeicons/core-free-icons';
 import { EditIcon } from '@hugeicons/core-free-icons';
+import { EyeIcon } from '@hugeicons/core-free-icons';
 import { FileIcon } from '@hugeicons/core-free-icons';
 import { FloppyDiskIcon } from '@hugeicons/core-free-icons';
 import { GlobalIcon } from '@hugeicons/core-free-icons';
@@ -99,6 +100,7 @@ export default {
 	CopyIcon: Copy01Icon,
 	DatabaseIcon: DatabaseIcon,
 	ExternalLinkIcon: LinkSquare02Icon,
+	EyeIcon: EyeIcon,
 	EyeOffIcon: ViewOffIcon,
 	FileTextIcon: FileIcon,
 	GlobeIcon: GlobalIcon,

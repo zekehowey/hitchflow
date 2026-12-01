@@ -8,6 +8,9 @@ declare global {
 		interface Locals {
 			db: Db;
 			user: SessionUser | null;
+			/** While an admin previews the app as `user`: the admin's real account. */
+			viewAs: { actor: SessionUser; sessionId: string } | null;
+			sessionId: string | null;
 			branding: Branding;
 		}
 		// interface Error {}

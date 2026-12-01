@@ -28,6 +28,7 @@ import RiDeleteBinLine from 'remixicon-svelte/icons/delete-bin-line';
 import RiDoubleQuotesL from 'remixicon-svelte/icons/double-quotes-l';
 import RiErrorWarningLine from 'remixicon-svelte/icons/error-warning-line';
 import RiExternalLinkLine from 'remixicon-svelte/icons/external-link-line';
+import RiEyeLine from 'remixicon-svelte/icons/eye-line';
 import RiEyeOffLine from 'remixicon-svelte/icons/eye-off-line';
 import RiFileCopyLine from 'remixicon-svelte/icons/file-copy-line';
 import RiFileTextLine from 'remixicon-svelte/icons/file-text-line';
@@ -98,6 +99,7 @@ export default {
 	CopyIcon: RiFileCopyLine,
 	DatabaseIcon: RiDatabase2Line,
 	ExternalLinkIcon: RiExternalLinkLine,
+	EyeIcon: RiEyeLine,
 	EyeOffIcon: RiEyeOffLine,
 	FileTextIcon: RiFileTextLine,
 	GlobeIcon: RiGlobalLine,

@@ -16,7 +16,7 @@
 
 	live(
 		() => realtime.site,
-		() => [topics.cms(siteId)],
+		() => [topics.cms(siteId), topics.roles(siteId)],
 		() => collections.refresh()
 	);
 </script>

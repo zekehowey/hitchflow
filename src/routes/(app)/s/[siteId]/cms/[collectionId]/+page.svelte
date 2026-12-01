@@ -63,7 +63,7 @@
 	const realtime = getRealtime();
 	live(
 		() => realtime.site,
-		() => [topics.collection(siteId, collectionId)],
+		() => [topics.collection(siteId, collectionId), topics.roles(siteId)],
 		() => items.refresh()
 	);
 
@@ -106,10 +106,8 @@
 	}
 
 	// Bulk actions on selected rows (the current page's).
-	const access = $derived(
-		collections.current?.access ?? { edit: false, publish: false, delete: false }
-	);
-	const canSelect = $derived(access.edit || access.publish || access.delete);
+	const access = $derived(collection?.rights);
+	const canSelect = $derived(!!access && (access.archive || access.publish || access.delete));
 	const selected = new SvelteSet<string>();
 	$effect(() => {
 		// A different page, filter or collection starts a fresh selection.
@@ -186,7 +184,7 @@
 		{#if collections.current?.canSync}
 			<SyncButton {siteId} sync={collections.current.sync} />
 		{/if}
-		{#if collections.current?.access.edit && collection}
+		{#if collection?.rights.create}
 			<Button size="sm" href="/s/{siteId}/cms/{collectionId}/new">
 				<Icon name="PlusIcon" />New {collection.singularName.toLowerCase()}
 			</Button>
@@ -269,7 +267,7 @@
 				aria-label="Selected items"
 			>
 				<span class="px-1 text-sm font-medium">{selected.size} selected</span>
-				{#if access.publish}
+				{#if access?.publish}
 					<Button size="sm" disabled={bulkBusy} onclick={() => bulk('publish')}>
 						<Icon name="SendIcon" />Publish
 					</Button>
@@ -277,7 +275,7 @@
 						<Icon name="EyeOffIcon" />Unpublish
 					</Button>
 				{/if}
-				{#if access.edit}
+				{#if access?.archive}
 					<Button size="sm" variant="outline" disabled={bulkBusy} onclick={() => bulk('archive')}>
 						<Icon name="ArchiveIcon" />Archive
 					</Button>
@@ -292,7 +290,7 @@
 						</Button>
 					{/if}
 				{/if}
-				{#if access.delete}
+				{#if access?.delete}
 					<Button
 						size="sm"
 						variant="outline"

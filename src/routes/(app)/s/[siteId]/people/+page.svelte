@@ -14,12 +14,15 @@
 	import InviteLink from '#lib/components/people/invite-link.svelte';
 	import SiteRoleSelect from '#lib/components/people/site-role-select.svelte';
 	import { SITE_ROLES } from '#lib/access.js';
+	import { listGroups } from '#lib/remote/groups.remote.js';
 	import { errorMessage } from '#lib/errors.js';
 	import { getRealtime, live } from '#lib/realtime/connection.svelte.js';
 	import { topics } from '#lib/realtime/protocol.js';
 	import {
 		addSitePerson,
 		changeSiteRole,
+		removeSiteGroup,
+		setSiteGroup,
 		listInvites,
 		listSiteMembers,
 		regenerateInvite,
@@ -46,6 +49,11 @@
 	let addOpen = $state(false);
 	let email = $state('');
 	let role = $state<SiteRole>('editor');
+	let groupToAdd = $state('');
+	let groupRole = $state<SiteRole>('editor');
+	let groupRoleId = $state<string | null>(null);
+	const allGroups = $derived(members.current?.canManageGroups ? listGroups() : null);
+	let roleId = $state<string | null>(null);
 	let busy = $state(false);
 	let link = $state<{ url: string; email: string } | null>(null);
 
@@ -53,7 +61,7 @@
 		event.preventDefault();
 		busy = true;
 		try {
-			const result = await addSitePerson({ siteId, email, role });
+			const result = await addSitePerson({ siteId, email, role, roleId });
 			if (result.kind === 'added') {
 				toast.success(`${result.name} now has access.`);
 				addOpen = false;
@@ -147,10 +155,16 @@
 									<SiteRoleSelect
 										size="sm"
 										value={m.role}
-										onchange={(next: SiteRole) =>
+										roleId={m.roleId}
+										roles={members.current.roles}
+										onchange={(next: SiteRole, nextId: string | null) =>
 											run(
-												() => changeSiteRole({ siteId, userId: m.userId, role: next }),
-												`${m.name} is now ${roleLabel(next).toLowerCase()}.`
+												() =>
+													changeSiteRole({ siteId, userId: m.userId, role: next, roleId: nextId }),
+												`${m.name} is now ${(nextId
+													? (members.current?.roles.find((r) => r.id === nextId)?.name ?? '')
+													: roleLabel(next)
+												).toLowerCase()}.`
 											)}
 									/>
 								</Table.Cell>
@@ -185,6 +199,102 @@
 			</Card.Footer>
 		{/if}
 	</Card.Root>
+
+	{#if members.current && (members.current.groups.length || members.current.canManageGroups)}
+		<Card.Root>
+			<Card.Header>
+				<Card.Title>Groups</Card.Title>
+				<Card.Description>
+					Everyone in a group gets its role on this site. Groups are managed under Settings.
+				</Card.Description>
+			</Card.Header>
+			<Card.Content class="flex flex-col gap-3">
+				{#each members.current.groups as g (g.groupId)}
+					<div class="flex flex-wrap items-center gap-3">
+						<Icon name="LayersIcon" class="size-4 text-muted-foreground" />
+						<span class="font-medium">{g.name}</span>
+						<span class="text-xs text-muted-foreground">
+							{g.members}
+							{g.members === 1 ? 'person' : 'people'}
+						</span>
+						<div class="ms-auto flex items-center gap-2">
+							<SiteRoleSelect
+								size="sm"
+								value={g.role}
+								roleId={g.roleId}
+								roles={members.current.roles}
+								disabled={!members.current.canManageGroups}
+								onchange={(next: SiteRole, nextId: string | null) =>
+									run(
+										() => setSiteGroup({ siteId, groupId: g.groupId, role: next, roleId: nextId }),
+										`${g.name}'s role changed.`
+									)}
+							/>
+							{#if members.current.canManageGroups}
+								<Button
+									variant="ghost"
+									size="icon-sm"
+									aria-label="Remove {g.name} from this site"
+									onclick={() =>
+										run(
+											() => removeSiteGroup({ siteId, groupId: g.groupId }),
+											`${g.name} no longer has access.`
+										)}
+								>
+									<Icon name="XIcon" />
+								</Button>
+							{/if}
+						</div>
+					</div>
+				{:else}
+					<p class="text-sm text-muted-foreground">No groups have access to this site.</p>
+				{/each}
+				{#if members.current.canManageGroups}
+					{@const available = (allGroups?.current?.groups ?? []).filter(
+						(g) => !members.current?.groups.some((x) => x.groupId === g.id)
+					)}
+					{#if available.length}
+						<form
+							class="flex flex-wrap items-center gap-2 border-t pt-3"
+							onsubmit={(e) => {
+								e.preventDefault();
+								if (!groupToAdd) return;
+								void run(
+									() =>
+										setSiteGroup({
+											siteId,
+											groupId: groupToAdd,
+											role: groupRole,
+											roleId: groupRoleId
+										}),
+									'Group added.'
+								);
+								groupToAdd = '';
+							}}
+						>
+							<select
+								class="h-8 rounded-md border bg-transparent px-2 text-sm"
+								aria-label="Group to add"
+								bind:value={groupToAdd}
+							>
+								<option value="">Add a group…</option>
+								{#each available as g (g.id)}
+									<option value={g.id}>{g.name}</option>
+								{/each}
+							</select>
+							<SiteRoleSelect
+								size="sm"
+								bind:value={groupRole}
+								bind:roleId={groupRoleId}
+								roles={members.current.roles}
+							/>
+							<Button type="submit" size="sm" variant="outline" disabled={!groupToAdd}>Add</Button>
+						</form>
+					{/if}
+				{/if}
+			</Card.Content>
+		</Card.Root>
+	{/if}
 
 	{#if invites.current?.length}
 		<Card.Root>
@@ -254,9 +364,16 @@
 					</Field.Field>
 					<Field.Field>
 						<Field.Label for="person-role">Role</Field.Label>
-						<SiteRoleSelect id="person-role" bind:value={role} />
+						<SiteRoleSelect
+							id="person-role"
+							bind:value={role}
+							bind:roleId
+							roles={members.current?.roles ?? []}
+						/>
 						<Field.Description>
-							{SITE_ROLES.find((r) => r.value === role)?.description}
+							{roleId
+								? 'A role made for this site.'
+								: SITE_ROLES.find((r) => r.value === role)?.description}
 						</Field.Description>
 					</Field.Field>
 					<Dialog.Footer>

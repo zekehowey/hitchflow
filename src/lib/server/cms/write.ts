@@ -131,6 +131,8 @@ export async function createItem(
 		collectionId: string;
 		fieldData: Record<string, unknown>;
 		isDraft: boolean;
+		/** The Hitchflow user creating it, for "own items" roles. */
+		createdBy?: string;
 	}
 ): Promise<WebflowItem> {
 	const response = await client.request<{ items: WebflowItem[] } | WebflowItem>(
@@ -140,6 +142,14 @@ export async function createItem(
 	);
 	const item = single(response);
 	await store(db, input.siteId, input.collectionId, [item]);
+	if (input.createdBy) {
+		await db
+			.update(schema.wfItems)
+			.set({ createdBy: input.createdBy })
+			.where(
+				and(eq(schema.wfItems.collectionId, input.collectionId), eq(schema.wfItems.id, item.id))
+			);
+	}
 	await recount(db, input.collectionId);
 	return item;
 }

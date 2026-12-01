@@ -15,6 +15,7 @@
 		busy = null,
 		canSave,
 		canPublish,
+		canQueue = true,
 		publishLabel = 'Publish'
 	}: {
 		onSave: (mode: SaveMode) => void;
@@ -23,52 +24,65 @@
 		canSave: boolean;
 		/** The person's role may publish. */
 		canPublish: boolean;
+		/** May queue changes for the next site publish; drafts-only roles may not. */
+		canQueue?: boolean;
 		publishLabel?: string;
 	} = $props();
 </script>
 
-<ButtonGroup.Root>
+{#if !canQueue}
 	<Button
 		size="sm"
-		variant={canPublish ? 'outline' : 'default'}
 		disabled={!canSave || !!busy}
-		onclick={() => onSave('save')}
-		title="Save. Changes go live with the next site publish. (Ctrl+S)"
+		onclick={() => onSave('draft')}
+		title="Your role saves drafts; someone else publishes them. (Ctrl+S)"
 	>
-		{#if busy === 'save'}<Spinner />{:else}<Icon name="SaveIcon" />{/if}Save
+		{#if busy === 'draft'}<Spinner />{:else}<Icon name="SaveIcon" />{/if}Save draft
 	</Button>
-	<DropdownMenu.Root>
-		<DropdownMenu.Trigger>
-			{#snippet child({ props })}
-				<Button
-					{...props}
-					size="icon-sm"
-					variant={canPublish ? 'outline' : 'default'}
-					aria-label="More ways to save"
-					disabled={!canSave || !!busy}
-				>
-					<Icon name="ChevronDownIcon" />
-				</Button>
-			{/snippet}
-		</DropdownMenu.Trigger>
-		<DropdownMenu.Content align="end" class="w-64">
-			<DropdownMenu.Item onSelect={() => onSave('draft')}>
-				<Icon name="PencilIcon" />
-				<div class="grid">
-					<span>Save as draft</span>
-					<span class="text-xs text-muted-foreground">Held back until you publish it</span>
-				</div>
-			</DropdownMenu.Item>
-			<DropdownMenu.Item onSelect={() => onSave('save')}>
-				<Icon name="SaveIcon" />
-				<div class="grid">
-					<span>Save</span>
-					<span class="text-xs text-muted-foreground">Goes live with the next site publish</span>
-				</div>
-			</DropdownMenu.Item>
-		</DropdownMenu.Content>
-	</DropdownMenu.Root>
-</ButtonGroup.Root>
+{:else}
+	<ButtonGroup.Root>
+		<Button
+			size="sm"
+			variant={canPublish ? 'outline' : 'default'}
+			disabled={!canSave || !!busy}
+			onclick={() => onSave('save')}
+			title="Save. Changes go live with the next site publish. (Ctrl+S)"
+		>
+			{#if busy === 'save'}<Spinner />{:else}<Icon name="SaveIcon" />{/if}Save
+		</Button>
+		<DropdownMenu.Root>
+			<DropdownMenu.Trigger>
+				{#snippet child({ props })}
+					<Button
+						{...props}
+						size="icon-sm"
+						variant={canPublish ? 'outline' : 'default'}
+						aria-label="More ways to save"
+						disabled={!canSave || !!busy}
+					>
+						<Icon name="ChevronDownIcon" />
+					</Button>
+				{/snippet}
+			</DropdownMenu.Trigger>
+			<DropdownMenu.Content align="end" class="w-64">
+				<DropdownMenu.Item onSelect={() => onSave('draft')}>
+					<Icon name="PencilIcon" />
+					<div class="grid">
+						<span>Save as draft</span>
+						<span class="text-xs text-muted-foreground">Held back until you publish it</span>
+					</div>
+				</DropdownMenu.Item>
+				<DropdownMenu.Item onSelect={() => onSave('save')}>
+					<Icon name="SaveIcon" />
+					<div class="grid">
+						<span>Save</span>
+						<span class="text-xs text-muted-foreground">Goes live with the next site publish</span>
+					</div>
+				</DropdownMenu.Item>
+			</DropdownMenu.Content>
+		</DropdownMenu.Root>
+	</ButtonGroup.Root>
+{/if}
 {#if canPublish}
 	<Button
 		size="sm"

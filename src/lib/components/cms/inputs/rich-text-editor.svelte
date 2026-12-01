@@ -16,6 +16,7 @@
 	import { errorMessage } from '#lib/errors.js';
 	import { cn } from '#lib/utils.js';
 	import type { IconName } from '#lib/icons/names.js';
+	import type { RichTextRules } from '#lib/permissions/policy.js';
 
 	let {
 		value,
@@ -24,8 +25,11 @@
 		id,
 		disabled = false,
 		onfocus,
-		onblur
+		onblur,
+		rules = { headings: true, images: true, embeds: true }
 	}: {
+		/** Formatting this person may add (from their role). */
+		rules?: RichTextRules;
 		value: string;
 		onChange: (html: string) => void;
 		siteId: string;
@@ -171,12 +175,11 @@
 			onchange={(e) => setBlock(e.currentTarget.value)}
 		>
 			<option value="p">Paragraph</option>
-			<option value="h1">Heading 1</option>
-			<option value="h2">Heading 2</option>
-			<option value="h3">Heading 3</option>
-			<option value="h4">Heading 4</option>
-			<option value="h5">Heading 5</option>
-			<option value="h6">Heading 6</option>
+			{#if rules.headings || blockType.startsWith('h')}
+				{#each [1, 2, 3, 4, 5, 6] as level (level)}
+					<option value="h{level}" disabled={!rules.headings}>Heading {level}</option>
+				{/each}
+			{/if}
 			<option value="quote">Quote</option>
 		</select>
 		<Separator orientation="vertical" class="mx-1 data-vertical:h-5 data-vertical:self-auto" />
@@ -247,17 +250,19 @@
 		{@render tool('Quote', 'QuoteIcon', active('blockquote'), () =>
 			editor?.chain().focus().toggleBlockquote().run()
 		)}
-		<Button
-			type="button"
-			variant="ghost"
-			size="icon-sm"
-			aria-label="Insert image"
-			title="Insert image"
-			disabled={disabled || uploading}
-			onclick={() => fileInput?.click()}
-		>
-			{#if uploading}<Spinner />{:else}<Icon name="ImageIcon" />{/if}
-		</Button>
+		{#if rules.images}
+			<Button
+				type="button"
+				variant="ghost"
+				size="icon-sm"
+				aria-label="Insert image"
+				title="Insert image"
+				disabled={disabled || uploading}
+				onclick={() => fileInput?.click()}
+			>
+				{#if uploading}<Spinner />{:else}<Icon name="ImageIcon" />{/if}
+			</Button>
+		{/if}
 		<input
 			bind:this={fileInput}
 			type="file"

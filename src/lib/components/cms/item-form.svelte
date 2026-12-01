@@ -10,6 +10,7 @@
 	import type { ItemEditor } from '#lib/cms/editor.svelte.js';
 	import type { PresenceEntry } from '#lib/realtime/protocol.js';
 	import { cn } from '#lib/utils.js';
+	import type { FieldMode, RichTextRules } from '#lib/permissions/policy.js';
 
 	let {
 		editor,
@@ -17,6 +18,8 @@
 		names,
 		canEdit,
 		others = {},
+		modes = {},
+		richText,
 		onFocusField
 	}: {
 		editor: ItemEditor;
@@ -25,6 +28,10 @@
 		canEdit: boolean;
 		/** Other people focused on each field, by slug. */
 		others?: Record<string, PresenceEntry[]>;
+		/** The person's rights per field: read-only fields are shown, not edited. */
+		modes?: Record<string, FieldMode>;
+		/** Formatting the person's role may add to rich text. */
+		richText?: RichTextRules;
 		onFocusField?: (slug: string | null) => void;
 	} = $props();
 
@@ -73,7 +80,7 @@
 				<p class="text-xs text-muted-foreground">{field.helpText}</p>
 			{/if}
 
-			{#if canEdit && field.isEditable}
+			{#if canEdit && field.isEditable && (modes[field.slug] ?? 'edit') === 'edit'}
 				<div class="relative">
 					<FieldInput
 						{field}
@@ -83,6 +90,7 @@
 						{id}
 						{names}
 						{itemName}
+						{richText}
 						disabled={locked}
 						invalid={!!error}
 						onfocus={() => onFocusField?.(field.slug)}

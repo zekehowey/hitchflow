@@ -1,11 +1,11 @@
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import * as schema from '../lib/server/db/schema';
 import { lookupSession, tokenFromCookieHeader } from '../lib/server/auth/session';
 import { clientForSite } from '../lib/server/webflow/access';
 import { uploadAsset } from '../lib/server/webflow/assets';
 import { WebflowApiError } from '../lib/server/webflow/client';
-import { cmsAccess } from '../lib/access';
+import { resolveSiteAccess } from '../lib/server/permissions';
 
 const MAX_BYTES = 25 * 1024 * 1024;
 
@@ -40,17 +40,13 @@ export async function handleAssetUpload(request: Request, env: Env): Promise<Res
 
 	const site = await db.select().from(schema.sites).where(eq(schema.sites.id, siteId)).get();
 	if (!site) return json(404, { message: 'Site not found.' });
-	let siteRole: 'admin' | schema.SiteMember['role'] | null = null;
-	if (user.role === 'member') {
-		const membership = await db
-			.select({ role: schema.siteMembers.role })
-			.from(schema.siteMembers)
-			.where(and(eq(schema.siteMembers.siteId, siteId), eq(schema.siteMembers.userId, user.id)))
-			.get();
-		if (!membership) return json(404, { message: 'Site not found.' });
-		siteRole = membership.role;
-	}
-	if (!cmsAccess(user.role, siteRole).edit) {
+	const access = await resolveSiteAccess(db, user, siteId);
+	if (!access) return json(404, { message: 'Site not found.' });
+	const { policy } = access;
+	const canEditSomething =
+		policy.modules.cms &&
+		[policy.cms.default, ...Object.values(policy.cms.collections)].some((r) => r.access === 'edit');
+	if (!canEditSomething && !policy.modules.assets) {
 		return json(403, { message: 'Your role on this site cannot upload files.' });
 	}
 

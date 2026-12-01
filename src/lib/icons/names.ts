@@ -22,6 +22,7 @@ export type IconName =
 	| 'CopyIcon'
 	| 'DatabaseIcon'
 	| 'ExternalLinkIcon'
+	| 'EyeIcon'
 	| 'EyeOffIcon'
 	| 'FileTextIcon'
 	| 'GlobeIcon'
