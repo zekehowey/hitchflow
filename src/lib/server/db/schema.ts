@@ -92,6 +92,10 @@ export const sites = sqliteTable(
 		tokenFingerprint: text('token_fingerprint').notNull(),
 		scopes: text('scopes', { mode: 'json' }).$type<string[]>().notNull(),
 		rateLimit: integer('rate_limit'),
+		/** SHA-256 of the secret in this site's webhook URL. */
+		hookTokenHash: text('hook_token_hash'),
+		/** When Webflow last delivered a webhook for this site. */
+		hookLastAt: integer('hook_last_at', { mode: 'timestamp_ms' }),
 		createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
 		...timestamps
 	},
@@ -314,6 +318,43 @@ export const syncState = sqliteTable('sync_state', {
 	collectionsDone: integer('collections_done').notNull().default(0),
 	itemsCopied: integer('items_copied').notNull().default(0)
 });
+
+/** Webhooks Hitchflow registered with Webflow for a site (so they can be removed again). */
+export const webhooks = sqliteTable(
+	'webhooks',
+	{
+		id: text('id').primaryKey(),
+		siteId: text('site_id')
+			.notNull()
+			.references(() => sites.id, { onDelete: 'cascade' }),
+		triggerType: text('trigger_type').notNull(),
+		/** Webflow's signing secret for this webhook, encrypted, when it gave one. */
+		secretCiphertext: text('secret_ciphertext'),
+		createdAt: timestamps.createdAt
+	},
+	(t) => [index('webhooks_site_idx').on(t.siteId)]
+);
+
+/** History of CMS items: every change made in Hitchflow, and changes noticed from Webflow. */
+export const itemRevisions = sqliteTable(
+	'item_revisions',
+	{
+		id: text('id').primaryKey(),
+		siteId: text('site_id')
+			.notNull()
+			.references(() => sites.id, { onDelete: 'cascade' }),
+		collectionId: text('collection_id').notNull(),
+		itemId: text('item_id').notNull(),
+		actorUserId: text('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+		/** edit, create, restore (in Hitchflow) or webflow (noticed in Webflow); or a status action. */
+		kind: text('kind').notNull(),
+		/** Values of the changed fields before and after. */
+		before: text('before', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+		after: text('after', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+		createdAt: timestamps.createdAt
+	},
+	(t) => [index('item_revisions_item_idx').on(t.collectionId, t.itemId, t.createdAt)]
+);
 
 /** WebAuthn credentials (passkeys). The id is the credential id, base64url. */
 export const passkeys = sqliteTable(

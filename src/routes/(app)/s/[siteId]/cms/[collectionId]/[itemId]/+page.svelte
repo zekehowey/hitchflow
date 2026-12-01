@@ -14,6 +14,7 @@
 	import Icon from '#lib/components/icon.svelte';
 	import PageHeader from '#lib/components/app/page-header.svelte';
 	import ItemForm from '#lib/components/cms/item-form.svelte';
+	import ItemHistory from '#lib/components/cms/item-history.svelte';
 	import SaveButtons from '#lib/components/cms/save-buttons.svelte';
 	import StatusBadge from '#lib/components/cms/status-badge.svelte';
 	import { ItemEditor, type SaveMode } from '#lib/cms/editor.svelte.js';
@@ -360,6 +361,16 @@
 						{/if}
 					</Card.Content>
 				</Card.Root>
+				{#if data}
+					<ItemHistory
+						{siteId}
+						{collectionId}
+						{itemId}
+						fields={data.collection.fields}
+						refs={data.refs}
+						canRestore={access.edit}
+					/>
+				{/if}
 				{#if editor?.dirty}
 					<Button variant="ghost" size="sm" class="self-start" onclick={() => editor?.discard()}>
 						<Icon name="Undo2Icon" />Discard my changes
