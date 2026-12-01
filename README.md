@@ -76,16 +76,18 @@ pnpm mock:webflow
 ```
 
 Add `WEBFLOW_API_BASE=http://localhost:8791/v2` to `.dev.vars`, restart `pnpm dev`, and connect
-a site with the token `mock-token-full-access-0000000000`.
+a site with the token `mock-token-full-access-0000000000`. The mock has two sites: Acme Marketing
+Site (Authors, Categories and 120 Blog Posts using every common field type) and Globex Blog (Team
+Members, Case Studies). Its CMS keeps changes in memory until you restart it.
 
-| Command            | What it does                                                                            |
-| ------------------ | --------------------------------------------------------------------------------------- |
-| `pnpm test`        | Unit tests (rate limiter, Webflow client against the mock, API contract, theme, crypto) |
-| `pnpm check`       | Type-check                                                                              |
-| `pnpm lint`        | Prettier and ESLint                                                                     |
-| `pnpm build`       | Production build (icons, types, Vite, then the Worker entry wrapper)                    |
-| `pnpm db:generate` | New migration from `src/lib/server/db/schema.ts`                                        |
-| `pnpm sync:shadcn` | Re-vendor shadcn-svelte components and styles from the pinned commit                    |
+| Command            | What it does                                                                          |
+| ------------------ | ------------------------------------------------------------------------------------- |
+| `pnpm test`        | Unit tests (rate limiter, Webflow client and CMS sync against the mock, API contract) |
+| `pnpm check`       | Type-check                                                                            |
+| `pnpm lint`        | Prettier and ESLint                                                                   |
+| `pnpm build`       | Production build (icons, types, Vite, then the Worker entry wrapper)                  |
+| `pnpm db:generate` | New migration from `src/lib/server/db/schema.ts`                                      |
+| `pnpm sync:shadcn` | Re-vendor shadcn-svelte components and styles from the pinned commit                  |
 
 ## How it fits together
 
@@ -96,6 +98,10 @@ a site with the token `mock-token-full-access-0000000000`.
   runtime setting; see `src/lib/components/ui/UPSTREAM.md`.
 - The **Webflow Data API** is called through `src/lib/server/webflow/client.ts`, paced per token
   by the `WebflowGate` Durable Object. Tokens are stored encrypted with a key derived from `APP_SECRET`.
+- **CMS reads come from a copy in D1**, so screens are fast and never spend Webflow's rate limit.
+  The `SiteSyncWorkflow` fills it when a site is connected, every three hours, and on "Sync now".
+- **Realtime:** a `RealtimeHub` Durable Object per site tells open tabs which data changed (they
+  re-fetch it with SvelteKit remote functions) and who else is on each page.
 
 See [PLAN.md](PLAN.md) for the full design and roadmap, and [spikes/README.md](spikes/README.md)
 for what the phase 0 experiments found.

@@ -1,0 +1,320 @@
+<script lang="ts">
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import * as Table from '#lib/components/ui/table/index.js';
+	import * as Empty from '#lib/components/ui/empty/index.js';
+	import * as InputGroup from '#lib/components/ui/input-group/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import { Spinner } from '#lib/components/ui/spinner/index.js';
+	import Icon from '#lib/components/icon.svelte';
+	import PageHeader from '#lib/components/app/page-header.svelte';
+	import StatusBadge from '#lib/components/cms/status-badge.svelte';
+	import { STATUS_LABELS, type ItemStatus } from '#lib/cms/types.js';
+	import { errorMessage } from '#lib/errors.js';
+	import { getRealtime, live } from '#lib/realtime/connection.svelte.js';
+	import { topics, type PresenceEntry } from '#lib/realtime/protocol.js';
+	import { listCollections, listItems } from '#lib/remote/cms.remote.js';
+	import { clock, formatDateTime, timeAgo } from '#lib/time.js';
+
+	type Status = 'all' | ItemStatus;
+	type Sort = 'name' | 'updated' | 'published' | 'created';
+	const FILTERS: Status[] = ['all', 'published', 'changes', 'draft', 'queued', 'archived'];
+	const SORTS: Sort[] = ['name', 'updated', 'published', 'created'];
+
+	const siteId = $derived(page.params.siteId!);
+	const collectionId = $derived(page.params.collectionId!);
+
+	// Filters live in the URL, so links and the back button keep them.
+	const params = $derived(page.url.searchParams);
+	const status = $derived<Status>(
+		FILTERS.includes(params.get('status') as Status) ? (params.get('status') as Status) : 'all'
+	);
+	const sort = $derived<Sort>(
+		SORTS.includes(params.get('sort') as Sort) ? (params.get('sort') as Sort) : 'updated'
+	);
+	const dir = $derived<'asc' | 'desc'>(params.get('dir') === 'asc' ? 'asc' : 'desc');
+	const pageNo = $derived(Math.max(1, Math.floor(Number(params.get('page'))) || 1));
+	const query = $derived(params.get('q') ?? '');
+
+	const collections = $derived(listCollections(siteId));
+	const collection = $derived(collections.current?.collections.find((c) => c.id === collectionId));
+	const items = $derived(
+		listItems({ siteId, collectionId, search: query, status, sort, dir, page: pageNo })
+	);
+
+	// Keep the last page on screen while the next one loads, instead of flashing skeletons.
+	let previous: { collectionId: string; data: NonNullable<typeof items.current> } | null = null;
+	const shown = $derived.by(() => {
+		const current = items.current;
+		if (current) {
+			previous = { collectionId, data: current };
+			return current;
+		}
+		return previous?.collectionId === collectionId ? previous.data : undefined;
+	});
+
+	const realtime = getRealtime();
+	live(
+		() => realtime.site,
+		() => [topics.collection(siteId, collectionId)],
+		() => items.refresh()
+	);
+
+	/** Who is looking at which item right now. */
+	const viewers = $derived.by(() => {
+		const byItem: Record<string, PresenceEntry[]> = {};
+		const site = realtime.site;
+		const prefix = `/s/${siteId}/cms/${collectionId}/`;
+		for (const p of site?.presence ?? []) {
+			if (p.userId === site?.userId || !p.location?.startsWith(prefix)) continue;
+			const list = (byItem[p.location.slice(prefix.length).split('/')[0]] ??= []);
+			if (!list.some((x) => x.userId === p.userId)) list.push(p);
+		}
+		return byItem;
+	});
+
+	function setParams(patch: Record<string, string | number | null>) {
+		const next = new URL(page.url.href);
+		for (const [key, value] of Object.entries(patch)) {
+			if (value === null || value === '') next.searchParams.delete(key);
+			else next.searchParams.set(key, String(value));
+		}
+		void goto(next, { replace: true, reset: false });
+	}
+
+	// The search box follows the URL, but typing overrides it until the URL catches up.
+	let search = $derived(query);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	function onSearch(value: string) {
+		search = value;
+		clearTimeout(timer);
+		timer = setTimeout(() => setParams({ q: value.trim() || null, page: null }), 200);
+	}
+
+	function sortBy(column: Sort) {
+		const nextDir =
+			sort === column ? (dir === 'asc' ? 'desc' : 'asc') : column === 'name' ? 'asc' : 'desc';
+		const isDefault = column === 'updated' && nextDir === 'desc';
+		setParams({ sort: isDefault ? null : column, dir: isDefault ? null : nextDir, page: null });
+	}
+
+	const pages = $derived(shown ? Math.max(1, Math.ceil(shown.total / shown.perPage)) : 1);
+	const initials = (name: string) =>
+		name
+			.split(/\s+/)
+			.map((p) => p[0])
+			.join('')
+			.slice(0, 2)
+			.toUpperCase();
+</script>
+
+{#snippet sortHeader(column: Sort, label: string, className = '')}
+	<Table.Head
+		class={className}
+		aria-sort={sort === column ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}
+	>
+		<button
+			type="button"
+			class="-ms-2 inline-flex items-center gap-1 rounded-md px-2 py-1 hover:bg-muted"
+			onclick={() => sortBy(column)}
+		>
+			{label}
+			{#if sort === column}
+				{#if dir === 'asc'}
+					<Icon name="ArrowUpIcon" class="size-3.5" />
+				{:else}
+					<Icon name="ArrowDownIcon" class="size-3.5" />
+				{/if}
+			{:else}
+				<Icon name="ArrowUpDownIcon" class="size-3.5 opacity-40" />
+			{/if}
+		</button>
+	</Table.Head>
+{/snippet}
+
+<PageHeader
+	title={collection?.displayName ?? 'Collection'}
+	crumbs={[{ label: 'CMS', href: `/s/${siteId}/cms` }]}
+/>
+<div class="@container flex flex-col gap-4 p-4 md:p-6">
+	<div class="flex flex-col gap-3 @5xl:flex-row @5xl:items-center">
+		<InputGroup.Root class="@5xl:max-w-xs">
+			<InputGroup.Addon><Icon name="SearchIcon" /></InputGroup.Addon>
+			<InputGroup.Input
+				type="search"
+				placeholder="Search by name or slug"
+				aria-label="Search items"
+				value={search}
+				oninput={(e: Event) => onSearch((e.currentTarget as HTMLInputElement).value)}
+			/>
+			{#if items.loading && shown}
+				<InputGroup.Addon align="inline-end"><Spinner /></InputGroup.Addon>
+			{/if}
+		</InputGroup.Root>
+		<div class="-mx-1 flex gap-1 overflow-x-auto px-1" role="group" aria-label="Filter by status">
+			{#each FILTERS as f (f)}
+				{@const count = shown ? (f === 'all' ? shown.counts.all : shown.counts[f]) : null}
+				{#if f === 'all' || f === status || !shown || count}
+					<Button
+						variant={status === f ? 'secondary' : 'ghost'}
+						size="sm"
+						aria-pressed={status === f}
+						onclick={() => setParams({ status: f === 'all' ? null : f, page: null })}
+					>
+						{f === 'all' ? 'All' : STATUS_LABELS[f]}
+						{#if count !== null}
+							<span class="text-muted-foreground tabular-nums">{count}</span>
+						{/if}
+					</Button>
+				{/if}
+			{/each}
+		</div>
+	</div>
+
+	{#if items.error && !shown}
+		<p class="text-sm text-destructive">{errorMessage(items.error)}</p>
+	{:else if shown && shown.total === 0}
+		<Empty.Root class="border">
+			<Empty.Header>
+				<Empty.Media variant="icon">
+					<Icon name={query ? 'SearchIcon' : 'DatabaseIcon'} />
+				</Empty.Media>
+				{#if query}
+					<Empty.Title>No items match “{query}”</Empty.Title>
+					<Empty.Description>Try another name or slug.</Empty.Description>
+				{:else if status !== 'all'}
+					<Empty.Title>No {STATUS_LABELS[status].toLowerCase()} items</Empty.Title>
+				{:else}
+					<Empty.Title>No items yet</Empty.Title>
+					<Empty.Description>This collection is empty in Webflow.</Empty.Description>
+				{/if}
+			</Empty.Header>
+		</Empty.Root>
+	{:else}
+		<div class="overflow-hidden rounded-lg border">
+			<Table.Root>
+				<Table.Header>
+					<Table.Row>
+						{@render sortHeader('name', 'Name')}
+						<Table.Head class="hidden w-40 sm:table-cell">Status</Table.Head>
+						{@render sortHeader('updated', 'Updated', 'hidden w-36 sm:table-cell')}
+						{@render sortHeader('published', 'Published', 'hidden w-36 lg:table-cell')}
+						<Table.Head class="w-16"><span class="sr-only">People viewing</span></Table.Head>
+					</Table.Row>
+				</Table.Header>
+				<Table.Body>
+					{#if shown}
+						{#each shown.items as item (item.id)}
+							{@const here = viewers[item.id] ?? []}
+							<Table.Row class="relative cursor-pointer">
+								<Table.Cell>
+									<div class="flex items-center gap-3">
+										<div
+											class="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted"
+										>
+											{#if item.thumb}
+												<img
+													src={item.thumb}
+													alt=""
+													loading="lazy"
+													class="size-full object-cover"
+												/>
+											{:else}
+												<Icon name="FileTextIcon" class="size-4 text-muted-foreground" />
+											{/if}
+										</div>
+										<div class="min-w-0">
+											<a
+												href="/s/{siteId}/cms/{collectionId}/{item.id}"
+												class="block truncate font-medium after:absolute after:inset-0 focus-visible:outline-none"
+											>
+												{item.name || 'Untitled'}
+											</a>
+											<p class="truncate text-xs text-muted-foreground">{item.slug}</p>
+											<StatusBadge status={item.status} class="mt-1 sm:hidden" />
+										</div>
+									</div>
+								</Table.Cell>
+								<Table.Cell class="hidden sm:table-cell">
+									<StatusBadge status={item.status} />
+								</Table.Cell>
+								<Table.Cell
+									class="hidden text-muted-foreground sm:table-cell"
+									title={formatDateTime(item.lastUpdated)}
+								>
+									{timeAgo(item.lastUpdated, clock.now)}
+								</Table.Cell>
+								<Table.Cell
+									class="hidden text-muted-foreground lg:table-cell"
+									title={formatDateTime(item.lastPublished)}
+								>
+									{item.lastPublished ? timeAgo(item.lastPublished, clock.now) : '—'}
+								</Table.Cell>
+								<Table.Cell>
+									<div class="flex justify-end -space-x-1.5">
+										{#each here.slice(0, 3) as person (person.userId)}
+											<span
+												class="flex size-6 items-center justify-center rounded-full text-[0.625rem] font-semibold text-white ring-2 ring-background"
+												style="background:{person.color}"
+												title="{person.name} is viewing this"
+											>
+												{initials(person.name)}
+											</span>
+										{/each}
+									</div>
+								</Table.Cell>
+							</Table.Row>
+						{/each}
+					{:else}
+						{#each { length: 8 } as _, i (i)}
+							<Table.Row>
+								<Table.Cell>
+									<div class="flex items-center gap-3">
+										<Skeleton class="size-9 rounded-md" />
+										<div class="flex flex-col gap-1.5">
+											<Skeleton class="h-4 w-48" /><Skeleton class="h-3 w-24" />
+										</div>
+									</div>
+								</Table.Cell>
+								<Table.Cell class="hidden sm:table-cell"><Skeleton class="h-5 w-24" /></Table.Cell>
+								<Table.Cell class="hidden sm:table-cell"><Skeleton class="h-4 w-20" /></Table.Cell>
+								<Table.Cell class="hidden lg:table-cell"><Skeleton class="h-4 w-20" /></Table.Cell>
+								<Table.Cell></Table.Cell>
+							</Table.Row>
+						{/each}
+					{/if}
+				</Table.Body>
+			</Table.Root>
+		</div>
+		{#if shown && pages > 1}
+			<div class="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+				<span class="tabular-nums">
+					{(shown.page - 1) * shown.perPage + 1}–{Math.min(shown.total, shown.page * shown.perPage)} of
+					{shown.total}
+				</span>
+				<div class="flex items-center gap-1">
+					<Button
+						variant="outline"
+						size="icon-sm"
+						aria-label="Previous page"
+						disabled={pageNo <= 1}
+						onclick={() => setParams({ page: pageNo - 1 > 1 ? pageNo - 1 : null })}
+					>
+						<Icon name="ChevronLeftIcon" />
+					</Button>
+					<span class="px-2 tabular-nums">Page {pageNo} of {pages}</span>
+					<Button
+						variant="outline"
+						size="icon-sm"
+						aria-label="Next page"
+						disabled={pageNo >= pages}
+						onclick={() => setParams({ page: pageNo + 1 })}
+					>
+						<Icon name="ChevronRightIcon" />
+					</Button>
+				</div>
+			</div>
+		{/if}
+	{/if}
+</div>

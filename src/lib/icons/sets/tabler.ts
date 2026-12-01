@@ -2,36 +2,48 @@
 import IconAlertOctagon from '@tabler/icons-svelte/icons/alert-octagon';
 import IconAlertTriangle from '@tabler/icons-svelte/icons/alert-triangle';
 import IconArrowBackUp from '@tabler/icons-svelte/icons/arrow-back-up';
+import IconArrowDown from '@tabler/icons-svelte/icons/arrow-down';
 import IconArrowForwardUp from '@tabler/icons-svelte/icons/arrow-forward-up';
+import IconArrowLeft from '@tabler/icons-svelte/icons/arrow-left';
+import IconArrowUp from '@tabler/icons-svelte/icons/arrow-up';
 import IconArrowsShuffle from '@tabler/icons-svelte/icons/arrows-shuffle';
+import IconArrowsSort from '@tabler/icons-svelte/icons/arrows-sort';
 import IconBox from '@tabler/icons-svelte/icons/box';
+import IconCalendar from '@tabler/icons-svelte/icons/calendar';
 import IconCheck from '@tabler/icons-svelte/icons/check';
 import IconChevronLeft from '@tabler/icons-svelte/icons/chevron-left';
 import IconChevronRight from '@tabler/icons-svelte/icons/chevron-right';
 import IconChevronUp from '@tabler/icons-svelte/icons/chevron-up';
 import IconCircle from '@tabler/icons-svelte/icons/circle';
 import IconCircleCheck from '@tabler/icons-svelte/icons/circle-check';
+import IconCircleDot from '@tabler/icons-svelte/icons/circle-dot';
 import IconCopy from '@tabler/icons-svelte/icons/copy';
 import IconDatabase from '@tabler/icons-svelte/icons/database';
 import IconDeviceDesktop from '@tabler/icons-svelte/icons/device-desktop';
 import IconDots from '@tabler/icons-svelte/icons/dots';
 import IconExternalLink from '@tabler/icons-svelte/icons/external-link';
 import IconFileText from '@tabler/icons-svelte/icons/file-text';
+import IconHash from '@tabler/icons-svelte/icons/hash';
 import IconInbox from '@tabler/icons-svelte/icons/inbox';
 import IconInfoCircle from '@tabler/icons-svelte/icons/info-circle';
 import IconKey from '@tabler/icons-svelte/icons/key';
 import IconLayoutDashboard from '@tabler/icons-svelte/icons/layout-dashboard';
 import IconLayoutSidebar from '@tabler/icons-svelte/icons/layout-sidebar';
 import IconLink from '@tabler/icons-svelte/icons/link';
+import IconList from '@tabler/icons-svelte/icons/list';
 import IconLoader from '@tabler/icons-svelte/icons/loader';
 import IconLock from '@tabler/icons-svelte/icons/lock';
 import IconLogout from '@tabler/icons-svelte/icons/logout';
+import IconMail from '@tabler/icons-svelte/icons/mail';
 import IconMessage from '@tabler/icons-svelte/icons/message';
 import IconMinus from '@tabler/icons-svelte/icons/minus';
 import IconMoon from '@tabler/icons-svelte/icons/moon';
 import IconPalette from '@tabler/icons-svelte/icons/palette';
+import IconPaperclip from '@tabler/icons-svelte/icons/paperclip';
+import IconPhone from '@tabler/icons-svelte/icons/phone';
 import IconPhoto from '@tabler/icons-svelte/icons/photo';
 import IconPlus from '@tabler/icons-svelte/icons/plus';
+import IconRefresh from '@tabler/icons-svelte/icons/refresh';
 import IconRotate from '@tabler/icons-svelte/icons/rotate';
 import IconSearch from '@tabler/icons-svelte/icons/search';
 import IconSelector from '@tabler/icons-svelte/icons/selector';
@@ -40,16 +52,23 @@ import IconShield from '@tabler/icons-svelte/icons/shield';
 import IconSparkles from '@tabler/icons-svelte/icons/sparkles';
 import IconStack2 from '@tabler/icons-svelte/icons/stack-2';
 import IconSun from '@tabler/icons-svelte/icons/sun';
+import IconToggleLeft from '@tabler/icons-svelte/icons/toggle-left';
 import IconTrash from '@tabler/icons-svelte/icons/trash';
 import IconTypography from '@tabler/icons-svelte/icons/typography';
 import IconUpload from '@tabler/icons-svelte/icons/upload';
 import IconUser from '@tabler/icons-svelte/icons/user';
 import IconUsers from '@tabler/icons-svelte/icons/users';
+import IconVideo from '@tabler/icons-svelte/icons/video';
 import IconWorld from '@tabler/icons-svelte/icons/world';
 import IconX from '@tabler/icons-svelte/icons/x';
 
 export default {
+	ArrowDownIcon: IconArrowDown,
+	ArrowLeftIcon: IconArrowLeft,
+	ArrowUpDownIcon: IconArrowsSort,
+	ArrowUpIcon: IconArrowUp,
 	BoxIcon: IconBox,
+	CalendarIcon: IconCalendar,
 	CheckIcon: IconCheck,
 	ChevronDownIcon: IconSelector,
 	ChevronLeftIcon: IconChevronLeft,
@@ -57,12 +76,14 @@ export default {
 	ChevronUpIcon: IconChevronUp,
 	ChevronsUpDownIcon: IconSelector,
 	CircleCheckIcon: IconCircleCheck,
+	CircleDotIcon: IconCircleDot,
 	CircleIcon: IconCircle,
 	CopyIcon: IconCopy,
 	DatabaseIcon: IconDatabase,
 	ExternalLinkIcon: IconExternalLink,
 	FileTextIcon: IconFileText,
 	GlobeIcon: IconWorld,
+	HashIcon: IconHash,
 	ImageIcon: IconPhoto,
 	InboxIcon: IconInbox,
 	InfoIcon: IconInfoCircle,
@@ -70,9 +91,11 @@ export default {
 	LayersIcon: IconStack2,
 	LayoutDashboardIcon: IconLayoutDashboard,
 	LinkIcon: IconLink,
+	ListIcon: IconList,
 	Loader2Icon: IconLoader,
 	LockIcon: IconLock,
 	LogOutIcon: IconLogout,
+	MailIcon: IconMail,
 	MessageSquareIcon: IconMessage,
 	MinusIcon: IconMinus,
 	MonitorIcon: IconDeviceDesktop,
@@ -81,8 +104,11 @@ export default {
 	OctagonXIcon: IconAlertOctagon,
 	PaletteIcon: IconPalette,
 	PanelLeftIcon: IconLayoutSidebar,
+	PaperclipIcon: IconPaperclip,
+	PhoneIcon: IconPhone,
 	PlusIcon: IconPlus,
 	Redo2Icon: IconArrowForwardUp,
+	RefreshCwIcon: IconRefresh,
 	RotateCcwIcon: IconRotate,
 	SearchIcon: IconSearch,
 	SettingsIcon: IconSettings,
@@ -90,6 +116,7 @@ export default {
 	ShuffleIcon: IconArrowsShuffle,
 	SparklesIcon: IconSparkles,
 	SunIcon: IconSun,
+	ToggleLeftIcon: IconToggleLeft,
 	Trash2Icon: IconTrash,
 	TriangleAlertIcon: IconAlertTriangle,
 	TypeIcon: IconTypography,
@@ -97,5 +124,6 @@ export default {
 	UploadIcon: IconUpload,
 	UserIcon: IconUser,
 	UsersIcon: IconUsers,
+	VideoIcon: IconVideo,
 	XIcon: IconX
 } as Record<string, unknown>;

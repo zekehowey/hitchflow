@@ -26,7 +26,7 @@ function walk(dir, out = []) {
 		const p = path.join(dir, entry.name);
 		if (entry.isDirectory()) {
 			if (p !== setsDir) walk(p, out);
-		} else if (entry.name.endsWith('.svelte')) out.push(p);
+		} else if (/\.(svelte|ts)$/.test(entry.name)) out.push(p);
 	}
 	return out;
 }
@@ -46,7 +46,10 @@ for (const file of walk(path.join(root, 'src'))) {
 			...Object.fromEntries(Object.entries(rest).filter(([, v]) => v))
 		});
 	}
-	for (const m of text.matchAll(/<Icon\b[^>]*?\bname="([A-Za-z0-9]+)"/gs)) {
+	// Names chosen in code (`icon: 'ImageIcon'`, `IconName` maps) outside the vendored components.
+	const own = !file.includes(`${path.sep}components${path.sep}ui${path.sep}`);
+	const inCode = own ? [...text.matchAll(/\bicon:\s*'([A-Za-z0-9]+Icon)'/g)] : [];
+	for (const m of [...text.matchAll(/<Icon\b[^>]*?\bname="([A-Za-z0-9]+)"/gs), ...inCode]) {
 		const name = m[1];
 		if (!map[name])
 			problems.push(

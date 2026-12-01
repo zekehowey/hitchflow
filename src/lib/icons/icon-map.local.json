@@ -1,15 +1,33 @@
 {
+	"ArrowUpDownIcon": {
+		"tabler": "IconArrowsSort",
+		"hugeicons": "ArrowUpDownIcon",
+		"phosphor": "ArrowsDownUpIcon",
+		"remixicon": "RiArrowUpDownLine"
+	},
 	"BoxIcon": {
 		"tabler": "IconBox",
 		"hugeicons": "PackageIcon",
 		"phosphor": "CubeIcon",
 		"remixicon": "RiBox3Line"
 	},
+	"CircleDotIcon": {
+		"tabler": "IconCircleDot",
+		"hugeicons": "RadioButtonIcon",
+		"phosphor": "RadioButtonIcon",
+		"remixicon": "RiRadioButtonLine"
+	},
 	"DatabaseIcon": {
 		"tabler": "IconDatabase",
 		"hugeicons": "DatabaseIcon",
 		"phosphor": "DatabaseIcon",
 		"remixicon": "RiDatabase2Line"
+	},
+	"HashIcon": {
+		"tabler": "IconHash",
+		"hugeicons": "HashtagIcon",
+		"phosphor": "HashIcon",
+		"remixicon": "RiHashtag"
 	},
 	"KeyIcon": {
 		"tabler": "IconKey",
@@ -22,6 +40,12 @@
 		"hugeicons": "Layers01Icon",
 		"phosphor": "StackIcon",
 		"remixicon": "RiStackLine"
+	},
+	"PhoneIcon": {
+		"tabler": "IconPhone",
+		"hugeicons": "CallIcon",
+		"phosphor": "PhoneIcon",
+		"remixicon": "RiPhoneLine"
 	},
 	"Redo2Icon": {
 		"tabler": "IconArrowForwardUp",
@@ -41,6 +65,12 @@
 		"phosphor": "ShuffleIcon",
 		"remixicon": "RiShuffleLine"
 	},
+	"ToggleLeftIcon": {
+		"tabler": "IconToggleLeft",
+		"hugeicons": "ToggleOffIcon",
+		"phosphor": "ToggleLeftIcon",
+		"remixicon": "RiToggleLine"
+	},
 	"TypeIcon": {
 		"tabler": "IconTypography",
 		"hugeicons": "TextFontIcon",
@@ -58,5 +88,11 @@
 		"hugeicons": "UserMultipleIcon",
 		"phosphor": "UsersIcon",
 		"remixicon": "RiGroupLine"
+	},
+	"VideoIcon": {
+		"tabler": "IconVideo",
+		"hugeicons": "Video01Icon",
+		"phosphor": "VideoCameraIcon",
+		"remixicon": "RiVideoLine"
 	}
 }

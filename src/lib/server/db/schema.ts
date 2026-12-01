@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import type { CmsField } from '../../cms/types';
 import {
 	index,
 	integer,
@@ -167,6 +168,70 @@ export const rateLimits = sqliteTable('rate_limits', {
 	resetAt: integer('reset_at', { mode: 'timestamp_ms' }).notNull()
 });
 
+// ---------------------------------------------------------------- CMS mirror
+// A copy of each connected site's CMS, kept fresh by the SiteSync Workflow, so screens load
+// without spending Webflow's rate limit. Webflow stays the source of truth.
+
+export const wfCollections = sqliteTable(
+	'wf_collections',
+	{
+		/** Webflow's collection id. */
+		id: text('id').primaryKey(),
+		siteId: text('site_id')
+			.notNull()
+			.references(() => sites.id, { onDelete: 'cascade' }),
+		displayName: text('display_name').notNull(),
+		singularName: text('singular_name').notNull(),
+		slug: text('slug').notNull(),
+		fields: text('fields', { mode: 'json' }).$type<CmsField[]>().notNull(),
+		itemCount: integer('item_count').notNull().default(0),
+		lastUpdated: text('last_updated'),
+		syncedAt: integer('synced_at', { mode: 'timestamp_ms' }).notNull()
+	},
+	(t) => [index('wf_collections_site_idx').on(t.siteId)]
+);
+
+export const wfItems = sqliteTable(
+	'wf_items',
+	{
+		collectionId: text('collection_id')
+			.notNull()
+			.references(() => wfCollections.id, { onDelete: 'cascade' }),
+		/** Webflow's item id (shared by an item's locale variants). */
+		id: text('id').notNull(),
+		/** '' for the primary locale on sites without localization. */
+		localeId: text('cms_locale_id').notNull().default(''),
+		siteId: text('site_id').notNull(),
+		name: text('name').notNull(),
+		slug: text('slug').notNull(),
+		fieldData: text('field_data', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+		isDraft: integer('is_draft', { mode: 'boolean' }).notNull(),
+		isArchived: integer('is_archived', { mode: 'boolean' }).notNull(),
+		lastPublished: text('last_published'),
+		lastUpdated: text('last_updated'),
+		createdOn: text('created_on'),
+		syncedAt: integer('synced_at', { mode: 'timestamp_ms' }).notNull()
+	},
+	(t) => [
+		primaryKey({ columns: [t.collectionId, t.id, t.localeId] }),
+		index('wf_items_list_idx').on(t.collectionId, t.localeId, t.lastUpdated),
+		index('wf_items_site_idx').on(t.siteId)
+	]
+);
+
+export const syncState = sqliteTable('sync_state', {
+	siteId: text('site_id')
+		.primaryKey()
+		.references(() => sites.id, { onDelete: 'cascade' }),
+	status: text('status', { enum: ['idle', 'running', 'error'] }).notNull(),
+	instanceId: text('instance_id'),
+	startedAt: integer('started_at', { mode: 'timestamp_ms' }),
+	finishedAt: integer('finished_at', { mode: 'timestamp_ms' }),
+	lastError: text('last_error')
+});
+
 export type User = typeof users.$inferSelect;
+export type WfCollection = typeof wfCollections.$inferSelect;
+export type WfItem = typeof wfItems.$inferSelect;
 export type Invite = typeof invites.$inferSelect;
 export type Site = typeof sites.$inferSelect;

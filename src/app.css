@@ -87,3 +87,52 @@
 		@apply relative animate-none! bg-popover/70 before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:rounded-[inherit] before:backdrop-blur-2xl before:backdrop-saturate-150 **:data-[slot$=-item]:focus:bg-foreground/10 **:data-[slot$=-item]:data-highlighted:bg-foreground/10 **:data-[slot$=-separator]:bg-foreground/5 **:data-[slot$=-trigger]:focus:bg-foreground/10 **:data-[slot$=-trigger]:aria-expanded:bg-foreground/10! **:data-[variant=destructive]:**:text-accent-foreground! **:data-[variant=destructive]:text-accent-foreground! **:data-[variant=destructive]:focus:bg-foreground/10!;
 	}
 }
+
+@layer components {
+	/* Webflow rich text, read-only. A plain reading style that follows the theme. */
+	.cms-rich-text {
+		@apply max-w-prose text-sm leading-relaxed;
+		& > * + * {
+			@apply mt-3;
+		}
+		& :is(h1, h2, h3, h4, h5, h6) {
+			@apply font-heading font-semibold tracking-tight;
+		}
+		& h1 {
+			@apply text-2xl;
+		}
+		& h2 {
+			@apply text-xl;
+		}
+		& h3 {
+			@apply text-lg;
+		}
+		& :is(h4, h5, h6) {
+			@apply text-base;
+		}
+		& a {
+			@apply underline underline-offset-4;
+		}
+		& ul {
+			@apply list-disc ps-6;
+		}
+		& ol {
+			@apply list-decimal ps-6;
+		}
+		& blockquote {
+			@apply border-s-2 ps-4 text-muted-foreground italic;
+		}
+		& :is(img, video, iframe) {
+			@apply max-w-full rounded-md;
+		}
+		& figure figcaption {
+			@apply mt-1 text-xs text-muted-foreground;
+		}
+		& code {
+			@apply rounded bg-muted px-1 py-0.5 text-xs;
+		}
+		& pre {
+			@apply overflow-x-auto rounded-md bg-muted p-3 text-xs;
+		}
+	}
+}

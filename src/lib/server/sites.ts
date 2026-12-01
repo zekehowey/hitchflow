@@ -1,13 +1,11 @@
 import { error } from '@sveltejs/kit';
-import { dev } from '$app/env';
-import { env } from 'cloudflare:workers';
 import { asc, eq } from 'drizzle-orm';
-import { decryptString, encryptString, newId, sha256 } from './crypto';
+import { encryptString, newId, sha256 } from './crypto';
 import type { Db } from './db';
 import { schema } from './db';
 import type { SessionUser } from './auth/session';
 import { webflowTokenKey } from './secrets';
-import { createWebflowClient, type Gate } from './webflow/client';
+import { clientForToken } from './webflow/access';
 import type { WebflowRegion, WebflowSite } from './webflow/types';
 import type { SiteSummary } from '#lib/types.js';
 
@@ -60,41 +58,7 @@ export async function sitesForUser(db: Db, user: SessionUser): Promise<SiteSumma
 		.orderBy(asc(schema.sites.name));
 }
 
-/** Local development can point the client at the mock API (tests/mock-webflow/server.ts). */
-function baseUrlOverride(): string | undefined {
-	return dev
-		? (env as unknown as { WEBFLOW_API_BASE?: string }).WEBFLOW_API_BASE || undefined
-		: undefined;
-}
-
-export function gateFor(fingerprint: string): Gate {
-	const stub = env.WEBFLOW_GATE.get(env.WEBFLOW_GATE.idFromName(fingerprint)) as unknown as Gate;
-	return {
-		acquire: (priority, cost) => stub.acquire(priority, cost),
-		report: (input) => stub.report(input)
-	};
-}
-
-export async function clientForToken(token: string, region: WebflowRegion) {
-	return createWebflowClient({
-		token,
-		region,
-		baseUrl: baseUrlOverride(),
-		gate: gateFor(await sha256(token))
-	});
-}
-
-export async function clientForSite(
-	site: Pick<schema.Site, 'tokenCiphertext' | 'tokenFingerprint' | 'region'>
-) {
-	const token = await decryptString(await webflowTokenKey(), site.tokenCiphertext);
-	return createWebflowClient({
-		token,
-		region: site.region,
-		baseUrl: baseUrlOverride(),
-		gate: gateFor(site.tokenFingerprint)
-	});
-}
+export { clientForSite, clientForToken, gateFor } from './webflow/access';
 
 export interface TokenInspection {
 	scopes: string[];
@@ -169,5 +133,5 @@ export async function connectSites(
 			data: { name: row.name, scopes: row.scopes }
 		});
 	}
-	return rows.length;
+	return rows.map((r) => r.webflowSiteId);
 }
