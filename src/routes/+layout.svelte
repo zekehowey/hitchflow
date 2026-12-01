@@ -7,6 +7,7 @@
 	import { buildThemeCss, htmlAttributes } from '#lib/theme/catalog.js';
 	import { ThemeState, setTheme } from '#lib/theme/theme-state.svelte.js';
 	import defaultMark from '#lib/assets/hitchflow-mark.svg';
+	import { onMount } from 'svelte';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
@@ -44,6 +45,12 @@
 		root.className = attrs.class + (dark ? ' dark' : '');
 		root.dataset.menuColor = attrs['data-menu-color'];
 		root.dataset.iconLibrary = attrs['data-icon-library'];
+	});
+
+	// The server put the saved branding into the HTML shell for the first paint; the tags
+	// below now take over (same URLs, already cached), so drop the server's copies.
+	onMount(() => {
+		for (const node of document.head.querySelectorAll('[data-hitchflow-boot]')) node.remove();
 	});
 
 	const themeCss = $derived(buildThemeCss(theme.preset));

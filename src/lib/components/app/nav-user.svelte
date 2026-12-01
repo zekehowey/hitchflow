@@ -57,6 +57,11 @@
 					</DropdownMenu.RadioItem>
 				</DropdownMenu.RadioGroup>
 				<DropdownMenu.Separator />
+				<DropdownMenu.Item>
+					{#snippet child({ props })}
+						<a href="/account" {...props}><Icon name="UserIcon" />Account</a>
+					{/snippet}
+				</DropdownMenu.Item>
 				<DropdownMenu.Item onSelect={() => logoutForm.requestSubmit()}>
 					<Icon name="LogOutIcon" />Sign out
 				</DropdownMenu.Item>

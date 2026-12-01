@@ -21,3 +21,11 @@ export async function isMigrated(d1: D1Database = env.DB): Promise<boolean> {
 		return false;
 	}
 }
+
+type BatchItem = Parameters<Db['batch']>[0][number];
+
+/** Runs statements atomically (D1 batches are transactions). No-op for an empty list. */
+export async function runBatch(db: Db, statements: BatchItem[]) {
+	if (statements.length === 0) return;
+	await db.batch(statements as [BatchItem, ...BatchItem[]]);
+}

@@ -3,6 +3,7 @@ import { defineConfig } from 'vitest/config';
 import adapter from '@sveltejs/adapter-cloudflare';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { APP_CONFIG, PERSIST_DIR, writeDevConfigs } from './scripts/dev.mjs';
+import routes from './src/worker/routes.json' with { type: 'json' };
 
 export default defineConfig(({ command, mode }) => {
 	const dev = command === 'serve' && mode !== 'test';
@@ -15,8 +16,12 @@ export default defineConfig(({ command, mode }) => {
 				compilerOptions: {
 					// Force runes mode for the project, except for libraries. Can be removed in svelte 6.
 					runes: ({ filename }) =>
-						filename.split(/[/\\]/).includes('node_modules') ? undefined : true
+						filename.split(/[/\\]/).includes('node_modules') ? undefined : true,
+					// `await` in components, with <svelte:boundary> pending snippets for skeletons.
+					experimental: { async: true }
 				},
+				// Data is loaded with remote functions (`*.remote.ts`), not `load`.
+				experimental: { remoteFunctions: true },
 				adapter: adapter(
 					dev
 						? {
@@ -28,6 +33,13 @@ export default defineConfig(({ command, mode }) => {
 				)
 			})
 		],
+		server: {
+			// Paths served by src/worker run in the sibling runtime Worker during dev
+			// (WebSockets included); in production the Worker entry routes them.
+			proxy: Object.fromEntries(
+				routes.prefixes.map((prefix) => [prefix, { target: 'http://localhost:8790', ws: true }])
+			)
+		},
 		test: {
 			expect: { requireAssertions: true },
 			projects: [

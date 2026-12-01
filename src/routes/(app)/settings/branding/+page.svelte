@@ -1,7 +1,8 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
 	import { beforeNavigate, invalidateAll } from '$app/navigation';
-	import { deserialize } from '$app/forms';
+	import { saveBranding } from '#lib/remote/branding.remote.js';
+	import { errorMessage } from '#lib/errors.js';
 	import { toast } from 'svelte-sonner';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
@@ -118,23 +119,12 @@
 
 	async function save() {
 		saving = true;
-		const body = new FormData();
-		body.set('branding', JSON.stringify({ ...draft, preset: normalizePreset(draft.preset) }));
 		try {
-			const response = await fetch('?/save', {
-				method: 'POST',
-				body,
-				headers: { 'x-sveltekit-action': 'true' }
-			});
-			const result = deserialize(await response.text());
-			if (result.type === 'success') {
-				await invalidateAll();
-				toast.success('Branding saved.');
-			} else if (result.type === 'failure') {
-				toast.error(typeof result.data?.error === 'string' ? result.data.error : 'Could not save.');
-			} else {
-				toast.error('Could not save.');
-			}
+			await saveBranding({ ...draft, preset: normalizePreset(draft.preset) });
+			await invalidateAll();
+			toast.success('Branding saved.');
+		} catch (e) {
+			toast.error(errorMessage(e));
 		} finally {
 			saving = false;
 		}
