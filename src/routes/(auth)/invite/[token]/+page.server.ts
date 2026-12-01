@@ -7,15 +7,12 @@ import { formText } from '#lib/server/forms.js';
 import { passwordPepper } from '#lib/server/secrets.js';
 import { hashPassword, passwordProblem } from '#lib/server/auth/password.js';
 import { createSession } from '#lib/server/auth/session.js';
-import { auditInsert } from '#lib/server/audit.js';
 import {
+	completeInvite,
 	findInviteByToken,
 	findUserByEmail,
-	inviteStatus,
-	membershipStatements
+	inviteStatus
 } from '#lib/server/invites.js';
-import { accessChanged, publish } from '#lib/server/realtime.js';
-import { topics } from '#lib/realtime/protocol.js';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, locals }) => {
@@ -54,32 +51,12 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	};
 };
 
-async function finish(
+const finish = (
 	locals: App.Locals,
 	invite: schema.Invite,
 	userId: string,
 	extra: Parameters<typeof runBatch>[1]
-) {
-	await runBatch(locals.db, [
-		...extra,
-		...membershipStatements(locals.db, userId, invite.sites),
-		locals.db
-			.update(schema.invites)
-			.set({ acceptedAt: new Date(), acceptedBy: userId })
-			.where(eq(schema.invites.id, invite.id)),
-		auditInsert(locals.db, {
-			actorUserId: userId,
-			action: 'invite.accept',
-			target: invite.id,
-			data: { email: invite.email }
-		})
-	]);
-	await Promise.all([
-		publish('deployment', [topics.users, topics.invites, topics.audit], userId),
-		...invite.sites.map((s) => publish(`site:${s.siteId}`, [topics.siteMembers(s.siteId)], userId)),
-		accessChanged(['deployment'], userId)
-	]);
-}
+) => completeInvite(locals.db, invite, userId, extra);
 
 const CreateSchema = v.object({
 	name: v.pipe(v.string(), v.trim(), v.minLength(1, 'Enter your name.'), v.maxLength(100)),

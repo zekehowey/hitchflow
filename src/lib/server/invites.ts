@@ -2,7 +2,10 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { SiteRole } from '#lib/types.js';
 import { newId, randomToken, sha256 } from './crypto.js';
 import type { Db } from './db/index.js';
-import { schema } from './db/index.js';
+import { runBatch, schema } from './db/index.js';
+import { auditInsert } from './audit.js';
+import { accessChanged, publish } from './realtime.js';
+import { topics } from '#lib/realtime/protocol.js';
 
 export const INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -104,4 +107,32 @@ export function membershipStatements(
 
 function rank(column: ReturnType<typeof sql> | typeof schema.siteMembers.role) {
 	return sql`CASE ${column} WHEN 'manager' THEN 0 WHEN 'editor' THEN 1 WHEN 'author' THEN 2 WHEN 'reviewer' THEN 3 ELSE 4 END`;
+}
+
+/** Accepts an invite for a user: their site roles, the invite marked used, the audit entry. */
+export async function completeInvite(
+	db: Db,
+	invite: schema.Invite,
+	userId: string,
+	extra: Parameters<typeof runBatch>[1] = []
+) {
+	await runBatch(db, [
+		...extra,
+		...membershipStatements(db, userId, invite.sites),
+		db
+			.update(schema.invites)
+			.set({ acceptedAt: new Date(), acceptedBy: userId })
+			.where(eq(schema.invites.id, invite.id)),
+		auditInsert(db, {
+			actorUserId: userId,
+			action: 'invite.accept',
+			target: invite.id,
+			data: { email: invite.email }
+		})
+	]);
+	await Promise.all([
+		publish('deployment', [topics.users, topics.invites, topics.audit], userId),
+		...invite.sites.map((s) => publish(`site:${s.siteId}`, [topics.siteMembers(s.siteId)], userId)),
+		accessChanged(['deployment'], userId)
+	]);
 }

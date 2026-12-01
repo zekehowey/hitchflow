@@ -57,3 +57,9 @@ export function clientAddress(): string | null {
 		return null;
 	}
 }
+
+/**
+ * Marks a remote function as deliberately open to signed-out visitors (signing in, accepting an
+ * invite). Every such function must still validate its input and throttle where it matters.
+ */
+export function allowAnonymous(): void {}
