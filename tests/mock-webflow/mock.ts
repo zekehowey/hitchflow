@@ -111,6 +111,8 @@ export interface MockSite {
 
 export interface MockToken {
 	scopes: string[];
+	/** Webflow only lets some tokens create webhooks; false answers 403 like it does. */
+	webhooks?: boolean;
 	siteIds: string[];
 	/** Requests per minute, as reported in X-RateLimit-Limit. */
 	rateLimit?: number;
@@ -121,6 +123,8 @@ export interface MockOptions {
 	sites?: MockSite[];
 	/** CMS state, e.g. from buildMockCms(). Collections belong to a site by `siteId`. */
 	cms?: MockCollection[];
+	/** Sends webhook deliveries (defaults to global fetch; tests can capture them instead). */
+	deliver?: (url: string, init: RequestInit) => Promise<unknown>;
 	now?: () => number;
 }
 
@@ -143,6 +147,52 @@ export function createMockWebflow(options: MockOptions = {}) {
 		}
 	>();
 	let assetCounter = 0;
+	const webhooks = new Map<
+		string,
+		{ id: string; siteId: string; triggerType: string; url: string; secretKey: string }
+	>();
+	const deliveries: { url: string; triggerType: string; itemId: string }[] = [];
+
+	async function hmac(secret: string, message: string) {
+		const key = await crypto.subtle.importKey(
+			'raw',
+			new TextEncoder().encode(secret),
+			{ name: 'HMAC', hash: 'SHA-256' },
+			false,
+			['sign']
+		);
+		const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message));
+		return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
+	}
+
+	/** Tells registered webhooks about item changes, signed the way Webflow signs them. */
+	function notify(
+		siteId: string,
+		triggerType: string,
+		collectionId: string,
+		items: { id: string }[]
+	) {
+		const send = options.deliver ?? ((url: string, init: RequestInit) => fetch(url, init));
+		for (const hook of webhooks.values()) {
+			if (hook.siteId !== siteId || hook.triggerType !== triggerType) continue;
+			for (const item of items) {
+				const body = JSON.stringify({ triggerType, payload: { ...item, siteId, collectionId } });
+				const timestamp = String(now());
+				deliveries.push({ url: hook.url, triggerType, itemId: item.id });
+				void hmac(hook.secretKey, `${timestamp}:${body}`).then((signature) =>
+					send(hook.url, {
+						method: 'POST',
+						headers: {
+							'content-type': 'application/json',
+							'x-webflow-timestamp': timestamp,
+							'x-webflow-signature': signature
+						},
+						body
+					}).catch(() => {})
+				);
+			}
+		}
+	}
 	const usage = new Map<string, { windowStart: number; count: number }>();
 	const log: { method: string; path: string; status: number }[] = [];
 
@@ -186,6 +236,79 @@ export function createMockWebflow(options: MockOptions = {}) {
 		grant: MockToken,
 		headers: Record<string, string>
 	): Promise<Response | null> {
+		if (template === '/sites/{site_id}/webhooks' && request.method === 'POST') {
+			if (grant.webhooks === false) {
+				return error(
+					403,
+					'not_authorized',
+					'OAuthForbidden: requires a Data Client App token',
+					headers
+				);
+			}
+			const body = (await request.json()) as { triggerType?: string; url?: string };
+			if (!body.triggerType || !body.url) {
+				return error(400, 'validation_error', 'triggerType and url are required', headers);
+			}
+			const id = `w${String(webhooks.size + 1).padStart(23, '0')}`;
+			const hook = {
+				id,
+				siteId: params.site_id,
+				triggerType: body.triggerType,
+				url: body.url,
+				secretKey: `whsec_${id}`
+			};
+			webhooks.set(id, hook);
+			return json(200, { ...hook, createdOn: new Date().toISOString() }, headers);
+		}
+		if (template === '/sites/{site_id}/webhooks' && request.method === 'GET') {
+			const list = [...webhooks.values()].filter((h) => h.siteId === params.site_id);
+			return json(200, { webhooks: list.map(({ secretKey: _s, ...h }) => h) }, headers);
+		}
+		if (template === '/webhooks/{webhook_id}' && request.method === 'DELETE') {
+			if (!webhooks.delete(params.webhook_id)) {
+				return error(404, 'resource_not_found', 'Webhook not found', headers);
+			}
+			return new Response(null, { status: 204, headers });
+		}
+		if (template === '/sites/{site_id}/assets' && request.method === 'GET') {
+			const offset = Number(url.searchParams.get('offset') ?? 0);
+			const limit = Math.min(100, Number(url.searchParams.get('limit') ?? 100));
+			const list = [...assets.entries()]
+				.filter(([, a]) => a.siteId === params.site_id && a.bytes)
+				.map(([id, a]) => ({
+					id,
+					contentType: a.contentType,
+					size: a.bytes!.length,
+					siteId: a.siteId,
+					hostedUrl: `${url.origin}/mock-assets/${id}/${encodeURIComponent(a.fileName)}`,
+					originalFileName: a.fileName,
+					displayName: a.fileName,
+					altText: null,
+					createdOn: new Date().toISOString(),
+					lastUpdated: new Date().toISOString()
+				}));
+			const fixtures = Array.from({ length: 12 }, (_, i) => ({
+				id: `f${String(i).padStart(23, '0')}`,
+				contentType: 'image/jpeg',
+				size: 120_000,
+				siteId: params.site_id,
+				hostedUrl: `https://picsum.photos/seed/library${i}/800/600`,
+				originalFileName: `library-photo-${i + 1}.jpg`,
+				displayName: `library-photo-${i + 1}.jpg`,
+				altText: null,
+				createdOn: '2026-01-01T00:00:00.000Z',
+				lastUpdated: '2026-01-01T00:00:00.000Z'
+			}));
+			const all = [...list, ...fixtures];
+			return json(
+				200,
+				{
+					assets: all.slice(offset, offset + limit),
+					pagination: { limit, offset, total: all.length }
+				},
+				headers
+			);
+		}
 		if (template === '/sites/{site_id}/assets' && request.method === 'POST') {
 			const body = (await request.json()) as { fileName?: string; fileHash?: string };
 			if (!body.fileName || !/^[a-f0-9]{32}$/.test(body.fileHash ?? '')) {
@@ -258,8 +381,11 @@ export function createMockWebflow(options: MockOptions = {}) {
 						? json(200, item, headers)
 						: error(404, 'resource_not_found', 'Requested resource not found: Item', headers);
 				}
-				case 'PATCH /items':
-					return json(200, { items: cmsOps.update(c, body.items as never) }, headers);
+				case 'PATCH /items': {
+					const items = cmsOps.update(c, body.items as never);
+					notify(c.siteId, 'collection_item_changed', c.id, items);
+					return json(200, { items }, headers);
+				}
 				case 'PATCH /items/live': {
 					const items = cmsOps.update(c, body.items as never);
 					cmsOps.publish(
@@ -272,6 +398,7 @@ export function createMockWebflow(options: MockOptions = {}) {
 				case 'POST /items': {
 					const entries = (body.items as never) ?? [body];
 					const items = cmsOps.insert(c, entries);
+					notify(c.siteId, 'collection_item_created', c.id, items);
 					return json(202, entries === body.items ? { items } : items[0], headers);
 				}
 				case 'POST /items/live': {
@@ -283,13 +410,33 @@ export function createMockWebflow(options: MockOptions = {}) {
 					);
 					return json(202, entries === body.items ? { items } : items[0], headers);
 				}
-				case 'POST /items/publish':
-					return json(202, { publishedItemIds: cmsOps.publish(c, ids ?? []), errors: [] }, headers);
+				case 'POST /items/publish': {
+					const published = cmsOps.publish(c, ids ?? []);
+					notify(
+						c.siteId,
+						'collection_item_published',
+						c.id,
+						published.map((id) => ({ id }))
+					);
+					return json(202, { publishedItemIds: published, errors: [] }, headers);
+				}
 				case 'DELETE /items':
 					cmsOps.remove(c, ids ?? []);
+					notify(
+						c.siteId,
+						'collection_item_deleted',
+						c.id,
+						(ids ?? []).map((id) => ({ id }))
+					);
 					return new Response(null, { status: 204, headers });
 				case 'DELETE /items/live':
 					cmsOps.unpublish(c, ids ?? []);
+					notify(
+						c.siteId,
+						'collection_item_unpublished',
+						c.id,
+						(ids ?? []).map((id) => ({ id }))
+					);
 					return new Response(null, { status: 204, headers });
 			}
 		} catch (e) {
@@ -430,6 +577,8 @@ export function createMockWebflow(options: MockOptions = {}) {
 		sites,
 		collections,
 		assets,
+		webhooks,
+		deliveries,
 		async fetch(input: RequestInfo | URL, init?: RequestInit) {
 			const request = input instanceof Request ? input : new Request(input, init);
 			const response = await handle(request);

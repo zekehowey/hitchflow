@@ -44,6 +44,8 @@
 	/** Bumped on every transaction so toolbar states re-read the editor. */
 	let version = $state(0);
 	let lastEmitted = '';
+	/** The editor's own rendering of the last value given to it: equal means "not edited". */
+	let pristineHtml = '';
 	let uploading = $state(false);
 	let fileInput = $state<HTMLInputElement>();
 
@@ -64,12 +66,16 @@
 			},
 			onTransaction: () => version++,
 			onUpdate: ({ editor: e }) => {
-				lastEmitted = e.getHTML();
+				const html = e.getHTML();
+				// Tiptap tidies HTML as it reads it; until someone really changes something, keep
+				// reporting the original value so the field isn't marked as edited.
+				lastEmitted = html === pristineHtml ? (value ?? '') : html;
 				onChange(lastEmitted);
 			},
 			onFocus: () => onfocus?.(),
 			onBlur: () => onblur?.()
 		});
+		pristineHtml = instance.getHTML();
 		editor = instance;
 		return () => instance.destroy();
 	});
@@ -80,9 +86,11 @@
 		if (editor && next !== lastEmitted) {
 			lastEmitted = next;
 			editor.commands.setContent(next, { emitUpdate: false });
+			pristineHtml = editor.getHTML();
 		}
 	});
-	$effect(() => editor?.setEditable(!disabled));
+	// Without `false`, setEditable emits an update, which would mark the field as edited.
+	$effect(() => editor?.setEditable(!disabled, false));
 
 	const active = (name: string, attrs?: Record<string, unknown>) => {
 		void version;

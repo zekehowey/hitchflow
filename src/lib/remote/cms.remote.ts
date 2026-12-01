@@ -23,6 +23,7 @@ import { audit } from '#lib/server/audit.js';
 import { publish } from '#lib/server/realtime.js';
 import { startSync } from '#lib/server/cms/start.js';
 import { refreshItems } from '#lib/server/cms/sync.js';
+import { changedFields, recordRevision } from '#lib/server/cms/history.js';
 import { applyItemAction, createItem as create, saveItem as save } from '#lib/server/cms/write.js';
 import { clientForSite } from '#lib/server/webflow/access.js';
 import { WebflowApiError } from '#lib/server/webflow/client.js';
@@ -516,7 +517,23 @@ export const saveItem = command(
 		/** Publish the item right after saving. */
 		publish: v.optional(v.boolean())
 	}),
-	async (input) => {
+	async (input) => saveFields(input, 'edit')
+);
+
+async function saveFields(
+	input: {
+		siteId: string;
+		collectionId: string;
+		itemId: string;
+		fieldData: Record<string, unknown>;
+		base: Record<string, unknown>;
+		force?: string[];
+		isDraft?: boolean;
+		publish?: boolean;
+	},
+	kind: 'edit' | 'restore'
+) {
+	{
 		const { user, site, collection, client, rule, modes } = await writer(
 			input.siteId,
 			input.collectionId,
@@ -546,6 +563,35 @@ export const saveItem = command(
 			explain(e);
 		}
 		if (result.ok) {
+			if ('previous' in result) {
+				const diff = changedFields(
+					Object.fromEntries(
+						Object.keys(input.fieldData).map((k) => [k, result.previous.fieldData?.[k] ?? null])
+					),
+					Object.fromEntries(
+						Object.keys(input.fieldData).map((k) => [k, result.item.fieldData?.[k] ?? null])
+					)
+				);
+				if (diff) {
+					await recordRevision(db, {
+						siteId: site.id,
+						collectionId: input.collectionId,
+						itemId: input.itemId,
+						actorUserId: user.id,
+						kind,
+						...diff
+					});
+				}
+			}
+			if (input.publish) {
+				await recordRevision(db, {
+					siteId: site.id,
+					collectionId: input.collectionId,
+					itemId: input.itemId,
+					actorUserId: user.id,
+					kind: 'publish'
+				});
+			}
 			await audit(db, {
 				actorUserId: user.id,
 				action: input.publish ? 'cms.item.publish' : 'cms.item.update',
@@ -570,7 +616,7 @@ export const saveItem = command(
 		if (result.reason === 'deleted') return { ok: false as const, reason: 'deleted' as const };
 		return { ok: false as const, reason: 'conflict' as const, conflicts: result.conflicts };
 	}
-);
+}
 
 export const createItem = command(
 	v.object({
@@ -626,6 +672,14 @@ export const createItem = command(
 		} catch (e) {
 			explain(e);
 		}
+		await recordRevision(db, {
+			siteId: site.id,
+			collectionId: input.collectionId,
+			itemId: id,
+			actorUserId: user.id,
+			kind: 'create',
+			after: input.fieldData
+		});
 		await audit(db, {
 			actorUserId: user.id,
 			action: 'cms.item.create',
@@ -680,6 +734,15 @@ export const itemAction = command(
 		} catch (e) {
 			explain(e);
 		}
+		for (const itemId of itemIds) {
+			await recordRevision(db, {
+				siteId: site.id,
+				collectionId,
+				itemId,
+				actorUserId: user.id,
+				kind: action
+			});
+		}
 		await audit(db, {
 			actorUserId: user.id,
 			action: `cms.item.${action}`,
@@ -726,5 +789,86 @@ export const freshenItem = command(
 			void getItem({ siteId: site.id, collectionId, itemId }).refresh();
 		}
 		return { changed, deleted: !after };
+	}
+);
+
+/** An item's history, newest first, without fields the person may not see. */
+export const getItemHistory = query(
+	v.object({ siteId: Id, collectionId: Id, itemId: Id }),
+	async ({ siteId, collectionId, itemId }) => {
+		const { user, policy } = await requireSite(siteId);
+		const { modes, rule } = await visibleCollection(policy, siteId, collectionId);
+		const scope = itemScopeSql(rule, user.id);
+		if (scope) {
+			const visible = await db()
+				.select({ id: t.id })
+				.from(t)
+				.where(and(eq(t.collectionId, collectionId), eq(t.id, itemId), scope))
+				.get();
+			if (!visible) error(404, 'Item not found.');
+		}
+		const r = schema.itemRevisions;
+		const rows = await db()
+			.select({
+				id: r.id,
+				kind: r.kind,
+				before: r.before,
+				after: r.after,
+				createdAt: r.createdAt,
+				actor: schema.users.name
+			})
+			.from(r)
+			.leftJoin(schema.users, eq(schema.users.id, r.actorUserId))
+			.where(and(eq(r.collectionId, collectionId), eq(r.itemId, itemId)))
+			.orderBy(desc(r.createdAt))
+			.limit(100);
+		return rows.map((row) => ({
+			...row,
+			before: stripHidden(row.before, modes),
+			after: stripHidden(row.after, modes),
+			createdAt: row.createdAt.toISOString()
+		}));
+	}
+);
+
+/** Puts fields back the way a revision had them ("before" undoes it; "after" redoes it). */
+export const restoreRevision = command(
+	v.object({
+		siteId: Id,
+		collectionId: Id,
+		itemId: Id,
+		revisionId: Id,
+		side: v.picklist(['before', 'after'])
+	}),
+	async ({ siteId, collectionId, itemId, revisionId, side }) => {
+		const { user } = await requireSite(siteId);
+		const revision = await db()
+			.select()
+			.from(schema.itemRevisions)
+			.where(
+				and(
+					eq(schema.itemRevisions.id, revisionId),
+					eq(schema.itemRevisions.collectionId, collectionId),
+					eq(schema.itemRevisions.itemId, itemId)
+				)
+			)
+			.get();
+		if (!revision) error(404, 'That version was not found.');
+		const fieldData = revision[side];
+		if (!Object.keys(fieldData).length) error(400, 'That entry has no field values to restore.');
+		const current = await db()
+			.select({ fieldData: t.fieldData })
+			.from(t)
+			.where(and(eq(t.collectionId, collectionId), eq(t.id, itemId), eq(t.localeId, '')))
+			.get();
+		if (!current) error(404, 'Item not found.');
+		const base = Object.fromEntries(
+			Object.keys(fieldData).map((k) => [k, current.fieldData[k] ?? null])
+		);
+		void user;
+		return saveFields(
+			{ siteId, collectionId, itemId, fieldData, base, force: Object.keys(fieldData) },
+			'restore'
+		);
 	}
 );

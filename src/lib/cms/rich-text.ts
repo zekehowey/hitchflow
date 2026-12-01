@@ -136,6 +136,8 @@ export function richTextExtensions(): Extensions {
 		StarterKit.configure({
 			// Webflow's rich text has no underline or strikethrough; keep what it does have.
 			underline: false,
+			// Don't append an empty paragraph to content that ends in a list or figure.
+			trailingNode: false,
 			link: {
 				openOnClick: false,
 				autolink: true,

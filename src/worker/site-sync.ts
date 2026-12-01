@@ -5,26 +5,35 @@ import {
 	type WorkflowStep
 } from 'cloudflare:workers';
 import { drizzle } from 'drizzle-orm/d1';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import * as schema from '../lib/server/db/schema';
 import { clientForSite } from '../lib/server/webflow/access';
 import { finishCollection, syncCollections, syncItemsPage } from '../lib/server/cms/sync';
 import { collectionTopic, setSyncState } from '../lib/server/cms/start';
 import { publish } from '../lib/server/realtime';
+import { topics } from '../lib/realtime/protocol';
+import { refreshItems } from '../lib/server/cms/sync';
+import { recordRevision } from '../lib/server/cms/history';
+import type { ItemChange } from '../lib/server/webflow/webhooks';
 
 const DEBOUNCE_MS = 5_000;
 
 /**
  * One instance per connected site. Webhook deliveries call `enqueue`; bursts (a bulk import
- * fires one webhook per item) are coalesced by an alarm into a single targeted refresh.
+ * fires one webhook per item) are coalesced: the first change in a quiet period sets an alarm,
+ * later ones join it, and the alarm starts one targeted refresh for all of them.
  */
 export class SiteSync extends DurableObject<Env> {
-	enqueue(change: { collectionId?: string; itemId?: string; kind: string }) {
-		const pending = this.ctx.storage.kv.get<(typeof change)[]>('pending') ?? [];
-		pending.push(change);
-		this.ctx.storage.kv.put('pending', pending);
-		this.ctx.storage.kv.put('siteId', this.ctx.id.name ?? null);
-		return this.ctx.storage.setAlarm(Date.now() + DEBOUNCE_MS);
+	async enqueue(siteId: string, change: ItemChange) {
+		const pending = this.ctx.storage.kv.get<ItemChange[]>('pending') ?? [];
+		if (!pending.some((p) => p.itemId === change.itemId && p.kind === change.kind)) {
+			pending.push(change);
+		}
+		this.ctx.storage.kv.put('pending', pending.slice(-1000));
+		this.ctx.storage.kv.put('siteId', siteId);
+		if ((await this.ctx.storage.getAlarm()) === null) {
+			await this.ctx.storage.setAlarm(Date.now() + DEBOUNCE_MS);
+		}
 	}
 
 	pendingCount(): number {
@@ -32,13 +41,14 @@ export class SiteSync extends DurableObject<Env> {
 	}
 
 	async alarm() {
-		const pending = this.ctx.storage.kv.get<unknown[]>('pending') ?? [];
+		const pending = this.ctx.storage.kv.get<ItemChange[]>('pending') ?? [];
 		if (pending.length === 0) return;
 		this.ctx.storage.kv.delete('pending');
 		const siteId = this.ctx.storage.kv.get<string>('siteId');
 		if (!siteId) return;
 		await this.env.SITE_SYNC_WORKFLOW.create({
-			params: { siteId, mode: 'targeted', changes: pending }
+			id: `hooks-${siteId}-${Date.now()}`,
+			params: { siteId, mode: 'targeted', reason: 'webhook', changes: pending }
 		});
 	}
 }
@@ -47,7 +57,7 @@ export interface SiteSyncParams {
 	siteId: string;
 	mode: 'full' | 'targeted';
 	reason?: string;
-	changes?: unknown[];
+	changes?: ItemChange[];
 }
 
 const retry = {
@@ -69,6 +79,10 @@ export class SiteSyncWorkflow extends WorkflowEntrypoint<Env, SiteSyncParams> {
 			if (!row) throw new Error('site was disconnected');
 			return row;
 		};
+
+		if (event.payload.mode === 'targeted') {
+			return this.targeted(event.payload.siteId, event.payload.changes ?? [], step);
+		}
 
 		try {
 			const startedAt = await step.do('begin', async () => {
@@ -141,5 +155,105 @@ export class SiteSyncWorkflow extends WorkflowEntrypoint<Env, SiteSyncParams> {
 			});
 			throw error;
 		}
+	}
+
+	/** Applies webhook changes: re-reads changed items, removes deleted ones, tells open screens. */
+	async targeted(siteId: string, changes: ItemChange[], step: WorkflowStep) {
+		const db = drizzle(this.env.DB, { schema });
+		const byCollection = new Map<string, ItemChange[]>();
+		const unknownCollection: ItemChange[] = [];
+		for (const change of changes) {
+			if (change.collectionId) {
+				byCollection.set(change.collectionId, [
+					...(byCollection.get(change.collectionId) ?? []),
+					change
+				]);
+			} else unknownCollection.push(change);
+		}
+		// Deliveries without a collection id: find the item's collection in the copy.
+		if (unknownCollection.length) {
+			const rows = await step.do('locate items', async () =>
+				db
+					.select({ id: schema.wfItems.id, collectionId: schema.wfItems.collectionId })
+					.from(schema.wfItems)
+					.where(
+						and(
+							eq(schema.wfItems.siteId, siteId),
+							inArray(
+								schema.wfItems.id,
+								unknownCollection.map((c) => c.itemId)
+							)
+						)
+					)
+			);
+			for (const change of unknownCollection) {
+				const cid = rows.find((r) => r.id === change.itemId)?.collectionId;
+				if (cid)
+					byCollection.set(cid, [
+						...(byCollection.get(cid) ?? []),
+						{ ...change, collectionId: cid }
+					]);
+			}
+		}
+		let touched = 0;
+		for (const [collectionId, list] of byCollection) {
+			touched += await step.do(`refresh ${collectionId}`, retry, async () => {
+				const site = await db.select().from(schema.sites).where(eq(schema.sites.id, siteId)).get();
+				if (!site) return 0;
+				const known = await db
+					.select({ id: schema.wfCollections.id })
+					.from(schema.wfCollections)
+					.where(eq(schema.wfCollections.id, collectionId))
+					.get();
+				const client = await clientForSite(site);
+				if (!known) await syncCollections(db, client, siteId, site.webflowSiteId);
+				const deleted = list.filter((c) => c.kind === 'deleted').map((c) => c.itemId);
+				const changed = [
+					...new Set(list.filter((c) => c.kind !== 'deleted').map((c) => c.itemId))
+				].filter((id) => !deleted.includes(id));
+				if (changed.length) await refreshItems(db, client, siteId, collectionId, changed);
+				if (deleted.length) {
+					// Deletes made in Hitchflow are gone from the copy already; only record the rest.
+					const stillHere = await db
+						.select({ id: schema.wfItems.id })
+						.from(schema.wfItems)
+						.where(
+							and(
+								eq(schema.wfItems.collectionId, collectionId),
+								inArray(schema.wfItems.id, deleted)
+							)
+						);
+					for (const { id: itemId } of stillHere) {
+						await recordRevision(db, {
+							siteId,
+							collectionId,
+							itemId,
+							actorUserId: null,
+							kind: 'delete'
+						});
+					}
+					await db
+						.delete(schema.wfItems)
+						.where(
+							and(
+								eq(schema.wfItems.collectionId, collectionId),
+								inArray(schema.wfItems.id, deleted)
+							)
+						);
+				}
+				await db
+					.update(schema.wfCollections)
+					.set({
+						itemCount: sql`(select count(*) from ${schema.wfItems} where ${schema.wfItems.collectionId} = ${collectionId} and ${schema.wfItems.localeId} = '')`
+					})
+					.where(eq(schema.wfCollections.id, collectionId));
+				await publish(`site:${siteId}`, [
+					...list.map((c) => topics.item(siteId, collectionId, c.itemId)),
+					topics.cms(siteId)
+				]);
+				return list.length;
+			});
+		}
+		return { changes: touched };
 	}
 }

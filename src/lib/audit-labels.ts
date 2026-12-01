@@ -29,6 +29,8 @@ export const AUDIT_LABELS: Record<string, string> = {
 	'cms.item.delete': 'Deleted CMS items',
 	'user.view_as': 'Viewed the app as someone else',
 	'passkey.add': 'Added a passkey',
+	'site.live.on': 'Turned on live updates from Webflow',
+	'site.live.off': 'Turned off live updates from Webflow',
 	'passkey.remove': 'Removed a passkey',
 	'role.create': 'Created a role',
 	'role.update': 'Changed a role',
