@@ -1,15 +1,17 @@
 {
 	"name": "hitchflow",
 	"version": "0.1.0",
+	"description": "White-label client portal for Webflow: granular CMS editing, approvals and website review, self-hosted on Cloudflare.",
 	"private": true,
 	"type": "module",
+	"packageManager": "pnpm@10.28.0",
 	"imports": {
 		"#lib": "./src/lib/index.js",
 		"#lib/*": "./src/lib/*"
 	},
 	"scripts": {
 		"dev": "node scripts/dev.mjs",
-		"build": "node scripts/build-icons.mjs && wrangler types --env-file .dev.vars.example --check && vite build && node scripts/postbuild.mjs",
+		"build": "node scripts/build-icons.mjs && wrangler types --env-file .dev.vars.example && vite build && node scripts/postbuild.mjs",
 		"preview": "wrangler dev --port 4173",
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "wrangler types --env-file .dev.vars.example --check && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
@@ -99,7 +101,6 @@
 		"vitest": "^5.1.0",
 		"wrangler": "^4.162.0"
 	},
-	"description": "White-label client portal for Webflow: granular CMS editing, approvals and website review, self-hosted on Cloudflare.",
 	"cloudflare": {
 		"bindings": {
 			"APP_SECRET": {
