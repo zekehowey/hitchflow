@@ -1,0 +1,263 @@
+// A mock of the Webflow Data API v2, driven by the pinned OpenAPI spec.
+//
+// Every endpoint in the spec answers with a response synthesised from its schema (using the
+// spec's example values where it has them). On top of that, the mock enforces bearer tokens,
+// per-token rate limits with Webflow's headers and 429 + Retry-After, and holds real state for
+// the endpoints Hitchflow depends on. Tests pass `mock.fetch` to the Webflow client;
+// tests/mock-webflow/server.ts serves it over HTTP for local development.
+import fs from 'node:fs';
+import path from 'node:path';
+import zlib from 'node:zlib';
+
+type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+type Schema = Record<string, unknown>;
+
+const FIXTURE = path.resolve(import.meta.dirname, '../fixtures/webflow-openapi-v2.json.gz');
+let specCache: Schema | undefined;
+
+export function loadSpec(): Schema {
+	return (specCache ??= JSON.parse(zlib.gunzipSync(fs.readFileSync(FIXTURE)).toString()));
+}
+
+function deref(spec: Schema, schema: Schema | undefined): Schema {
+	let s = schema ?? {};
+	for (let i = 0; i < 20 && typeof s.$ref === 'string'; i++) {
+		const parts = (s.$ref as string).replace(/^#\//, '').split('/');
+		s = parts.reduce<Schema>((node, key) => node[key] as Schema, spec);
+	}
+	return s;
+}
+
+/** Builds a plausible value for a schema, preferring the spec's own examples. */
+export function sampleFromSchema(spec: Schema, schema: Schema | undefined, depth = 0): Json {
+	const s = deref(spec, schema);
+	if ('example' in s) return s.example as Json;
+	if (depth > 8) return null;
+	const pick = (s.oneOf ?? s.anyOf) as Schema[] | undefined;
+	if (pick?.length)
+		return sampleFromSchema(
+			spec,
+			pick.find((x) => deref(spec, x).type !== 'null') ?? pick[0],
+			depth + 1
+		);
+	if (Array.isArray(s.allOf)) {
+		return Object.assign(
+			{},
+			...(s.allOf as Schema[]).map((x) => sampleFromSchema(spec, x, depth + 1))
+		);
+	}
+	if (Array.isArray(s.enum)) return s.enum[0] as Json;
+	const type = Array.isArray(s.type)
+		? (s.type as string[]).find((t) => t !== 'null')
+		: (s.type as string | undefined);
+	if (type === 'object' || s.properties) {
+		const out: Record<string, Json> = {};
+		for (const [k, v] of Object.entries((s.properties as Record<string, Schema>) ?? {})) {
+			out[k] = sampleFromSchema(spec, v, depth + 1);
+		}
+		return out;
+	}
+	if (type === 'array') return [sampleFromSchema(spec, s.items as Schema, depth + 1)];
+	if (type === 'integer' || type === 'number') return (s.minimum as number) ?? 1;
+	if (type === 'boolean') return false;
+	if (type === 'string') {
+		if (s.format === 'date-time' || s.format === 'date-string') return '2026-01-01T00:00:00.000Z';
+		if (s.format === 'objectid') return '6407f0b1a6d5cba5bd2a1e83';
+		if (s.format === 'uri') return 'https://example.com';
+		if (s.format === 'email') return 'person@example.com';
+		return 'string';
+	}
+	return null;
+}
+
+interface Route {
+	method: string;
+	template: string;
+	pattern: RegExp;
+	params: string[];
+	operation: Schema;
+}
+
+function buildRoutes(spec: Schema): Route[] {
+	const routes: Route[] = [];
+	for (const [template, ops] of Object.entries(
+		spec.paths as Record<string, Record<string, Schema>>
+	)) {
+		const params: string[] = [];
+		const pattern = new RegExp(
+			'^' + template.replace(/\{([^}]+)\}/g, (_, name) => (params.push(name), '([^/]+)')) + '$'
+		);
+		for (const [method, operation] of Object.entries(ops)) {
+			if (['get', 'post', 'put', 'patch', 'delete'].includes(method)) {
+				routes.push({ method: method.toUpperCase(), template, pattern, params, operation });
+			}
+		}
+	}
+	// Literal segments beat parameters: /sites/{site_id}/custom_domains before /sites/{site_id}.
+	return routes.sort(
+		(a, b) =>
+			b.template.replace(/\{[^}]+\}/g, '').length - a.template.replace(/\{[^}]+\}/g, '').length
+	);
+}
+
+export interface MockSite {
+	id: string;
+	displayName: string;
+	shortName?: string;
+	workspaceId?: string;
+	previewUrl?: string;
+}
+
+export interface MockToken {
+	scopes: string[];
+	siteIds: string[];
+	/** Requests per minute, as reported in X-RateLimit-Limit. */
+	rateLimit?: number;
+}
+
+export interface MockOptions {
+	tokens?: Record<string, MockToken>;
+	sites?: MockSite[];
+	now?: () => number;
+}
+
+export function createMockWebflow(options: MockOptions = {}) {
+	const spec = loadSpec();
+	const routes = buildRoutes(spec);
+	const now = options.now ?? Date.now;
+	const tokens = options.tokens ?? {};
+	const sites = new Map((options.sites ?? []).map((s) => [s.id, s]));
+	const usage = new Map<string, { windowStart: number; count: number }>();
+	const log: { method: string; path: string; status: number }[] = [];
+
+	const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
+		new Response(status === 204 ? null : JSON.stringify(body), {
+			status,
+			headers: { 'content-type': 'application/json', ...headers }
+		});
+	const error = (status: number, code: string, message: string, headers?: Record<string, string>) =>
+		json(status, { code, message, externalReference: null, details: [] }, headers);
+
+	const sampleResponse = (route: Route | undefined) => {
+		if (!route) return null;
+		const responses = route.operation.responses as Record<string, Schema>;
+		const code = Object.keys(responses).find((c) => c.startsWith('2')) ?? '200';
+		const content = (deref(spec, responses[code]).content as Record<string, Schema> | undefined)?.[
+			'application/json'
+		];
+		return content ? sampleFromSchema(spec, content.schema as Schema) : null;
+	};
+	const siteTemplate = sampleResponse(
+		routes.find((r) => r.method === 'GET' && r.template === '/sites/{site_id}')
+	) as Record<string, Json>;
+	const siteJson = (site: MockSite) => ({ ...siteTemplate, customDomains: [], ...site });
+
+	async function handle(request: Request): Promise<Response> {
+		const url = new URL(request.url);
+		const path = url.pathname.replace(/^\/v2/, '');
+		const token = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
+		const grant = tokens[token];
+		if (!grant) return error(401, 'not_authorized', 'Request not authorized');
+
+		const limit = grant.rateLimit ?? 60;
+		const t = now();
+		const u = usage.get(token) ?? { windowStart: t, count: 0 };
+		if (t - u.windowStart >= 60_000) Object.assign(u, { windowStart: t, count: 0 });
+		u.count++;
+		usage.set(token, u);
+		const rateHeaders = {
+			'x-ratelimit-limit': String(limit),
+			'x-ratelimit-remaining': String(Math.max(0, limit - u.count))
+		};
+		if (u.count > limit) {
+			const retry = Math.ceil((u.windowStart + 60_000 - t) / 1000);
+			return error(429, 'too_many_requests', 'Too Many Requests', {
+				...rateHeaders,
+				'retry-after': String(retry)
+			});
+		}
+
+		const route = routes.find((r) => r.method === request.method && r.pattern.test(path));
+		if (!route)
+			return error(404, 'route_not_found', `No route for ${request.method} ${path}`, rateHeaders);
+		const match = path.match(route.pattern)!;
+		const params = Object.fromEntries(
+			route.params.map((p, i) => [p, decodeURIComponent(match[i + 1])])
+		);
+
+		// Scope check, read from the operation's description ("Required scope | `cms:read`").
+		const description = route.operation.description;
+		const required = (typeof description === 'string' ? description : '')
+			.match(/[Rr]equired scope[^`]*`([^`]+)`/)?.[1]
+			?.toLowerCase();
+		const scopes = grant.scopes.map((s) => s.toLowerCase());
+		const writeImplies =
+			required?.endsWith(':read') && scopes.includes(required.replace(':read', ':write'));
+		if (required && !scopes.includes(required) && !writeImplies) {
+			return error(403, 'missing_scopes', `OAuthForbidden: missing scope ${required}`, rateHeaders);
+		}
+		if (params.site_id && !grant.siteIds.includes(params.site_id)) {
+			return error(
+				404,
+				'resource_not_found',
+				'Requested resource not found: The site cannot be found',
+				rateHeaders
+			);
+		}
+
+		// Stateful endpoints.
+		if (route.template === '/token/introspect') {
+			return json(
+				200,
+				{
+					authorization: {
+						id: 'auth_' + token.slice(0, 6),
+						createdOn: '2026-01-01T00:00:00.000Z',
+						lastUsed: new Date(t).toISOString(),
+						grantType: 'client_credentials',
+						rateLimit: limit,
+						scope: grant.scopes.join(','),
+						authorizedTo: { siteIds: grant.siteIds, workspaceIds: [], userIds: [] }
+					}
+				},
+				rateHeaders
+			);
+		}
+		if (route.template === '/sites' && request.method === 'GET') {
+			return json(
+				200,
+				{ sites: grant.siteIds.flatMap((id) => (sites.has(id) ? [siteJson(sites.get(id)!)] : [])) },
+				rateHeaders
+			);
+		}
+		if (route.template === '/sites/{site_id}' && request.method === 'GET') {
+			const site = sites.get(params.site_id);
+			return site
+				? json(200, siteJson(site), rateHeaders)
+				: error(404, 'resource_not_found', 'Site not found', rateHeaders);
+		}
+
+		// Everything else: a response synthesised from the spec.
+		const responses = route.operation.responses as Record<string, Schema>;
+		const code = Object.keys(responses).find((c) => c.startsWith('2')) ?? '200';
+		if (code === '204') return new Response(null, { status: 204, headers: rateHeaders });
+		return json(Number(code), sampleResponse(route), rateHeaders);
+	}
+
+	return {
+		log,
+		sites,
+		async fetch(input: RequestInfo | URL, init?: RequestInit) {
+			const request = input instanceof Request ? input : new Request(input, init);
+			const response = await handle(request);
+			log.push({
+				method: request.method,
+				path: new URL(request.url).pathname,
+				status: response.status
+			});
+			return response;
+		}
+	};
+}
+
+export type MockWebflow = ReturnType<typeof createMockWebflow>;

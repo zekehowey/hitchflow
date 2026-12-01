@@ -1,0 +1,67 @@
+// Serves the mock Webflow API over HTTP for local development:
+//   node tests/mock-webflow/server.ts
+// then set WEBFLOW_API_BASE=http://localhost:8791/v2 in .dev.vars and connect a site with the
+// token "mock-token".
+import http from 'node:http';
+import { createMockWebflow } from './mock.ts';
+
+const port = Number(process.env.PORT ?? 8791);
+const mock = createMockWebflow({
+	sites: [
+		{
+			id: '6407f0b1a6d5cba5bd2a1e83',
+			displayName: 'Acme Marketing Site',
+			shortName: 'acme-marketing',
+			workspaceId: 'ws1'
+		},
+		{
+			id: '6407f0b1a6d5cba5bd2a1e84',
+			displayName: 'Globex Blog',
+			shortName: 'globex-blog',
+			workspaceId: 'ws1'
+		}
+	],
+	tokens: {
+		'mock-token-full-access-0000000000': {
+			scopes: [
+				'sites:read',
+				'sites:write',
+				'cms:read',
+				'cms:write',
+				'pages:read',
+				'pages:write',
+				'assets:read',
+				'assets:write',
+				'forms:read',
+				'comments:read'
+			],
+			siteIds: ['6407f0b1a6d5cba5bd2a1e83', '6407f0b1a6d5cba5bd2a1e84'],
+			rateLimit: 120
+		},
+		'mock-token-read-only-00000000000': {
+			scopes: ['sites:read', 'cms:read'],
+			siteIds: ['6407f0b1a6d5cba5bd2a1e84'],
+			rateLimit: 60
+		}
+	}
+});
+
+http
+	.createServer((req, res) => void respond(req, res))
+	.listen(port, () => console.log(`mock Webflow API on http://localhost:${port}/v2`));
+
+async function respond(req: http.IncomingMessage, res: http.ServerResponse) {
+	{
+		const chunks: Buffer[] = [];
+		for await (const chunk of req) chunks.push(chunk as Buffer);
+		const body = chunks.length ? Buffer.concat(chunks) : undefined;
+		const response = await mock.fetch(`http://localhost:${port}${req.url}`, {
+			method: req.method,
+			headers: req.headers as Record<string, string>,
+			body: req.method === 'GET' || req.method === 'HEAD' ? undefined : body
+		});
+		res.writeHead(response.status, Object.fromEntries(response.headers));
+		res.end(Buffer.from(await response.arrayBuffer()));
+		console.log(`${req.method} ${req.url} -> ${response.status}`);
+	}
+}
