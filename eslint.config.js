@@ -18,7 +18,9 @@ export default defineConfig(
 			'src/lib/icons/sets/**',
 			'src/lib/icons/names.ts',
 			'src/lib/theme/assets.ts',
-			'worker-configuration.d.ts'
+			'worker-configuration.d.ts',
+			// Throwaway experiments, kept for reference (see spikes/README.md).
+			'spikes/**'
 		]
 	},
 	js.configs.recommended,

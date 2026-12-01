@@ -1,14 +1,17 @@
-# Webflow Editor: build plan
+# Hitchflow: build plan
 
-A self-hosted client portal for Webflow. You deploy it to your own Cloudflare account, paste a Webflow site token, and get:
+Hitchflow is a self-hosted, white-label client portal for Webflow. You deploy it to your own Cloudflare account, paste a Webflow site token for each site, and get:
 
 1. A CMS and site-content editor with permissions far more granular than Webflow's own roles.
 2. A Pastel-style review tool: clients pin comments on the real site from a share link.
 3. An approval queue, revision history and audit log sitting between clients and Webflow.
+4. Your own branding: product name, logos and a full shadcn-svelte design system, so clients see your portal, not Hitchflow.
 
 One deployment serves one agency or freelancer: many Webflow sites, many clients, one Cloudflare account. It is not multi-tenant SaaS.
 
-Status: plan only. Nothing is built yet.
+Deployers are assumed to be on the Workers Paid plan ($5/month, card on file). That removes the free plan's 10 ms CPU and 50-subrequest limits and gives D1 10 GB per database.
+
+Status: phase 0 complete (see section 10 and `spikes/README.md`).
 
 ---
 
@@ -62,6 +65,10 @@ You already flagged the risk. The relevant clauses in the Developer Terms are "y
 | Build order | CMS, pages/SEO, assets, forms and the review tool first. Ecommerce, localization and Enterprise modules last. |
 | Framework | SvelteKit on Cloudflare Workers. |
 | Tenancy | Single tenant per deployment. |
+| Cloudflare plan | Workers Paid assumed. |
+| Product name | Hitchflow (hitchflow.app). |
+| Design system | shadcn-svelte, default preset `b3S8qor20` (Mira style, neutral base, amber theme, Nunito Sans, Lucide icons). Every dial is changeable at runtime by admins. |
+| Sites | Many sites per deployment, a site switcher, and people managed per site (section 5). |
 
 ---
 
@@ -90,59 +97,68 @@ Browser (SvelteKit app)            Guest reviewer (share link)
 
 ### Cloudflare resources
 
-| Resource | Use | Free plan note |
+| Resource | Use | Paid plan note |
 | --- | --- | --- |
-| Worker + static assets | SvelteKit app, API, proxy, webhook receiver | 100,000 requests/day, 10 ms CPU and 50 subrequests per request |
+| Worker + static assets | SvelteKit app, API, proxy, webhook receiver | 30 s CPU per request by default (up to 5 min), 10,000 subrequests |
 | D1 `DB` | Users, permissions, CMS mirror, comments, change requests, revisions, audit log | 500 MB per database |
-| R2 `FILES` | Screenshots, comment attachments, image/PDF canvases, exports, large revision blobs | 10 GB free, but R2 must be enabled on the account, which needs a card on file |
+| R2 `FILES` | Logos, screenshots, comment attachments, image/PDF canvases, exports, large revision blobs | 10 GB-month free, then usage-based |
 | Durable Objects (SQLite) | `WebflowGate` rate limiter per token; `ReviewRoom` realtime per review project; `SiteSync` webhook debounce | 100,000 requests/day |
-| Workflows | Initial and repair sync, bulk import/export, scheduled publish, queued site publish | 10 ms CPU per step, 1,024 steps per instance |
+| Workflows | Initial and repair sync, bulk import/export, scheduled publish, queued site publish | 30 s CPU per step by default, 10,000 steps per instance |
 | Cron trigger | Reconciliation sweep, webhook health check, cleanup | 5 per account; we use 1 |
 | Email (optional) | Cloudflare Email Service binding or a Resend API key | Free plan sends only to verified addresses, so it stays optional |
 | Browser Rendering (optional) | Server-side screenshots when client-side capture fails | 10 minutes/day |
 
-No KV and no Queues: sessions live in D1, proxy assets use the Cache API, and webhook bursts are coalesced in a Durable Object instead of a queue (a bulk import would exhaust the free Queues allowance).
+No KV and no Queues: sessions live in D1, proxy assets use the Cache API, and webhook bursts are coalesced in a Durable Object, which keeps the number of moving parts down. Queues can be added later if webhook volume needs them.
 
 ### Stack
 
 - SvelteKit 3 with Svelte 5 and TypeScript, `@sveltejs/adapter-cloudflare`.
-- Tailwind 4 with shadcn-svelte components.
-- Drizzle ORM on D1, with migrations applied in the `deploy` script.
+- Tailwind 4 with shadcn-svelte components, vendored in their style-neutral form (section 6.0).
+- Drizzle ORM on D1. `drizzle-kit` generates SQL migrations; `wrangler d1 migrations apply` runs them in the `deploy` script.
 - Valibot for input validation on every server entry point.
 - Tiptap (ProseMirror) for rich text.
-- Webflow types generated from the OpenAPI spec with `openapi-typescript`, over a thin fetch client we own. The official `webflow-api` SDK is not used: we need direct access to rate-limit headers, the EU base URL and a small bundle.
-- Vitest with the Workers pool for unit and integration tests, Playwright for end-to-end, and a mock Webflow server built from the spec's examples.
+- A thin Webflow fetch client we own, with lean hand-written types checked against the pinned OpenAPI spec by contract tests. (Types generated with `openapi-typescript` came to 2 MB per spec, so they are only a local reference tool.) The official `webflow-api` SDK is not used: we need direct access to rate-limit headers, the EU base URL and a small bundle.
+- Vitest for unit and integration tests, Playwright for end-to-end, and a mock Webflow API generated from the pinned spec (every endpoint answers from its schema; tokens, scopes and rate limits are enforced).
 
-### Two known framework wrinkles
+### Framework notes (settled in phase 0)
 
-1. The SvelteKit adapter does not yet export Durable Object or Workflow classes. The Worker entry is a small wrapper that re-exports the SvelteKit handler plus those classes and the `scheduled` handler. Local dev runs the built Worker under `wrangler dev` for anything touching them.
-2. 10 ms of CPU on the free plan is tight for server rendering. App screens render on the client and load JSON from the server; only the login page, share-link landing page and proxy responses are produced server-side. HTML rewriting and sanitising use `HTMLRewriter`, which is native and streamed.
+1. **Durable Objects, Workflows and cron in one Worker.** The SvelteKit adapter only exports a fetch handler. `scripts/postbuild.mjs` bundles `src/worker/` with esbuild and writes a wrapper entry that re-exports SvelteKit's handler plus those classes and `scheduled`. In `vite dev` SvelteKit runs in Node with bindings from Wrangler's platform proxy, which cannot host classes from the app, so `pnpm dev` also starts a sibling `hitchflow-runtime` Worker and points the bindings at it by `script_name`. Both dev configs are generated from `wrangler.jsonc`.
+2. **SvelteKit 3 specifics.** `#lib` replaces `$lib` (Node subpath imports, so imports need `.js` extensions); `Handle` moved to `@sveltejs/kit/hooks` and `$app/environment` to `$app/env`.
+3. **Server rendering is fine on the paid plan,** so pages render on the server as normal. `HTMLRewriter` is not available in Node, so the review proxy lives in `src/worker/` (workerd only) and the Vite dev server forwards `/_r/*` to the runtime Worker.
 
 ### Repository layout
 
 ```
 src/
-  worker.ts                 wrapper entry: SvelteKit + DO + Workflow exports
-  lib/server/
-    webflow/                generated types, client, gate, capability detection
-    policy/                 permission engine and presets
-    services/               cms, assets, pages, forms, publish, review, approvals
-    sync/                   mirror, webhooks, reconciliation
-    proxy/                  rewriter, runtime shim, token signing
-    auth/                   sessions, passwords, passkeys, invites
-    db/                     Drizzle schema and queries
-  lib/components/           UI kit, field editors, rich text, review overlay
+  worker/                   Worker-only code (workerd): Durable Objects, Workflows, cron, review proxy
+    index.ts                exports merged into the deployed entry by scripts/postbuild.mjs
+    webflow-gate.ts         per-token rate limiter
+    review-room.ts          realtime review comments and presence
+    site-sync.ts            webhook debounce + SiteSync Workflow
+    review-proxy.ts         (phase 4) HTMLRewriter proxy for the review canvas
+  lib/
+    server/
+      webflow/              client, rate limiter, lean API types
+      auth/                 sessions, passwords (passkeys and invites in phase 1)
+      db/                   Drizzle schema
+      policy/               (phase 1) permission engine and presets
+      services/             (phase 2+) cms, assets, pages, forms, publish, review, approvals
+      sync/                 (phase 2) mirror, webhooks, reconciliation
+    theme/                  design-system catalog, runtime theme state, vendored styles
+    icons/                  icon map and generated per-library icon sets
+    components/
+      ui/                   vendored shadcn-svelte components (do not edit; see UPSTREAM.md)
+      app/, branding/       app shell, site switcher, branding controls
   routes/
-    (app)/                  authenticated app
-    (public)/r/[link]/      share-link review canvas
-    _r/[...path]/           review proxy
-    hooks/webflow/          webhook receiver
-    setup/                  first-run wizard
-  durable/                  WebflowGate, ReviewRoom, SiteSync
-  workflows/                SiteSync, BulkOperation, ScheduledPublish, PublishSite
-overlay/                    injected review agent and embed script (separate build)
+    (auth)/                 setup, login
+    (app)/                  authenticated app: /s/[siteId]/…, /sites, /settings/…
+    brand/[id]/             public logo files from R2
+    hooks/webflow/          (phase 2) webhook receiver
+overlay/                    (phase 4) injected review agent and embed script (separate build)
+scripts/                    dev runner, post-build wrapper, shadcn sync, icon build
+spikes/                     phase 0 experiments and results
 migrations/
-tests/
+tests/                      unit tests and the mock Webflow API
 ```
 
 ---
@@ -153,12 +169,12 @@ tests/
 
 **Token storage.** AES-256-GCM, key derived with HKDF from the `APP_SECRET` Worker secret. Decrypted only inside the Webflow client. Never returned to the browser, never logged.
 
-**`WebflowGate` Durable Object, one per token.** A token bucket seeded from `X-RateLimit-Limit` and `X-RateLimit-Remaining`. Interactive requests take priority over sync. It honours `Retry-After` on 429 and keeps a separate one-per-minute gate for site publish.
+**`WebflowGate` Durable Object, one per token.** A token bucket seeded from `X-RateLimit-Limit` and `X-RateLimit-Remaining`. Webflow counts requests in fixed one-minute windows, so when it reports zero remaining the gate blocks until that window ends. Background work cannot use the last 20% of capacity, so interactive requests stay responsive. It honours `Retry-After` on 429 and keeps a separate one-per-minute gate for site publish.
 
 **CMS mirror in D1.** Collections, fields, items (per locale, staged and live state), pages, assets and forms are mirrored. Reads come from the mirror; writes go to Webflow first and the response updates the mirror. This is what makes fast search, reference pickers, item-level permission filters and one-click restore possible under a 60 requests/min limit.
 
 **Keeping the mirror fresh.**
-- First connection starts a `SiteSync` Workflow that pages through everything, 100 records at a time, staying under 50 subrequests per step.
+- First connection starts a `SiteSync` Workflow that pages through everything, 100 records at a time, one step per page so each retries on its own.
 - The app registers webhooks for `collection_item_created`, `_changed`, `_deleted`, `_published`, `_unpublished`, `page_created`, `page_metadata_updated`, `page_deleted`, `site_publish`, `form_submission` and `comment_created`.
 - The receiver verifies the HMAC-SHA256 signature against the stored `secretKey` and rejects timestamps older than five minutes. It writes the event to an inbox table and returns 200 at once. A `SiteSync` Durable Object alarm debounces bursts into one targeted refresh.
 - A cron sweep reconciles drift every few hours and re-registers webhooks that Webflow deactivated after delivery failures.
@@ -174,6 +190,14 @@ tests/
 
 The Webflow token can do everything its scopes allow, so every restriction is enforced in the Worker. Routes never call the Webflow client directly: they call services, and every service method calls `authorize(actor, action, resource)` first. The default is deny.
 
+### Sites and people
+
+- **Many sites per deployment.** Owners and admins connect sites from the Sites page by pasting each site's token (one token can cover several sites). Every site appears in the **site switcher** at the top of the sidebar; everything below it (CMS, pages, review…) is scoped to the selected site, and the URL carries the site (`/s/<site>/…`) so links can be shared.
+- **Deployment roles:** Owner (one or more; can do everything, including deleting the deployment's data), Admin (everything except managing owners), Member (sees only sites they are added to).
+- **Site roles**, per site: **Site manager** (adds, removes and re-roles people on that site, creates share links, manages the site's roles; cannot connect or disconnect sites or touch other sites), plus the content roles below. A client's in-house marketing lead can be a site manager for their own site without seeing your other clients.
+- **People page per site** (phase 1): invite by link, choose a role, see pending invites, remove access. Admins also get a deployment-wide Users page showing every person and their sites.
+- A person can hold different roles on different sites; the switcher only lists sites they can open.
+
 ### Model
 
 - **Users** belong to **groups** (for example "Acme Co"). Users or groups get **roles** per site.
@@ -184,7 +208,7 @@ The Webflow token can do everything its scopes allow, so every restriction is en
 
 | Level | Controls |
 | --- | --- |
-| Site | Which sites a user sees at all. |
+| Site | Which sites a user sees at all, and whether they can manage that site's people. |
 | Module | CMS, assets, pages, forms, publishing, review, settings: each on or off. |
 | Collection | View, create items, edit, delete, archive, publish, unpublish, bulk actions, import/export, edit schema. |
 | Field | Hidden, read-only or editable, per collection per role. Slug is a field like any other, so slug changes can be locked. |
@@ -198,11 +222,11 @@ The Webflow token can do everything its scopes allow, so every restriction is en
 | Rich text | Allowed formatting per field (for example no H1, no embeds, no images). |
 | Quotas | Maximum items a role may create per collection. |
 | Review | View comments, comment, resolve, see internal notes, manage projects and share links. |
-| Admin | Manage users, roles, sites, tokens, audit log. |
+| Admin | Manage users, roles, sites, tokens, branding, audit log. |
 
 ### Making it usable
 
-- Presets: Owner, Admin, Editor, Author (own items only), Reviewer (comments only), Viewer. Custom roles start as a copy of a preset.
+- Presets: Site manager, Editor, Author (own items only), Reviewer (comments only), Viewer. Custom roles start as a copy of a preset and can be shared across sites or kept per site.
 - A matrix editor: collections down the side, actions across the top, a drawer per collection for field rules and item filters.
 - **View as user**: an admin previews the app exactly as a given user sees it.
 - An "explain" panel on any denied action shows which grant decided it.
@@ -216,6 +240,17 @@ The Webflow token can do everything its scopes allow, so every restriction is en
 ---
 
 ## 6. Modules
+
+### 6.0 White-label branding (built in phase 0)
+
+Admins open **Settings → Branding** and control everything clients see:
+
+- **Identity:** product name (sidebar, sign-in page, browser tab), a logo for light backgrounds, an optional dark-mode logo, and a square icon used as the favicon. Uploads go to R2 (PNG, JPEG, WebP or SVG up to 1 MB; file signatures are checked; SVGs are served with a sandboxing CSP).
+- **Every dial on shadcn-svelte's /create page:** style (Vega, Nova, Maia, Lyra, Mira, Luma, Sera, Rhea), base color, theme color, chart color, icon library (Lucide, Tabler, Hugeicons, Phosphor, Remix Icon), body font and heading font (26 each), radius, menu accent and menu color (including inverted and translucent menus).
+- **Presets:** the current settings as one shadcn-svelte preset code, copy and paste a code or a `/create?preset=` link, open the current look in shadcn's builder, reset to Hitchflow's default `b3S8qor20`.
+- **Live preview:** every change applies to the whole app instantly, with a component sampler beside the controls; nothing is saved until **Save**, and leaving or discarding restores the saved look.
+
+How it works: the shadcn-svelte CLI bakes one style into each component's class strings, which would make style a build-time choice. Upstream also keeps components in a style-neutral form (`cn-*` classes) with each style as a CSS file scoped under `.style-<name>`. `scripts/sync-shadcn.mjs` vendors that form at a pinned commit. Each style and font is built as its own CSS file, and the page links only the active ones (about 22 KB gzipped per style), so switching is a class swap on `<html>` plus a stylesheet. Colors and radius are CSS variables rendered by the server. Icons go through one component backed by per-library icon sets generated by `scripts/build-icons.mjs`, which checks every icon exists in all five libraries. The server renders the saved branding into the first response, so there is no flash of the default theme.
 
 ### 6.1 CMS editor
 
@@ -340,9 +375,9 @@ In-app notifications for mentions, assignments, approval requests and decisions,
 | Mirror | `wf_collections`, `wf_fields`, `wf_items` (per locale, field data as JSON, draft and published state), `wf_pages`, `wf_assets`, `wf_asset_folders`, `wf_forms`, `wf_form_submissions`, `wf_comments` |
 | Workflow | `change_requests`, `revisions`, `scheduled_jobs`, `audit_log` |
 | Review | `review_projects`, `review_links`, `review_rounds`, `review_threads`, `review_comments`, `review_labels`, `attachments` |
-| Other | `notifications`, `settings` |
+| Other | `notifications`, `settings` (branding and deployment settings as JSON) |
 
-Field data is stored as JSON with generated columns and indexes for name, slug, status and timestamps. A 10,000-item site at roughly 5 KB per item is about 50 MB, well inside the 500 MB free limit. Large revision blobs spill to R2.
+Field data is stored as JSON with generated columns and indexes for name, slug, status and timestamps. A 10,000-item site at roughly 5 KB per item is about 50 MB, well inside D1's 10 GB per database. Large revision blobs spill to R2.
 
 ---
 
@@ -350,9 +385,9 @@ Field data is stored as JSON with generated columns and indexes for name, slug, 
 
 - **First run.** `/setup` asks for the `APP_SECRET` value entered at deploy time, so a stranger cannot claim a fresh deployment. It then creates the owner account.
 - **Invites.** Single-use, expiring links that the admin copies and sends. The recipient sets a password or registers a passkey.
-- **Passwords.** PBKDF2-SHA256 through WebCrypto, with a per-user salt and a pepper derived from `APP_SECRET`.
-- **Passkeys.** WebAuthn. Verification is one signature check, so it is cheap on the free plan.
-- **Sessions.** Random tokens stored hashed in D1, in a `__Host-` cookie that is HttpOnly, Secure and SameSite=Lax, with idle and absolute expiry. State-changing requests require a matching Origin.
+- **Passwords.** PBKDF2-SHA256 through WebCrypto at 600,000 iterations (about 100 ms of CPU in workerd), with a per-user salt and a pepper derived from `APP_SECRET`. The iteration count is stored per hash.
+- **Passkeys.** WebAuthn.
+- **Sessions.** Random tokens stored hashed in D1, in a `__Host-` cookie that is HttpOnly, Secure and SameSite=Lax, with 30-day idle and 90-day absolute expiry. State-changing requests require a matching Origin (SvelteKit's built-in check).
 - **Login throttling** per account and per address.
 - **Guests** on share links are confined to their review project and have no route to CMS data.
 - **Content safety.** Rich text is sanitised against an allowlist on the server before it reaches Webflow. Comment content is escaped. The app sets a strict Content Security Policy.
@@ -366,10 +401,8 @@ Field data is stored as JSON with generated columns and indexes for name, slug, 
 - The `deploy` script applies D1 migrations by binding name, then runs `wrangler deploy`, so upgrades migrate automatically.
 - After deploy: open the Worker URL, enter `APP_SECRET`, create the owner, paste a Webflow token. The setup wizard lists the exact scopes to tick when generating the token.
 - **Updates.** The deployer's copy is a clone, not a fork. The repo ships a GitHub Action that pulls upstream releases into the clone on request, which triggers a Workers Build.
-- **Two prerequisites for the button to work:**
-  - This repository is currently private. Deploy buttons need a public repository.
-  - The deploying account needs R2 enabled, which requires a payment method even though usage stays free.
-- A docs page lists free-plan capacity and what the $5 Workers Paid plan changes (CPU time, subrequests, request volume).
+- **Prerequisites:** the repository must be public (it is private today), and the deploying account needs the Workers Paid plan with R2 enabled.
+- `wrangler.jsonc` ships placeholder resource IDs, the pattern Cloudflare's own templates use; the button creates the D1 database and R2 bucket and rewrites them in the deployer's copy.
 
 ---
 
@@ -377,10 +410,12 @@ Field data is stored as JSON with generated columns and indexes for name, slug, 
 
 Each phase ends with something usable and a deploy from a clean account.
 
+**Phase 0 is done.** What was built and what the spikes found is in section 10.1 and `spikes/README.md`.
+
 | Phase | Scope | Exit criteria |
 | --- | --- | --- |
-| **0. Foundations and spikes** | Scaffold SvelteKit on Workers with D1, R2, Durable Objects and Workflows. Deploy button round trip on a free account. Mock Webflow server. The spikes in section 11. | A blank authenticated app deploys from the button on a free account. Spike results are written up and the plan is adjusted. |
-| **1. Platform core** | Setup wizard, auth, invites, users and groups. Connect a site. Webflow client and `WebflowGate`. Permission engine, presets, role editor, view-as-user. Audit log. | An owner invites a client who logs in and sees only the sites and modules granted. |
+| **0. Foundations and spikes** ✅ | Scaffold SvelteKit on Workers with D1, R2, Durable Objects and Workflows. White-label branding. Mock Webflow server. The spikes in section 11. | A blank authenticated, brandable app builds for one Worker. Spike results are written up and the plan is adjusted. |
+| **1. Platform core** | Invites, users and groups, per-site People pages and site managers, login throttling, passkeys. Permission engine, presets, role editor, view-as-user. Audit log viewer. (Setup, sign-in, connecting sites, the site switcher and the Webflow client already exist from phase 0.) | An owner invites a client who logs in and sees only the sites and modules granted; a site manager adds a colleague to their own site and cannot see any other site. |
 | **2. CMS editor** | Mirror and sync with webhooks. Item table. Editor for every field type. Asset picker and upload. Draft, publish, unpublish, archive, delete. Field and item-level rules enforced. Revisions and restore. | A client with a restricted role edits and publishes blog posts on a real site; forbidden fields and items are provably unreachable. |
 | **3. Approvals and publishing** | Change requests with diffs. Write modes per role. Site and page publish with domain permissions. Scheduled publish. | An approval-mode user's edit reaches Webflow only after approval. A scheduled item publishes on time. |
 | **4. Review tool** | Proxy, agent, pins, threads, guests, share links, screenshots, device presets, realtime, inbox and board, rounds. CMS deep links and suggested edits. | A guest opens a share link on a phone, pins a comment with a screenshot, and you apply a suggested copy change to the CMS in one click. |
@@ -391,6 +426,24 @@ Each phase ends with something usable and a deploy from a clean account.
 
 Phases 2 and 4 are largely independent after phase 1 and can run in either order.
 
+### 10.1 Phase 0 results
+
+Built:
+
+- SvelteKit 3 on one Worker with D1, R2, three Durable Objects, a Workflow and a cron trigger; `pnpm dev` runs the same bindings locally; `wrangler deploy --dry-run` passes.
+- Setup gated by `APP_SECRET`, password sign-in and sessions, connecting Webflow sites by token (encrypted at rest, scopes shown), a site switcher, and per-site membership in the schema.
+- White-label branding (section 6.0) with live preview, preset codes and logo uploads.
+- Webflow client with the `WebflowGate` rate limiter, a spec-driven mock of all 156 v2 endpoints, and 24 unit tests.
+
+Changed in the plan as a result:
+
+- Workers Paid is assumed; free-plan workarounds (client-only rendering, tiny Workflow steps) are dropped.
+- Durable Objects and Workflows ship through a post-build wrapper rather than a second Worker; dev uses a sibling runtime Worker.
+- The review proxy runs in `src/worker/` because `HTMLRewriter` is workerd-only; allowlists treat a site's `www` and apex hosts as one site.
+- Generated OpenAPI types (2 MB per spec) are replaced by lean hand-written types with contract tests.
+
+Still open (need a real account or token): a real Deploy-button run, site-token webhook secrets, and the rich text round trip. Details in `spikes/README.md`.
+
 ---
 
 ## 11. Risks and spikes
@@ -399,10 +452,10 @@ These are settled in phase 0, before feature work depends on them.
 
 | Risk | Spike | Fallback |
 | --- | --- | --- |
-| Password hashing exceeds 10 ms CPU on the free plan | Benchmark PBKDF2 at several iteration counts on a deployed free Worker | Run hashing inside a Durable Object; or make passkeys the default and passwords opt-in |
+| ~~Password hashing exceeds the CPU limit~~ | **Done.** 600k-iteration PBKDF2 costs about 100 ms CPU in workerd: fine on the paid plan | n/a |
 | The sandboxed proxy breaks real Webflow sites (interactions, sliders, Lottie, third-party scripts) | Proxy five varied production Webflow sites and score rendering fidelity | Embed mode moves earlier; per-project script blocklist |
-| SvelteKit adapter and Durable Object or Workflow exports | Build the wrapper entry and run all three under `wrangler dev` and in production | Move Durable Objects and Workflows to a second Worker reached by service binding (costs a second deploy step) |
-| Deploy button does not provision everything in `wrangler.jsonc` | Full button run on a new free account | First-run wizard creates missing resources through documented manual steps |
+| ~~SvelteKit adapter and Durable Object or Workflow exports~~ | **Done.** Wrapper entry works under `wrangler dev` on the production build (DO RPC, Workflow instances completing, alarm-started Workflow, cron); dev mode works via the sibling runtime Worker | n/a |
+| Deploy button does not provision everything in `wrangler.jsonc` | **Open:** needs a public repo and a Cloudflare account. Config follows Cloudflare's own templates (placeholder IDs, migrations in the deploy script) | First-run wizard creates missing resources through documented manual steps |
 | Site-token webhooks: creation and `secretKey` behaviour differs from the docs | Register each trigger type with a real site token | Polling reconciliation only, at a slower refresh rate |
 | Client-side screenshots are slow or inaccurate on heavy pages | Capture on the same five sites | Viewport-only capture; Browser Rendering when available |
 | Rich text round trip changes Webflow's HTML | Read, edit trivially and write back real rich text fields; diff the result | Preserve unknown nodes verbatim as locked blocks |
