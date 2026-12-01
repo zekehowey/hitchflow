@@ -144,6 +144,8 @@ export interface Realtime {
 	deployment: RealtimeConnection;
 	/** The current site's hub, when inside /s/[siteId]. */
 	site: RealtimeConnection | null;
+	/** Where this tab is, and what it is focused on (e.g. `field:summary`), on every hub. */
+	setPresence(path: string, focus?: string | null): void;
 }
 
 export const [getRealtime, setRealtime] = createContext<Realtime>();

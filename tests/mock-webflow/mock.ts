@@ -134,7 +134,13 @@ export function createMockWebflow(options: MockOptions = {}) {
 	/** Uploaded assets: created by POST /sites/{id}/assets, filled by the "S3" upload. */
 	const assets = new Map<
 		string,
-		{ siteId: string; fileName: string; fileHash: string; bytes?: Uint8Array<ArrayBuffer>; contentType?: string }
+		{
+			siteId: string;
+			fileName: string;
+			fileHash: string;
+			bytes?: Uint8Array<ArrayBuffer>;
+			contentType?: string;
+		}
 	>();
 	let assetCounter = 0;
 	const usage = new Map<string, { windowStart: number; count: number }>();

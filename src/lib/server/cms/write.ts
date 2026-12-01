@@ -12,6 +12,7 @@ import type { WebflowClient } from '../webflow/client';
 import { WebflowApiError } from '../webflow/client';
 import type { WebflowItem } from '../webflow/types';
 import { upsertItems } from './sync';
+import { sameValue } from '../../cms/values';
 
 type Db = DrizzleD1Database<typeof schema>;
 
@@ -26,31 +27,7 @@ export type SaveResult =
 	| { ok: false; reason: 'conflict'; conflicts: FieldConflict[]; item: WebflowItem }
 	| { ok: false; reason: 'deleted' };
 
-/** Order-insensitive deep equality for JSON values (Webflow may reorder object keys). */
-export function sameValue(a: unknown, b: unknown): boolean {
-	const empty = (v: unknown) => v === null || v === undefined || v === '';
-	if (empty(a) && empty(b)) return true;
-	if (Array.isArray(a) && Array.isArray(b))
-		return a.length === b.length && a.every((x, i) => sameValue(x, b[i]));
-	if (
-		a &&
-		b &&
-		typeof a === 'object' &&
-		typeof b === 'object' &&
-		!Array.isArray(a) &&
-		!Array.isArray(b)
-	) {
-		const ka = Object.keys(a).filter((k) => !empty((a as Record<string, unknown>)[k]));
-		const kb = Object.keys(b).filter((k) => !empty((b as Record<string, unknown>)[k]));
-		return (
-			ka.length === kb.length &&
-			ka.every((k) =>
-				sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])
-			)
-		);
-	}
-	return a === b;
-}
+export { sameValue };
 
 const itemsPath = (collectionId: string) =>
 	`/collections/${encodeURIComponent(collectionId)}/items`;

@@ -152,7 +152,7 @@ describe('creating items and changing status', () => {
 		});
 		expect(await status()).toBe('published');
 
-		await new Promise((r) => setTimeout(r, 1100));
+		await new Promise((r) => setTimeout(r, 1600));
 		await saveItem(db, client, {
 			siteId: SITE,
 			collectionId: posts.id,

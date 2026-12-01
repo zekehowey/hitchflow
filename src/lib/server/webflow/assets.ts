@@ -21,7 +21,8 @@ const hex = (buffer: ArrayBuffer) =>
 	[...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 /** Workers support MD5 in crypto.subtle (a Cloudflare extension); tests pass their own. */
-const workersMd5 = async (bytes: Uint8Array<ArrayBuffer>) => hex(await crypto.subtle.digest('MD5', bytes));
+const workersMd5 = async (bytes: Uint8Array<ArrayBuffer>) =>
+	hex(await crypto.subtle.digest('MD5', bytes));
 
 export async function uploadAsset(
 	client: WebflowClient,

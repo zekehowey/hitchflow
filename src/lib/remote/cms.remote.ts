@@ -11,6 +11,7 @@ import { requireSite } from '#lib/server/guard.js';
 import { audit } from '#lib/server/audit.js';
 import { publish } from '#lib/server/realtime.js';
 import { startSync } from '#lib/server/cms/start.js';
+import { refreshItems } from '#lib/server/cms/sync.js';
 import { applyItemAction, createItem as create, saveItem as save } from '#lib/server/cms/write.js';
 import { clientForSite } from '#lib/server/webflow/access.js';
 import { WebflowApiError } from '#lib/server/webflow/client.js';
@@ -103,6 +104,22 @@ async function loadCollection(siteId: string, collectionId: string) {
 	if (!collection) error(404, 'Collection not found.');
 	return collection;
 }
+
+/** A collection's fields, for the new-item form. */
+export const getCollection = query(
+	v.object({ siteId: Id, collectionId: Id }),
+	async ({ siteId, collectionId }) => {
+		const { user, role } = await requireSite(siteId);
+		const c = await loadCollection(siteId, collectionId);
+		return {
+			id: c.id,
+			displayName: c.displayName,
+			singularName: c.singularName,
+			fields: c.fields,
+			access: cmsAccess(user.role, role)
+		};
+	}
+);
 
 const STATUSES = ['published', 'changes', 'draft', 'queued', 'archived'] as const;
 const SORTS = ['name', 'updated', 'published', 'created'] as const;
@@ -527,5 +544,38 @@ export const itemAction = command(
 		else if (itemIds.length === 1)
 			void getItem({ siteId: site.id, collectionId, itemId: itemIds[0] }).refresh();
 		return { errors };
+	}
+);
+
+/**
+ * Re-reads one item from Webflow when someone opens it to edit, so they start from Webflow's
+ * current values even if it was changed there since the last sync. Cheap: one request.
+ */
+export const freshenItem = command(
+	v.object({ siteId: Id, collectionId: Id, itemId: Id }),
+	async ({ siteId, collectionId, itemId }) => {
+		const { user, site, client } = await writer(siteId, collectionId, 'edit');
+		const { db } = getRequestEvent().locals;
+		const before = await db
+			.select({ lastUpdated: t.lastUpdated })
+			.from(t)
+			.where(and(eq(t.collectionId, collectionId), eq(t.id, itemId), eq(t.localeId, '')))
+			.get();
+		try {
+			await refreshItems(db, client, site.id, collectionId, [itemId]);
+		} catch (e) {
+			explain(e);
+		}
+		const after = await db
+			.select({ lastUpdated: t.lastUpdated })
+			.from(t)
+			.where(and(eq(t.collectionId, collectionId), eq(t.id, itemId), eq(t.localeId, '')))
+			.get();
+		const changed = before?.lastUpdated !== after?.lastUpdated;
+		if (changed) {
+			await announce(site.id, collectionId, [itemId], user.id, !after);
+			void getItem({ siteId: site.id, collectionId, itemId }).refresh();
+		}
+		return { changed, deleted: !after };
 	}
 );
