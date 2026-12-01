@@ -10,6 +10,7 @@
 	import { uploadFile } from '#lib/cms/upload.js';
 	import { errorMessage } from '#lib/errors.js';
 	import { cn } from '#lib/utils.js';
+	import AssetPicker from './asset-picker.svelte';
 
 	let {
 		value,
@@ -190,6 +191,11 @@
 					</form>
 				</Popover.Content>
 			</Popover.Root>
+			<AssetPicker
+				{siteId}
+				{multiple}
+				onPick={(picked: ImageValue[]) => emit(multiple ? [...images, ...picked] : picked)}
+			/>
 			<span class="text-xs text-muted-foreground">or drop images here</span>
 		</div>
 	{:else if !disabled && images.length === 1 && !multiple}

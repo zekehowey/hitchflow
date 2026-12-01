@@ -11,6 +11,7 @@ import type {
 	WebflowItemList
 } from '../webflow/types';
 import type { CmsField } from '../../cms/types';
+import { changedFields, recordRevision } from './history';
 
 type Db = DrizzleD1Database<typeof schema>;
 
@@ -207,7 +208,10 @@ export async function finishCollection(db: Db, collectionId: string, runStartedA
 		.where(eq(schema.wfCollections.id, collectionId));
 }
 
-/** Re-reads specific items after a write or webhook, without a full sync. */
+/**
+ * Re-reads specific items after a write or webhook, without a full sync. Changes made in Webflow
+ * since the copy was taken go into the item's history.
+ */
 export async function refreshItems(
 	db: Db,
 	client: WebflowClient,
@@ -229,6 +233,35 @@ export async function refreshItems(
 		} catch (e) {
 			if ((e as { status?: number }).status === 404) gone.push(id);
 			else throw e;
+		}
+	}
+	const previous = found.length
+		? await db
+				.select({ id: schema.wfItems.id, fieldData: schema.wfItems.fieldData })
+				.from(schema.wfItems)
+				.where(
+					and(
+						eq(schema.wfItems.collectionId, collectionId),
+						eq(schema.wfItems.localeId, ''),
+						inArray(
+							schema.wfItems.id,
+							found.map((i) => i.id)
+						)
+					)
+				)
+		: [];
+	for (const item of found) {
+		const old = previous.find((p) => p.id === item.id);
+		const diff = old ? changedFields(old.fieldData, item.fieldData ?? {}) : null;
+		if (diff) {
+			await recordRevision(db, {
+				siteId,
+				collectionId,
+				itemId: item.id,
+				actorUserId: null,
+				kind: 'webflow',
+				...diff
+			});
 		}
 	}
 	await upsertItems(db, siteId, collectionId, found, now);

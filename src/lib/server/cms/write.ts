@@ -23,7 +23,7 @@ export interface FieldConflict {
 }
 
 export type SaveResult =
-	| { ok: true; item: WebflowItem }
+	| { ok: true; item: WebflowItem; previous: WebflowItem }
 	| { ok: false; reason: 'conflict'; conflicts: FieldConflict[]; item: WebflowItem }
 	| { ok: false; reason: 'deleted' };
 
@@ -120,7 +120,7 @@ export async function saveItem(
 	);
 	const item = single(response);
 	await store(db, input.siteId, input.collectionId, [item]);
-	return { ok: true, item };
+	return { ok: true, item, previous: current };
 }
 
 export async function createItem(

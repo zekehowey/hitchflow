@@ -1,4 +1,5 @@
 <script lang="ts">
+	import LiveUpdates from '#lib/components/sites/live-updates.svelte';
 	import { toast } from 'svelte-sonner';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
@@ -222,6 +223,7 @@
 									{site.scopes.length} scopes
 								</Table.Cell>
 								<Table.Cell class="text-end">
+									<LiveUpdates siteId={site.id} siteName={site.name} />
 									<Button variant="ghost" size="sm" onclick={() => disconnect(site.id, site.name)}>
 										<Icon name="Trash2Icon" />Disconnect
 									</Button>

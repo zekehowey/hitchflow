@@ -9,6 +9,12 @@ import { audit } from '#lib/server/audit.js';
 import { publish } from '#lib/server/realtime.js';
 import { connectSites as connect, inspectToken, SCOPE_GROUPS } from '#lib/server/sites.js';
 import { WebflowApiError } from '#lib/server/webflow/client.js';
+import {
+	disableLiveUpdates,
+	enableLiveUpdates,
+	LIVE_TRIGGERS,
+	type LiveUpdatesResult
+} from '#lib/server/webflow/webhooks.js';
 import { topics } from '#lib/realtime/protocol.js';
 import { getMySites } from './app.remote.js';
 
@@ -106,3 +112,47 @@ export const disconnectSite = command(v.string(), async (id) => {
 	void getMySites().refresh();
 	return { disconnected: site.name };
 });
+
+// ------------------------------------------------------------ live updates (Webflow webhooks)
+
+export const getLiveUpdates = query(v.string(), async (siteId) => {
+	requireAdmin();
+	const { db } = getRequestEvent().locals;
+	const site = await db.select().from(schema.sites).where(eq(schema.sites.id, siteId)).get();
+	if (!site) error(404, 'Site not found.');
+	const hooks = await db
+		.select({ triggerType: schema.webhooks.triggerType })
+		.from(schema.webhooks)
+		.where(eq(schema.webhooks.siteId, siteId));
+	return {
+		on: !!site.hookTokenHash,
+		registered: hooks.length,
+		lastDeliveryAt: site.hookLastAt?.toISOString() ?? null,
+		triggers: LIVE_TRIGGERS
+	};
+});
+
+export const setLiveUpdates = command(
+	v.object({ siteId: v.string(), on: v.boolean() }),
+	async ({ siteId, on }) => {
+		const user = requireAdmin();
+		const { db } = getRequestEvent().locals;
+		const site = await db.select().from(schema.sites).where(eq(schema.sites.id, siteId)).get();
+		if (!site) error(404, 'Site not found.');
+		let result: LiveUpdatesResult | null = null;
+		try {
+			if (on) result = await enableLiveUpdates(db, site, getRequestEvent().url.origin);
+			else await disableLiveUpdates(db, site);
+		} catch (e) {
+			explain(e);
+		}
+		await audit(db, {
+			actorUserId: user.id,
+			action: on ? 'site.live.on' : 'site.live.off',
+			target: site.webflowSiteId,
+			data: { name: site.name, mode: result?.mode }
+		});
+		void getLiveUpdates(siteId).refresh();
+		return result;
+	}
+);
