@@ -305,6 +305,18 @@ Page tree with folders, drafts and archived state. Per-page editor for title, sl
 
 Forms list, a submissions inbox per form with search, CSV export, delete, and hidden-field editing. New submissions arrive by webhook and raise a notification.
 
+**File uploads without a paid site plan.** Webflow only accepts file upload fields on paid site plans. Hitchflow can take the uploads instead:
+- A small script, added once to the site's custom code (Hitchflow shows the snippet and checks it is installed), turns file inputs marked with `data-hitchflow-upload` into upload buttons.
+- Files go straight to the deployment's R2 bucket through short-lived signed upload URLs from the Worker. The form then submits a hidden field holding links to the files, so the submission reaches Webflow, its notification emails and any integrations as normal.
+- The Forms inbox shows the files inline, with download, preview and delete.
+- Protection:
+  - Cloudflare Turnstile on upload;
+  - per-form size and type limits (allow-listed MIME types, checked against file signatures);
+  - per-site and per-IP rate limits in a Durable Object;
+  - unguessable links whose downloads require a signature or a signed-in user;
+  - a retention setting that deletes files after N days.
+- Files nobody submitted (uploaded, then the form was abandoned) are deleted by the cron after a day.
+
 ### 6.5 Review tool
 
 **Canvases.** A review project points at a connected site's staging or live domain. Image and PDF canvases come later.
@@ -427,7 +439,7 @@ Each phase ends with something usable and a deploy from a clean account.
 | --- | --- | --- |
 | **0. Foundations and spikes** ✅ | Scaffold SvelteKit on Workers with D1, R2, Durable Objects and Workflows. White-label branding. Mock Webflow server. The spikes in section 11. | A blank authenticated, brandable app builds for one Worker. Spike results are written up and the plan is adjusted. |
 | **1. Platform core** (1a ✅) | **1a (done):** invites, Users page, per-site People pages and site managers, Account page, sign-in throttling, audit log viewer, realtime and presence. **Remaining:** groups, passkeys, permission engine, presets, role editor, view-as-user. Original scope: Invites, users and groups, per-site People pages and site managers, login throttling, passkeys. Permission engine, presets, role editor, view-as-user. Audit log viewer. (Setup, sign-in, connecting sites, the site switcher and the Webflow client already exist from phase 0.) | An owner invites a client who logs in and sees only the sites and modules granted; a site manager adds a colleague to their own site and cannot see any other site. |
-| **2. CMS editor** | Mirror and sync with webhooks. Item table. Editor for every field type. Asset picker and upload. Draft, publish, unpublish, archive, delete. Field and item-level rules enforced. Revisions and restore. | A client with a restricted role edits and publishes blog posts on a real site; forbidden fields and items are provably unreachable. |
+| **2. CMS editor** (2a ✅, 2b ✅) | **2b (done):** an editor for every field type, including rich text that keeps Webflow figures, embeds and components byte for byte; image and file uploads to Webflow Assets; new items; Save as draft, Save and Publish; unpublish, archive, restore and delete, one at a time or in bulk. Two people can edit the same item: saves send only the changed fields and are checked against Webflow, so edits to different fields both land, while a collision on the same field shows both versions to choose from. Other people's saves appear in place, and each field shows who is in it, with a soft lock. **2a (done):** a D1 copy of every collection, field and item, filled by the SiteSync Workflow on connect, every three hours and on "Sync now"; collection list, item table with search, status filters, sorting and paging; read-only item view for every field type; live updates and per-item presence. **Next:** 2b editing, drafts and publishing with collision handling; then webhooks, field and item rules, assets and revisions. Original scope: Mirror and sync with webhooks. Item table. Editor for every field type. Asset picker and upload. Draft, publish, unpublish, archive, delete. Field and item-level rules enforced. Revisions and restore. | A client with a restricted role edits and publishes blog posts on a real site; forbidden fields and items are provably unreachable. |
 | **3. Approvals and publishing** | Change requests with diffs. Write modes per role. Site and page publish with domain permissions. Scheduled publish. | An approval-mode user's edit reaches Webflow only after approval. A scheduled item publishes on time. |
 | **4. Review tool** | Proxy, agent, pins, threads, guests, share links, screenshots, device presets, realtime, inbox and board, rounds. CMS deep links and suggested edits. | A guest opens a share link on a phone, pins a comment with a screenshot, and you apply a suggested copy change to the CMS in one click. |
 | **5. Pages, assets, forms** | SEO and Open Graph editor with bulk table, schema markup. Full asset manager. Forms inbox and export. Webflow comments sync. Notifications and optional email. | A client updates SEO for ten pages and exports form submissions without Designer access. |

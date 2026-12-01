@@ -15,7 +15,7 @@
 	// Open the first site as soon as the list arrives.
 	$effect(() => {
 		const first = sites.current?.[0];
-		if (first) void goto(`/s/${first.id}`, { replaceState: true });
+		if (first) void goto(`/s/${first.id}`, { replace: true });
 	});
 </script>
 

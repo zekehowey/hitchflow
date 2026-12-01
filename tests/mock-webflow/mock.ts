@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { cmsOps, type MockCollection } from './cms.ts';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Schema = Record<string, unknown>;
@@ -118,6 +119,8 @@ export interface MockToken {
 export interface MockOptions {
 	tokens?: Record<string, MockToken>;
 	sites?: MockSite[];
+	/** CMS state, e.g. from buildMockCms(). Collections belong to a site by `siteId`. */
+	cms?: MockCollection[];
 	now?: () => number;
 }
 
@@ -127,6 +130,19 @@ export function createMockWebflow(options: MockOptions = {}) {
 	const now = options.now ?? Date.now;
 	const tokens = options.tokens ?? {};
 	const sites = new Map((options.sites ?? []).map((s) => [s.id, s]));
+	const collections = new Map((options.cms ?? []).map((c) => [c.id, c]));
+	/** Uploaded assets: created by POST /sites/{id}/assets, filled by the "S3" upload. */
+	const assets = new Map<
+		string,
+		{
+			siteId: string;
+			fileName: string;
+			fileHash: string;
+			bytes?: Uint8Array<ArrayBuffer>;
+			contentType?: string;
+		}
+	>();
+	let assetCounter = 0;
 	const usage = new Map<string, { windowStart: number; count: number }>();
 	const log: { method: string; path: string; status: number }[] = [];
 
@@ -152,8 +168,170 @@ export function createMockWebflow(options: MockOptions = {}) {
 	) as Record<string, Json>;
 	const siteJson = (site: MockSite) => ({ ...siteTemplate, customDomains: [], ...site });
 
+	const summary = (c: MockCollection) => ({
+		id: c.id,
+		displayName: c.displayName,
+		singularName: c.singularName,
+		slug: c.slug,
+		createdOn: c.createdOn,
+		lastUpdated: c.lastUpdated
+	});
+	const isLive = (i: MockCollection['items'][number]) => !!i.lastPublished && !i.isArchived;
+
+	async function handleCms(
+		request: Request,
+		url: URL,
+		template: string,
+		params: Record<string, string>,
+		grant: MockToken,
+		headers: Record<string, string>
+	): Promise<Response | null> {
+		if (template === '/sites/{site_id}/assets' && request.method === 'POST') {
+			const body = (await request.json()) as { fileName?: string; fileHash?: string };
+			if (!body.fileName || !/^[a-f0-9]{32}$/.test(body.fileHash ?? '')) {
+				return error(400, 'validation_error', 'fileName and an MD5 fileHash are required', headers);
+			}
+			const id = `a${String(++assetCounter).padStart(23, '0')}`;
+			assets.set(id, { siteId: params.site_id, fileName: body.fileName, fileHash: body.fileHash! });
+			const hostedUrl = `${url.origin}/mock-assets/${id}/${encodeURIComponent(body.fileName)}`;
+			return json(
+				200,
+				{
+					id,
+					contentType: 'application/octet-stream',
+					parentFolder: null,
+					uploadUrl: `${url.origin}/s3-upload/${id}`,
+					uploadDetails: {
+						acl: 'public-read',
+						bucket: 'mock-bucket',
+						key: `${params.site_id}/${id}_${body.fileName}`,
+						Policy: 'mock-policy',
+						'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
+						'X-Amz-Credential': 'mock',
+						'X-Amz-Date': '20260101T000000Z',
+						'X-Amz-Signature': 'mock',
+						success_action_status: '201',
+						'content-type': 'application/octet-stream',
+						'Cache-Control': 'max-age=31536000, must-revalidate'
+					},
+					assetUrl: hostedUrl,
+					hostedUrl,
+					originalFileName: body.fileName,
+					createdOn: new Date().toISOString(),
+					lastUpdated: new Date().toISOString()
+				},
+				headers
+			);
+		}
+		if (template === '/sites/{site_id}/collections' && request.method === 'GET') {
+			const list = [...collections.values()].filter((c) => c.siteId === params.site_id);
+			return json(200, { collections: list.map(summary) }, headers);
+		}
+		if (!template.startsWith('/collections/{collection_id}')) return null;
+		const c = collections.get(params.collection_id);
+		if (!c || !grant.siteIds.includes(c.siteId)) {
+			return error(404, 'resource_not_found', 'Requested resource not found: Collection', headers);
+		}
+		const body = ['POST', 'PATCH', 'DELETE'].includes(request.method)
+			? ((await request.json().catch(() => ({}))) as Record<string, unknown>)
+			: {};
+		const ids = (body.itemIds ?? (body.items as { id: string }[] | undefined)?.map((i) => i.id)) as
+			string[] | undefined;
+		const route = `${request.method} ${template.replace('/collections/{collection_id}', '')}`;
+		try {
+			switch (route) {
+				case 'GET ':
+					return json(200, { ...summary(c), fields: c.fields }, headers);
+				case 'GET /items':
+				case 'GET /items/live': {
+					const offset = Number(url.searchParams.get('offset') ?? 0);
+					const limit = Math.min(100, Number(url.searchParams.get('limit') ?? 100));
+					const source = route.endsWith('live') ? { ...c, items: c.items.filter(isLive) } : c;
+					return json(200, cmsOps.list(source, offset, limit), headers);
+				}
+				case 'GET /items/{item_id}':
+				case 'GET /items/{item_id}/live': {
+					const item = c.items.find(
+						(i) => i.id === params.item_id && (!route.endsWith('live') || isLive(i))
+					);
+					return item
+						? json(200, item, headers)
+						: error(404, 'resource_not_found', 'Requested resource not found: Item', headers);
+				}
+				case 'PATCH /items':
+					return json(200, { items: cmsOps.update(c, body.items as never) }, headers);
+				case 'PATCH /items/live': {
+					const items = cmsOps.update(c, body.items as never);
+					cmsOps.publish(
+						c,
+						items.map((i) => i.id)
+					);
+					return json(200, { items }, headers);
+				}
+				case 'POST /items/insert':
+				case 'POST /items': {
+					const entries = (body.items as never) ?? [body];
+					const items = cmsOps.insert(c, entries);
+					return json(202, entries === body.items ? { items } : items[0], headers);
+				}
+				case 'POST /items/live': {
+					const entries = (body.items as never) ?? [body];
+					const items = cmsOps.insert(c, entries);
+					cmsOps.publish(
+						c,
+						items.map((i) => i.id)
+					);
+					return json(202, entries === body.items ? { items } : items[0], headers);
+				}
+				case 'POST /items/publish':
+					return json(202, { publishedItemIds: cmsOps.publish(c, ids ?? []), errors: [] }, headers);
+				case 'DELETE /items':
+					cmsOps.remove(c, ids ?? []);
+					return new Response(null, { status: 204, headers });
+				case 'DELETE /items/live':
+					cmsOps.unpublish(c, ids ?? []);
+					return new Response(null, { status: 204, headers });
+			}
+		} catch (e) {
+			const status = (e as { status?: number }).status ?? 400;
+			return error(
+				status,
+				status === 404 ? 'resource_not_found' : 'validation_error',
+				String((e as Error).message),
+				headers
+			);
+		}
+		return null;
+	}
+
+	/** Stands in for Webflow's S3 bucket and CDN. */
+	async function handleStorage(request: Request, url: URL): Promise<Response | null> {
+		const upload = url.pathname.match(/^\/s3-upload\/([^/]+)$/);
+		if (upload && request.method === 'POST') {
+			const asset = assets.get(upload[1]);
+			if (!asset) return new Response('NoSuchUpload', { status: 404 });
+			const form = await request.formData();
+			const file = form.get('file');
+			if (!(file instanceof Blob)) return new Response('Missing file', { status: 400 });
+			asset.bytes = new Uint8Array(await file.arrayBuffer());
+			asset.contentType = file.type || 'application/octet-stream';
+			return new Response(null, { status: 201 });
+		}
+		const hosted = url.pathname.match(/^\/mock-assets\/([^/]+)\//);
+		if (hosted && request.method === 'GET') {
+			const asset = assets.get(hosted[1]);
+			if (!asset?.bytes) return new Response('Not found', { status: 404 });
+			return new Response(asset.bytes, {
+				headers: { 'content-type': asset.contentType ?? 'application/octet-stream' }
+			});
+		}
+		return null;
+	}
+
 	async function handle(request: Request): Promise<Response> {
 		const url = new URL(request.url);
+		const storage = await handleStorage(request, url);
+		if (storage) return storage;
 		const path = url.pathname.replace(/^\/v2/, '');
 		const token = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
 		const grant = tokens[token];
@@ -237,6 +415,9 @@ export function createMockWebflow(options: MockOptions = {}) {
 				: error(404, 'resource_not_found', 'Site not found', rateHeaders);
 		}
 
+		const cms = await handleCms(request, url, route.template, params, grant, rateHeaders);
+		if (cms) return cms;
+
 		// Everything else: a response synthesised from the spec.
 		const responses = route.operation.responses as Record<string, Schema>;
 		const code = Object.keys(responses).find((c) => c.startsWith('2')) ?? '200';
@@ -247,6 +428,8 @@ export function createMockWebflow(options: MockOptions = {}) {
 	return {
 		log,
 		sites,
+		collections,
+		assets,
 		async fetch(input: RequestInfo | URL, init?: RequestInit) {
 			const request = input instanceof Request ? input : new Request(input, init);
 			const response = await handle(request);

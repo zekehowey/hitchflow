@@ -1,0 +1,74 @@
+import { and, eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/d1';
+import * as schema from '../lib/server/db/schema';
+import { lookupSession, tokenFromCookieHeader } from '../lib/server/auth/session';
+import { clientForSite } from '../lib/server/webflow/access';
+import { uploadAsset } from '../lib/server/webflow/assets';
+import { WebflowApiError } from '../lib/server/webflow/client';
+import { cmsAccess } from '../lib/access';
+
+const MAX_BYTES = 25 * 1024 * 1024;
+
+const json = (status: number, body: unknown) =>
+	new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+/**
+ * POST /api/assets (multipart: siteId, file). Uploads a file to the site's Webflow Assets for
+ * an Image, MultiImage or File field, or rich text. Runs in the Worker for Web Crypto's MD5.
+ */
+export async function handleAssetUpload(request: Request, env: Env): Promise<Response> {
+	if (request.method !== 'POST') return json(405, { message: 'Use POST.' });
+	const url = new URL(request.url);
+	const origin = request.headers.get('Origin');
+	if (!origin || new URL(origin).host !== url.host) {
+		return json(403, { message: 'Cross-origin upload refused.' });
+	}
+
+	const db = drizzle(env.DB, { schema });
+	const token = tokenFromCookieHeader(request.headers.get('Cookie'));
+	const session = token ? await lookupSession(db, token) : null;
+	if (!session) return json(401, { message: 'Sign in first.' });
+	const user = session.row.user;
+
+	const form = await request.formData().catch(() => null);
+	const siteId = form?.get('siteId');
+	const file = form?.get('file');
+	if (typeof siteId !== 'string' || !(file instanceof File)) {
+		return json(400, { message: 'Send siteId and file.' });
+	}
+	if (file.size > MAX_BYTES) return json(413, { message: 'Files can be up to 25 MB.' });
+
+	const site = await db.select().from(schema.sites).where(eq(schema.sites.id, siteId)).get();
+	if (!site) return json(404, { message: 'Site not found.' });
+	let siteRole: 'admin' | schema.SiteMember['role'] | null = null;
+	if (user.role === 'member') {
+		const membership = await db
+			.select({ role: schema.siteMembers.role })
+			.from(schema.siteMembers)
+			.where(and(eq(schema.siteMembers.siteId, siteId), eq(schema.siteMembers.userId, user.id)))
+			.get();
+		if (!membership) return json(404, { message: 'Site not found.' });
+		siteRole = membership.role;
+	}
+	if (!cmsAccess(user.role, siteRole).edit) {
+		return json(403, { message: 'Your role on this site cannot upload files.' });
+	}
+
+	try {
+		const uploaded = await uploadAsset(await clientForSite(site), site.webflowSiteId, {
+			name: file.name,
+			type: file.type,
+			bytes: new Uint8Array(await file.arrayBuffer())
+		});
+		return json(200, uploaded);
+	} catch (error) {
+		if (error instanceof WebflowApiError) {
+			const message = error.isForbidden
+				? "This site's Webflow token can't upload files. Reconnect it with the assets:write scope."
+				: `Webflow said: ${error.message}`;
+			return json(error.isForbidden ? 403 : 502, { message });
+		}
+		console.error(JSON.stringify({ event: 'asset_upload_failed', siteId, error: String(error) }));
+		return json(502, { message: error instanceof Error ? error.message : 'Upload failed.' });
+	}
+}

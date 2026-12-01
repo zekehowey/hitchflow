@@ -1,15 +1,45 @@
 {
+	"ArchiveRestoreIcon": {
+		"tabler": "IconArchiveOff",
+		"hugeicons": "Archive01Icon",
+		"phosphor": "ArrowCounterClockwiseIcon",
+		"remixicon": "RiInboxUnarchiveLine"
+	},
+	"ArrowUpDownIcon": {
+		"tabler": "IconArrowsSort",
+		"hugeicons": "ArrowUpDownIcon",
+		"phosphor": "ArrowsDownUpIcon",
+		"remixicon": "RiArrowUpDownLine"
+	},
 	"BoxIcon": {
 		"tabler": "IconBox",
 		"hugeicons": "PackageIcon",
 		"phosphor": "CubeIcon",
 		"remixicon": "RiBox3Line"
 	},
+	"CircleDotIcon": {
+		"tabler": "IconCircleDot",
+		"hugeicons": "RadioButtonIcon",
+		"phosphor": "RadioButtonIcon",
+		"remixicon": "RiRadioButtonLine"
+	},
 	"DatabaseIcon": {
 		"tabler": "IconDatabase",
 		"hugeicons": "DatabaseIcon",
 		"phosphor": "DatabaseIcon",
 		"remixicon": "RiDatabase2Line"
+	},
+	"GripVerticalIcon": {
+		"tabler": "IconGripVertical",
+		"hugeicons": "DragDropVerticalIcon",
+		"phosphor": "DotsSixVerticalIcon",
+		"remixicon": "RiDraggable"
+	},
+	"HashIcon": {
+		"tabler": "IconHash",
+		"hugeicons": "HashtagIcon",
+		"phosphor": "HashIcon",
+		"remixicon": "RiHashtag"
 	},
 	"KeyIcon": {
 		"tabler": "IconKey",
@@ -22,6 +52,24 @@
 		"hugeicons": "Layers01Icon",
 		"phosphor": "StackIcon",
 		"remixicon": "RiStackLine"
+	},
+	"ListOrderedIcon": {
+		"tabler": "IconListNumbers",
+		"hugeicons": "LeftToRightListNumberIcon",
+		"phosphor": "ListNumbersIcon",
+		"remixicon": "RiListOrdered"
+	},
+	"PhoneIcon": {
+		"tabler": "IconPhone",
+		"hugeicons": "CallIcon",
+		"phosphor": "PhoneIcon",
+		"remixicon": "RiPhoneLine"
+	},
+	"QuoteIcon": {
+		"tabler": "IconQuote",
+		"hugeicons": "QuoteDownIcon",
+		"phosphor": "QuotesIcon",
+		"remixicon": "RiDoubleQuotesL"
 	},
 	"Redo2Icon": {
 		"tabler": "IconArrowForwardUp",
@@ -41,6 +89,24 @@
 		"phosphor": "ShuffleIcon",
 		"remixicon": "RiShuffleLine"
 	},
+	"SubscriptIcon": {
+		"tabler": "IconSubscript",
+		"hugeicons": "SubscriptIcon",
+		"phosphor": "TextSubscriptIcon",
+		"remixicon": "RiSubscript"
+	},
+	"SuperscriptIcon": {
+		"tabler": "IconSuperscript",
+		"hugeicons": "SuperscriptIcon",
+		"phosphor": "TextSuperscriptIcon",
+		"remixicon": "RiSuperscript"
+	},
+	"ToggleLeftIcon": {
+		"tabler": "IconToggleLeft",
+		"hugeicons": "ToggleOffIcon",
+		"phosphor": "ToggleLeftIcon",
+		"remixicon": "RiToggleLine"
+	},
 	"TypeIcon": {
 		"tabler": "IconTypography",
 		"hugeicons": "TextFontIcon",
@@ -53,10 +119,22 @@
 		"phosphor": "ArrowUUpLeftIcon",
 		"remixicon": "RiArrowGoBackLine"
 	},
+	"UnlinkIcon": {
+		"tabler": "IconUnlink",
+		"hugeicons": "Unlink01Icon",
+		"phosphor": "LinkBreakIcon",
+		"remixicon": "RiLinkUnlink"
+	},
 	"UsersIcon": {
 		"tabler": "IconUsers",
 		"hugeicons": "UserMultipleIcon",
 		"phosphor": "UsersIcon",
 		"remixicon": "RiGroupLine"
+	},
+	"VideoIcon": {
+		"tabler": "IconVideo",
+		"hugeicons": "Video01Icon",
+		"phosphor": "VideoCameraIcon",
+		"remixicon": "RiVideoLine"
 	}
 }
