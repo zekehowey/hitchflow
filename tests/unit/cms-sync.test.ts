@@ -8,6 +8,7 @@ import { and, eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import * as schema from '../../src/lib/server/db/schema';
 import {
+	claimSync,
 	finishCollection,
 	refreshItems,
 	syncCollections,
@@ -22,20 +23,31 @@ import { createMockWebflow } from '../mock-webflow/mock';
 const WF_SITE = '6407f0b1a6d5cba5bd2a1e83';
 const SITE = 'site_local_1';
 
-function database() {
-	const sqlite = new DatabaseSync(':memory:');
-	sqlite.exec('PRAGMA foreign_keys = ON');
-	const dir = path.resolve(import.meta.dirname, '../../migrations');
-	for (const file of fs
-		.readdirSync(dir)
+const MIGRATIONS = path.resolve(import.meta.dirname, '../../migrations');
+const migrationFiles = () =>
+	fs
+		.readdirSync(MIGRATIONS)
 		.filter((f) => f.endsWith('.sql'))
-		.sort()) {
+		.sort();
+
+function migrate(sqlite: DatabaseSync, files: string[]) {
+	for (const file of files) {
 		for (const statement of fs
-			.readFileSync(path.join(dir, file), 'utf8')
+			.readFileSync(path.join(MIGRATIONS, file), 'utf8')
 			.split('--> statement-breakpoint')) {
 			if (statement.trim()) sqlite.exec(statement);
 		}
 	}
+}
+
+/** A database with every migration applied, or only those before `stopBefore`. */
+function database(stopBefore?: string) {
+	const sqlite = new DatabaseSync(':memory:');
+	sqlite.exec('PRAGMA foreign_keys = ON');
+	migrate(
+		sqlite,
+		migrationFiles().filter((f) => !stopBefore || f < stopBefore)
+	);
 	const db = drizzle(
 		async (sql, params, method) => {
 			const statement = sqlite.prepare(sql);
@@ -122,6 +134,9 @@ describe('CMS sync', () => {
 			.where(and(eq(schema.wfItems.collectionId, posts.id), eq(schema.wfItems.id, source.id)))
 			.get();
 		expect(row?.name).toBe(source.fieldData.name);
+		// Webflow labels every item with the primary locale's id; we store the primary locale as ''.
+		expect(source.cmsLocaleId).toMatch(/^1/);
+		expect(row?.localeId).toBe('');
 		expect(row?.fieldData).toEqual(source.fieldData);
 		expect(row && itemStatus(row)).toBe(itemStatus(source));
 	});
@@ -162,6 +177,44 @@ describe('CMS sync', () => {
 			.where(eq(schema.wfItems.collectionId, posts.id));
 		expect(rows.find((r) => r.id === edited.id)?.name).toBe('Edited in Webflow');
 		expect(rows.some((r) => r.id === deleted.id)).toBe(false);
+	});
+});
+
+describe('sync state', () => {
+	it('lets one sync run at a time, and replaces a stale one', async () => {
+		const ctx = await connected();
+		const t = new Date('2026-12-01T12:00:00Z');
+		expect(await claimSync(ctx.db, SITE, t)).toBe(true);
+		expect(await claimSync(ctx.db, SITE, new Date(t.getTime() + 60_000))).toBe(false);
+		// Still "running" 20 minutes later: the Workflow died, so a new sync may start.
+		expect(await claimSync(ctx.db, SITE, new Date(t.getTime() + 20 * 60_000))).toBe(true);
+		await ctx.db
+			.update(schema.syncState)
+			.set({ status: 'idle' })
+			.where(eq(schema.syncState.siteId, SITE));
+		expect(await claimSync(ctx.db, SITE, new Date(t.getTime() + 21 * 60_000))).toBe(true);
+		const state = await ctx.db.select().from(schema.syncState).get();
+		expect(state).toMatchObject({ status: 'running', itemsCopied: 0, collectionsDone: 0 });
+	});
+
+	it('repairs items copied under the primary locale id (migration 0003)', () => {
+		const { sqlite } = database('0003');
+		sqlite.exec(`
+			insert into sites (id, webflow_site_id, name, token_ciphertext, token_fingerprint, scopes, created_at, updated_at)
+				values ('s1', 'w1', 'Site', 'x', 'h', '[]', 0, 0);
+			insert into wf_collections (id, site_id, display_name, singular_name, slug, fields, item_count, synced_at)
+				values ('c1', 's1', 'Services', 'Service', 'services', '[]', 0, 0);
+			insert into wf_items (collection_id, id, cms_locale_id, site_id, name, slug, field_data, is_draft, is_archived, synced_at)
+				values ('c1', 'i1', '69c04a9ade621865df61b236', 's1', 'Stair Lift', 'stair-lift', '{}', 0, 0, 0),
+				       ('c1', 'i2', '69c04a9ade621865df61b236', 's1', 'Ramps', 'ramps', '{}', 0, 0, 0);
+		`);
+		migrate(
+			sqlite,
+			migrationFiles().filter((f) => f >= '0003')
+		);
+		const rows = sqlite.prepare('select cms_locale_id as locale from wf_items').all();
+		expect(rows.map((r) => r.locale)).toEqual(['', '']);
+		expect(sqlite.prepare('select item_count as n from wf_collections').get()).toEqual({ n: 2 });
 	});
 });
 

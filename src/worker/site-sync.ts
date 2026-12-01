@@ -9,7 +9,7 @@ import { eq } from 'drizzle-orm';
 import * as schema from '../lib/server/db/schema';
 import { clientForSite } from '../lib/server/webflow/access';
 import { finishCollection, syncCollections, syncItemsPage } from '../lib/server/cms/sync';
-import { cmsTopic, collectionTopic, setSyncState } from '../lib/server/cms/start';
+import { collectionTopic, setSyncState } from '../lib/server/cms/start';
 import { publish } from '../lib/server/realtime';
 
 const DEBOUNCE_MS = 5_000;
@@ -76,7 +76,10 @@ export class SiteSyncWorkflow extends WorkflowEntrypoint<Env, SiteSyncParams> {
 					status: 'running',
 					instanceId: event.instanceId,
 					startedAt: new Date(),
-					lastError: null
+					lastError: null,
+					collectionsTotal: 0,
+					collectionsDone: 0,
+					itemsCopied: 0
 				});
 				return Date.now();
 			});
@@ -86,14 +89,17 @@ export class SiteSyncWorkflow extends WorkflowEntrypoint<Env, SiteSyncParams> {
 				return syncCollections(db, await clientForSite(s), siteId, s.webflowSiteId);
 			});
 			await step.do('collections published', async () =>
-				publish(`site:${siteId}`, [cmsTopic(siteId)])
+				setSyncState(db, siteId, { collectionsTotal: collectionIds.length })
 			);
 
-			for (const collectionId of collectionIds) {
+			// Step results are replayed after a restart, so this running total stays exact.
+			let copied = 0;
+			for (const [index, collectionId] of collectionIds.entries()) {
 				let offset: number | null = 0;
 				while (offset !== null) {
 					const at: number = offset;
-					offset = await step.do(`items ${collectionId} @${at}`, retry, async () => {
+					const before = copied;
+					const page = await step.do(`items ${collectionId} @${at}`, retry, async () => {
 						const s = await site();
 						const result = await syncItemsPage(
 							db,
@@ -103,22 +109,27 @@ export class SiteSyncWorkflow extends WorkflowEntrypoint<Env, SiteSyncParams> {
 							at,
 							new Date(startedAt)
 						);
-						return result.next;
+						await setSyncState(db, siteId, { itemsCopied: before + result.count });
+						return { next: result.next, count: result.count };
 					});
+					copied += page.count;
+					offset = page.next;
 				}
 				await step.do(`finish ${collectionId}`, async () => {
 					await finishCollection(db, collectionId, new Date(startedAt));
-					await publish(`site:${siteId}`, [
-						collectionTopic(siteId, collectionId),
-						cmsTopic(siteId)
-					]);
+					await setSyncState(db, siteId, { collectionsDone: index + 1 });
+					await publish(`site:${siteId}`, [collectionTopic(siteId, collectionId)]);
 				});
 			}
 
 			await step.do('done', async () => {
-				await setSyncState(db, siteId, { status: 'idle', finishedAt: new Date(), lastError: null });
+				await setSyncState(db, siteId, {
+					status: 'idle',
+					finishedAt: new Date(),
+					lastError: null
+				});
 			});
-			return { collections: collectionIds.length };
+			return { collections: collectionIds.length, items: copied };
 		} catch (error) {
 			await step.do('record failure', async () => {
 				const message = error instanceof Error ? error.message : String(error);

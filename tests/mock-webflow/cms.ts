@@ -32,6 +32,8 @@ export interface MockCollection {
 	slug: string;
 	createdOn: string;
 	lastUpdated: string;
+	/** The site's primary CMS locale. Webflow puts it on every item, localized site or not. */
+	cmsLocaleId: string;
 	fields: MockField[];
 	items: MockItem[];
 }
@@ -92,6 +94,7 @@ function title(r: () => number, n = 3) {
 const day = (i: number) => new Date(Date.UTC(2026, 0, 1) + i * 86_400_000).toISOString();
 
 function makeItems(
+	cmsLocaleId: string,
 	count: number,
 	r: () => number,
 	fieldData: (i: number) => Record<string, unknown>,
@@ -106,7 +109,7 @@ function makeItems(
 		const updated = day(i + 20);
 		return {
 			id: hexId('7'),
-			cmsLocaleId: null,
+			cmsLocaleId,
 			createdOn: created,
 			lastUpdated: updated,
 			lastPublished: published ? day(i + 10) : null,
@@ -118,6 +121,7 @@ function makeItems(
 }
 
 function collection(
+	cmsLocaleId: string,
 	siteId: string,
 	displayName: string,
 	singularName: string,
@@ -126,6 +130,7 @@ function collection(
 	return {
 		id: hexId('c'),
 		siteId,
+		cmsLocaleId,
 		displayName,
 		singularName,
 		slug: slugify(displayName),
@@ -141,9 +146,11 @@ export function buildMockCms(siteIds: string[]): MockCollection[] {
 	const r = rng(42);
 	const out: MockCollection[] = [];
 	const [first, second] = siteIds;
+	const firstLocale = hexId('1');
+	const secondLocale = hexId('1');
 
 	if (first) {
-		const authors = collection(first, 'Authors', 'Author', [
+		const authors = collection(firstLocale, first, 'Authors', 'Author', [
 			...base(),
 			field('bio', 'Bio', 'PlainText'),
 			field('avatar', 'Avatar', 'Image'),
@@ -157,6 +164,7 @@ export function buildMockCms(siteIds: string[]): MockCollection[] {
 			'Linus Pauling'
 		];
 		authors.items = makeItems(
+			firstLocale,
 			5,
 			r,
 			(i) => ({
@@ -171,7 +179,7 @@ export function buildMockCms(siteIds: string[]): MockCollection[] {
 			(i) => people[i]
 		).map((item) => ({ ...item, isDraft: false, isArchived: false, lastPublished: day(5) }));
 
-		const categories = collection(first, 'Categories', 'Category', [
+		const categories = collection(firstLocale, first, 'Categories', 'Category', [
 			...base(),
 			field('color', 'Color', 'Color'),
 			field('description', 'Description', 'PlainText')
@@ -179,6 +187,7 @@ export function buildMockCms(siteIds: string[]): MockCollection[] {
 		const cats = ['Design', 'Engineering', 'Marketing', 'Company', 'Customers', 'Guides'];
 		const palette = ['#e11d48', '#2563eb', '#16a34a', '#d97706', '#7c3aed', '#0891b2'];
 		categories.items = makeItems(
+			firstLocale,
 			6,
 			r,
 			(i) => ({ color: palette[i], description: `Posts about ${cats[i].toLowerCase()}.` }),
@@ -190,7 +199,7 @@ export function buildMockCms(siteIds: string[]): MockCollection[] {
 			{ id: hexId('o'), name: 'Writing' },
 			{ id: hexId('o'), name: 'Ready' }
 		];
-		const posts = collection(first, 'Blog Posts', 'Blog Post', [
+		const posts = collection(firstLocale, first, 'Blog Posts', 'Blog Post', [
 			...base(),
 			field('summary', 'Summary', 'PlainText', { helpText: 'One or two sentences for listings.' }),
 			field('body', 'Body', 'RichText'),
@@ -212,6 +221,7 @@ export function buildMockCms(siteIds: string[]): MockCollection[] {
 			field('attachment', 'Attachment', 'File')
 		]);
 		posts.items = makeItems(
+			firstLocale,
 			120,
 			r,
 			(i) => ({
@@ -238,13 +248,14 @@ export function buildMockCms(siteIds: string[]): MockCollection[] {
 	}
 
 	if (second) {
-		const team = collection(second, 'Team Members', 'Team Member', [
+		const team = collection(secondLocale, second, 'Team Members', 'Team Member', [
 			...base(),
 			field('role', 'Role', 'PlainText'),
 			field('photo', 'Photo', 'Image'),
 			field('bio', 'Bio', 'RichText')
 		]);
 		team.items = makeItems(
+			secondLocale,
 			8,
 			r,
 			(i) => ({
@@ -254,13 +265,14 @@ export function buildMockCms(siteIds: string[]): MockCollection[] {
 			}),
 			(i) => `Team member ${i + 1}`
 		);
-		const studies = collection(second, 'Case Studies', 'Case Study', [
+		const studies = collection(secondLocale, second, 'Case Studies', 'Case Study', [
 			...base(),
 			field('client', 'Client', 'PlainText', { isRequired: true }),
 			field('result', 'Result', 'PlainText'),
 			field('story', 'Story', 'RichText')
 		]);
 		studies.items = makeItems(
+			secondLocale,
 			12,
 			r,
 			(i) => ({
@@ -308,7 +320,7 @@ export const cmsOps = {
 		return entries.map((entry) => {
 			const item: MockItem = {
 				id: hexId('7'),
-				cmsLocaleId: null,
+				cmsLocaleId: c.cmsLocaleId,
 				createdOn: now,
 				lastUpdated: now,
 				lastPublished: null,

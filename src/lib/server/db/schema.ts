@@ -199,7 +199,10 @@ export const wfItems = sqliteTable(
 			.references(() => wfCollections.id, { onDelete: 'cascade' }),
 		/** Webflow's item id (shared by an item's locale variants). */
 		id: text('id').notNull(),
-		/** '' for the primary locale on sites without localization. */
+		/**
+		 * '' for the site's primary locale, which is all the sync copies today. Webflow sends the
+		 * primary locale's own id on every item, even on sites without localization.
+		 */
 		localeId: text('cms_locale_id').notNull().default(''),
 		siteId: text('site_id').notNull(),
 		name: text('name').notNull(),
@@ -227,7 +230,11 @@ export const syncState = sqliteTable('sync_state', {
 	instanceId: text('instance_id'),
 	startedAt: integer('started_at', { mode: 'timestamp_ms' }),
 	finishedAt: integer('finished_at', { mode: 'timestamp_ms' }),
-	lastError: text('last_error')
+	lastError: text('last_error'),
+	/** Progress of the running sync, shown while it copies. */
+	collectionsTotal: integer('collections_total').notNull().default(0),
+	collectionsDone: integer('collections_done').notNull().default(0),
+	itemsCopied: integer('items_copied').notNull().default(0)
 });
 
 export type User = typeof users.$inferSelect;
