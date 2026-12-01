@@ -1,12 +1,13 @@
 import { fromBase64Url, safeEqual, toBase64Url } from '../crypto';
 
 /**
- * PBKDF2-HMAC-SHA256 via WebCrypto (OWASP 2023 recommends 600,000 iterations). The iteration
- * count is stored with each hash, so it can be raised later and old hashes still verify.
- * A pepper derived from APP_SECRET is mixed in, so a leaked database alone is not enough to
- * attack the hashes offline.
+ * PBKDF2-HMAC-SHA256 via WebCrypto. Cloudflare's production runtime rejects more than 100,000
+ * iterations (local workerd does not), so that is the maximum. A pepper derived from
+ * APP_SECRET is mixed in, so a leaked database alone is not enough to attack the hashes
+ * offline. The iteration count is stored with each hash, so it can change later and old
+ * hashes still verify.
  */
-export const PBKDF2_ITERATIONS = 600_000;
+export const PBKDF2_ITERATIONS = 100_000;
 
 async function derive(
 	password: string,

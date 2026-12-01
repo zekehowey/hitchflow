@@ -48,13 +48,6 @@
 			>
 				<Field.Group>
 					<Field.Field>
-						<Field.Label for="setupKey">Setup key</Field.Label>
-						<Input id="setupKey" name="setupKey" type="password" autocomplete="off" required />
-						<Field.Description>
-							The APP_SECRET value you entered when you deployed.
-						</Field.Description>
-					</Field.Field>
-					<Field.Field>
 						<Field.Label for="name">Your name</Field.Label>
 						<Input id="name" name="name" autocomplete="name" value={form?.name ?? ''} required />
 					</Field.Field>

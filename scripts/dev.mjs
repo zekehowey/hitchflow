@@ -69,7 +69,7 @@ export function writeDevConfigs() {
 			devVars,
 			`# Local development secrets. Not committed.\nAPP_SECRET=${secret}\n`
 		);
-		console.log(`Created .dev.vars with a random APP_SECRET (use it as the setup key): ${secret}`);
+		console.log(`Created .dev.vars with a random APP_SECRET.`);
 	}
 	fs.copyFileSync(devVars, path.join(devDir, '.dev.vars'));
 }

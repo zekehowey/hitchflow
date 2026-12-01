@@ -6,7 +6,7 @@ Dates are from 1 December 2026.
 | #   | Question                                                                       | Result                                                                    |
 | --- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
 | 1   | Can Durable Objects, a Workflow and cron live in the same Worker as SvelteKit? | **Yes** (with a post-build wrapper)                                       |
-| 2   | Is password hashing affordable in a Worker?                                    | **Yes** on the paid plan: ~100 ms CPU                                     |
+| 2   | Is password hashing affordable in a Worker?                                    | **Yes**, at 100k iterations (production cap): ~17 ms CPU                  |
 | 3   | Can the white-label style be switched at runtime?                              | **Yes**: vendored style-neutral components                                |
 | 4   | Does Webflow's rate limit need special handling?                               | **Yes**: fixed one-minute windows, now modelled                           |
 | 5   | Can a Worker proxy real Webflow sites into a sandboxed iframe for commenting?  | See below                                                                 |
@@ -44,7 +44,9 @@ PBKDF2-SHA256 via WebCrypto in local workerd:
 | 600,000 (OWASP 2023) | ~102 ms  |
 
 Far over the free plan's 10 ms limit, comfortably inside the paid plan's 30 s default. Hitchflow
-uses 600,000 iterations and stores the count with each hash.
+first used 600,000 iterations, which failed on the first real deploy: Cloudflare's production
+runtime rejects PBKDF2 above 100,000 iterations, while local workerd has no such cap. It now uses
+100,000 (about 17 ms) plus a pepper derived from `APP_SECRET`, and stores the count with each hash.
 
 ## 3. Runtime-switchable design system
 
