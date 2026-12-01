@@ -70,3 +70,26 @@ export function canChangeDeploymentRole(
 	if (target.role === 'owner' && next !== 'owner' && ownerCount <= 1) return false;
 	return true;
 }
+
+export interface CmsAccess {
+	/** Change fields, create items, archive and restore. */
+	edit: boolean;
+	/** Publish and unpublish items on the live site. */
+	publish: boolean;
+	/** Delete items for good. */
+	delete: boolean;
+}
+
+/**
+ * CMS rights by role, until per-collection and per-field rules arrive with the permission
+ * engine: editors edit and publish, site managers and admins can also delete, reviewers and
+ * viewers only read.
+ */
+export function cmsAccess(
+	deploymentRole: DeploymentRole,
+	siteRole: SiteRole | 'admin' | null | undefined
+): CmsAccess {
+	const manager = isAdminRole(deploymentRole) || siteRole === 'admin' || siteRole === 'manager';
+	const editor = manager || siteRole === 'editor';
+	return { edit: editor, publish: editor, delete: manager };
+}

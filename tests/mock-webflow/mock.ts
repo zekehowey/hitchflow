@@ -131,6 +131,12 @@ export function createMockWebflow(options: MockOptions = {}) {
 	const tokens = options.tokens ?? {};
 	const sites = new Map((options.sites ?? []).map((s) => [s.id, s]));
 	const collections = new Map((options.cms ?? []).map((c) => [c.id, c]));
+	/** Uploaded assets: created by POST /sites/{id}/assets, filled by the "S3" upload. */
+	const assets = new Map<
+		string,
+		{ siteId: string; fileName: string; fileHash: string; bytes?: Uint8Array<ArrayBuffer>; contentType?: string }
+	>();
+	let assetCounter = 0;
 	const usage = new Map<string, { windowStart: number; count: number }>();
 	const log: { method: string; path: string; status: number }[] = [];
 
@@ -174,6 +180,43 @@ export function createMockWebflow(options: MockOptions = {}) {
 		grant: MockToken,
 		headers: Record<string, string>
 	): Promise<Response | null> {
+		if (template === '/sites/{site_id}/assets' && request.method === 'POST') {
+			const body = (await request.json()) as { fileName?: string; fileHash?: string };
+			if (!body.fileName || !/^[a-f0-9]{32}$/.test(body.fileHash ?? '')) {
+				return error(400, 'validation_error', 'fileName and an MD5 fileHash are required', headers);
+			}
+			const id = `a${String(++assetCounter).padStart(23, '0')}`;
+			assets.set(id, { siteId: params.site_id, fileName: body.fileName, fileHash: body.fileHash! });
+			const hostedUrl = `${url.origin}/mock-assets/${id}/${encodeURIComponent(body.fileName)}`;
+			return json(
+				200,
+				{
+					id,
+					contentType: 'application/octet-stream',
+					parentFolder: null,
+					uploadUrl: `${url.origin}/s3-upload/${id}`,
+					uploadDetails: {
+						acl: 'public-read',
+						bucket: 'mock-bucket',
+						key: `${params.site_id}/${id}_${body.fileName}`,
+						Policy: 'mock-policy',
+						'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
+						'X-Amz-Credential': 'mock',
+						'X-Amz-Date': '20260101T000000Z',
+						'X-Amz-Signature': 'mock',
+						success_action_status: '201',
+						'content-type': 'application/octet-stream',
+						'Cache-Control': 'max-age=31536000, must-revalidate'
+					},
+					assetUrl: hostedUrl,
+					hostedUrl,
+					originalFileName: body.fileName,
+					createdOn: new Date().toISOString(),
+					lastUpdated: new Date().toISOString()
+				},
+				headers
+			);
+		}
 		if (template === '/sites/{site_id}/collections' && request.method === 'GET') {
 			const list = [...collections.values()].filter((c) => c.siteId === params.site_id);
 			return json(200, { collections: list.map(summary) }, headers);
@@ -255,8 +298,34 @@ export function createMockWebflow(options: MockOptions = {}) {
 		return null;
 	}
 
+	/** Stands in for Webflow's S3 bucket and CDN. */
+	async function handleStorage(request: Request, url: URL): Promise<Response | null> {
+		const upload = url.pathname.match(/^\/s3-upload\/([^/]+)$/);
+		if (upload && request.method === 'POST') {
+			const asset = assets.get(upload[1]);
+			if (!asset) return new Response('NoSuchUpload', { status: 404 });
+			const form = await request.formData();
+			const file = form.get('file');
+			if (!(file instanceof Blob)) return new Response('Missing file', { status: 400 });
+			asset.bytes = new Uint8Array(await file.arrayBuffer());
+			asset.contentType = file.type || 'application/octet-stream';
+			return new Response(null, { status: 201 });
+		}
+		const hosted = url.pathname.match(/^\/mock-assets\/([^/]+)\//);
+		if (hosted && request.method === 'GET') {
+			const asset = assets.get(hosted[1]);
+			if (!asset?.bytes) return new Response('Not found', { status: 404 });
+			return new Response(asset.bytes, {
+				headers: { 'content-type': asset.contentType ?? 'application/octet-stream' }
+			});
+		}
+		return null;
+	}
+
 	async function handle(request: Request): Promise<Response> {
 		const url = new URL(request.url);
+		const storage = await handleStorage(request, url);
+		if (storage) return storage;
 		const path = url.pathname.replace(/^\/v2/, '');
 		const token = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
 		const grant = tokens[token];
@@ -354,6 +423,7 @@ export function createMockWebflow(options: MockOptions = {}) {
 		log,
 		sites,
 		collections,
+		assets,
 		async fetch(input: RequestInfo | URL, init?: RequestInit) {
 			const request = input instanceof Request ? input : new Request(input, init);
 			const response = await handle(request);

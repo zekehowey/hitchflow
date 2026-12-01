@@ -16,5 +16,15 @@ export const AUDIT_LABELS: Record<string, string> = {
 	'user.enable': 'Re-enabled an account',
 	'user.remove': 'Removed an account',
 	'user.password': 'Changed their password',
-	'signin.locked': 'Sign-in temporarily locked'
+	'signin.locked': 'Sign-in temporarily locked',
+	'cms.sync': 'Synced the CMS from Webflow',
+	'cms.item.update': 'Edited a CMS item',
+	'cms.item.create': 'Created a CMS item',
+	'cms.item.publish': 'Published CMS items',
+	'cms.item.unpublish': 'Unpublished CMS items',
+	'cms.item.archive': 'Archived CMS items',
+	'cms.item.unarchive': 'Restored archived CMS items',
+	'cms.item.draft': 'Set CMS items to draft',
+	'cms.item.ready': 'Queued CMS items to publish',
+	'cms.item.delete': 'Deleted CMS items'
 };

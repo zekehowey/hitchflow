@@ -242,3 +242,4 @@ export type WfCollection = typeof wfCollections.$inferSelect;
 export type WfItem = typeof wfItems.$inferSelect;
 export type Invite = typeof invites.$inferSelect;
 export type Site = typeof sites.$inferSelect;
+export type SiteMember = typeof siteMembers.$inferSelect;

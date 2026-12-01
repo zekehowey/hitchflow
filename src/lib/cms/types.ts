@@ -34,15 +34,25 @@ export interface CmsField {
 
 export type ItemStatus = 'published' | 'changes' | 'draft' | 'queued' | 'archived';
 
-/** Webflow's status rules (see "Publishing with the CMS API"). */
+/** Saved this long after the last publish means the item has changes waiting to go live. */
+const PUBLISH_SLACK_MS = 1000;
+
+/**
+ * Webflow's status rules (see "Publishing with the CMS API"): a published item saved as a draft
+ * holds its changes back ("Changes in draft"); one saved with `isDraft: false` is queued to go
+ * live with the next site publish, like a never-published item that isn't a draft.
+ */
 export function itemStatus(item: {
 	isArchived: boolean;
 	isDraft: boolean;
 	lastPublished: string | null;
+	lastUpdated?: string | null;
 }): ItemStatus {
 	if (item.isArchived) return 'archived';
-	if (item.lastPublished) return item.isDraft ? 'changes' : 'published';
-	return item.isDraft ? 'draft' : 'queued';
+	if (!item.lastPublished) return item.isDraft ? 'draft' : 'queued';
+	if (item.isDraft) return 'changes';
+	const updated = item.lastUpdated ? Date.parse(item.lastUpdated) : 0;
+	return updated > Date.parse(item.lastPublished) + PUBLISH_SLACK_MS ? 'queued' : 'published';
 }
 
 export const STATUS_LABELS: Record<ItemStatus, string> = {

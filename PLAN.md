@@ -305,6 +305,18 @@ Page tree with folders, drafts and archived state. Per-page editor for title, sl
 
 Forms list, a submissions inbox per form with search, CSV export, delete, and hidden-field editing. New submissions arrive by webhook and raise a notification.
 
+**File uploads without a paid site plan.** Webflow only accepts file upload fields on paid site plans. Hitchflow can take the uploads instead:
+- A small script, added once to the site's custom code (Hitchflow shows the snippet and checks it is installed), turns file inputs marked with `data-hitchflow-upload` into upload buttons.
+- Files go straight to the deployment's R2 bucket through short-lived signed upload URLs from the Worker. The form then submits a hidden field holding links to the files, so the submission reaches Webflow, its notification emails and any integrations as normal.
+- The Forms inbox shows the files inline, with download, preview and delete.
+- Protection:
+  - Cloudflare Turnstile on upload;
+  - per-form size and type limits (allow-listed MIME types, checked against file signatures);
+  - per-site and per-IP rate limits in a Durable Object;
+  - unguessable links whose downloads require a signature or a signed-in user;
+  - a retention setting that deletes files after N days.
+- Files nobody submitted (uploaded, then the form was abandoned) are deleted by the cron after a day.
+
 ### 6.5 Review tool
 
 **Canvases.** A review project points at a connected site's staging or live domain. Image and PDF canvases come later.
