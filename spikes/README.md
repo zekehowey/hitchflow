@@ -78,7 +78,59 @@ cover pacing 25 requests against a 10/min limit with no 429s, and `Retry-After` 
 
 ## 5. Review proxy fidelity
 
-_Results pending._
+`spikes/review-proxy/worker.ts` is a ~150-line prototype of the review canvas proxy: it fetches a
+page from an allowed host, strips framing headers (`X-Frame-Options`, CSP), rewrites same-site
+URLs in HTML and CSS with `HTMLRewriter` so navigation stays inside `/_r/<host>/…`, and injects a
+shim first in `<head>`. The page is shown in an iframe sandboxed **without** `allow-same-origin`
+(an opaque origin, so site scripts can never act as the signed-in user); the shim supplies
+in-memory `localStorage`, `sessionStorage` and `document.cookie`, which otherwise throw there.
+`run.cjs` screenshots each site directly and through the proxy at 1280×800.
+
+Framing is not optional: 4 of the 6 production sites checked send `X-Frame-Options: SAMEORIGIN`
+and `frame-ancestors 'self'`, so a plain iframe would be blank.
+
+| Site         | Renders              | Pixel diff* | Script errors direct → proxied | Internal link stays proxied          |
+| ------------ | -------------------- | ----------- | ------------------------------ | ------------------------------------ |
+| webflow.com  | ✅                   | 16.8%       | 0 → 2                          | ✅                                   |
+| jasper.ai    | ✅ (load event late) | 11.2%       | 1 → 10                         | ✅                                   |
+| relume.ai    | ✅                   | 1.5%        | 0 → 0                          | ❌ (link into their non-Webflow app) |
+| finsweet.com | ✅                   | 4.1%        | 1 → 3                          | ✅                                   |
+| lattice.com  | ✅                   | 3.5%        | 0 → 2                          | ✅                                   |
+| flowbase.co  | ✅                   | 0.0%        | 0 → 2                          | ✅                                   |
+| mural.co     | ✅                   | 0.0%        | 2 → 2                          | (no suitable link)                   |
+
+\* Share of pixels that differ noticeably. On inspection the larger numbers are not rendering
+defects: auto-scrolling carousels caught at a different moment, an A/B-tested header button, and
+cookie banners that do not appear in the sandbox.
+
+What the errors are:
+
+- **Consent managers** (Transcend and similar) refuse to run on an unknown domain. That is
+  welcome: no cookie banners over the page while reviewing.
+- **Scripts reaching for `window.top` / `parent`**, blocked by the sandbox. Harmless.
+- **Jasper:** a smooth-scrolling library failed to initialise (`Lenis is not defined`) and the
+  `load` event took over 45 s because of a slow third-party resource. The page still looked
+  right. The review agent must start on `DOMContentLoaded` rather than `load`.
+
+Problems found and fixed in the prototype:
+
+- `www.` → apex redirects (and the reverse) left the proxy and hit the framing block. The real
+  allowlist will be the site's domains from Webflow's API plus its `webflow.io` subdomain, with
+  `www` and apex treated as one site.
+
+Problems to handle in phase 4:
+
+- **Client-side routers.** Relume's `/app` is a separate single-page app whose router rewrote
+  the URL to `/app/_r/…`. Plain Webflow pages do not do this, but the planned
+  `history`/`location` shim is needed for sites that embed such apps.
+- **Failed requests** (6–118 per site, most on flowbase.co) are not yet broken down; none
+  changed what rendered. Expected causes are analytics beacons and requests that rely on cookies.
+- **HTMLRewriter is workerd-only**, so the proxy lives in `src/worker/`; Vite forwards `/_r/*`
+  to the runtime Worker in dev.
+
+**Verdict:** the zero-install proxy approach is viable for Webflow sites. Embed mode stays a
+phase 6 fallback for password-protected pages and sites with unusual scripts; it does not need
+to move earlier.
 
 ## 6. Deploy
 

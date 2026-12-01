@@ -19,7 +19,7 @@ for r in results:
     ia, ib = Image.open(a).convert("RGB"), Image.open(b).convert("RGB")
     w, h = min(ia.width, ib.width), min(ia.height, ib.height)
     diff = ImageChops.difference(ia.crop((0, 0, w, h)), ib.crop((0, 0, w, h))).convert("L")
-    changed = sum(1 for p in diff.getdata() if p > 40)
+    changed = sum(diff.histogram()[41:])  # pixels whose difference exceeds 40
     r["diffPct"] = round(100 * changed / (w * h), 1)
 (out / "results.json").write_text(json.dumps(results, indent=2))
 for r in results:

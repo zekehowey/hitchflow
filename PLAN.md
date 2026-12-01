@@ -442,6 +442,8 @@ Changed in the plan as a result:
 - The review proxy runs in `src/worker/` because `HTMLRewriter` is workerd-only; allowlists treat a site's `www` and apex hosts as one site.
 - Generated OpenAPI types (2 MB per spec) are replaced by lean hand-written types with contract tests.
 
+- The review proxy was prototyped against seven production Webflow sites (all render through a sandboxed iframe); results and the fixes it needs are in `spikes/README.md`.
+
 Still open (need a real account or token): a real Deploy-button run, site-token webhook secrets, and the rich text round trip. Details in `spikes/README.md`.
 
 ---
@@ -453,7 +455,7 @@ These are settled in phase 0, before feature work depends on them.
 | Risk | Spike | Fallback |
 | --- | --- | --- |
 | ~~Password hashing exceeds the CPU limit~~ | **Done.** 600k-iteration PBKDF2 costs about 100 ms CPU in workerd: fine on the paid plan | n/a |
-| The sandboxed proxy breaks real Webflow sites (interactions, sliders, Lottie, third-party scripts) | Proxy five varied production Webflow sites and score rendering fidelity | Embed mode moves earlier; per-project script blocklist |
+| ~~The sandboxed proxy breaks real Webflow sites~~ | **Done.** 7 of 7 production Webflow sites render faithfully in an opaque-origin sandbox with storage shims; same-site navigation stays proxied. Needed: www/apex as one site, start the agent on DOMContentLoaded, a `history` shim for embedded single-page apps | Embed mode stays a phase 6 fallback |
 | ~~SvelteKit adapter and Durable Object or Workflow exports~~ | **Done.** Wrapper entry works under `wrangler dev` on the production build (DO RPC, Workflow instances completing, alarm-started Workflow, cron); dev mode works via the sibling runtime Worker | n/a |
 | Deploy button does not provision everything in `wrangler.jsonc` | **Open:** needs a public repo and a Cloudflare account. Config follows Cloudflare's own templates (placeholder IDs, migrations in the deploy script) | First-run wizard creates missing resources through documented manual steps |
 | Site-token webhooks: creation and `secretKey` behaviour differs from the docs | Register each trigger type with a real site token | Polling reconciliation only, at a slower refresh rate |
