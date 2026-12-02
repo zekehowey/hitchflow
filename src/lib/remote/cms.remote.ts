@@ -3,18 +3,14 @@
 // and, from the next PR, by our own writes and Webflow webhooks.
 import { command, query, getRequestEvent } from '$app/server';
 import { error } from '@sveltejs/kit';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
 import * as v from 'valibot';
 import {
 	canCms,
 	collectionRights,
 	collectionRule,
 	fieldMode,
-	richTextViolations,
 	type CmsAction,
-	type CollectionRule,
-	type FieldMode,
-	type Policy,
 	mayApprove,
 	mayRequest,
 	type RequestKind
@@ -29,11 +25,21 @@ import { refreshItems } from '#lib/server/cms/sync.js';
 import { changedFields, recordRevision } from '#lib/server/cms/history.js';
 import { newId } from '#lib/server/crypto.js';
 import { applyItemAction, createItem as create, saveItem as save } from '#lib/server/cms/write.js';
-import { clientForSite } from '#lib/server/webflow/access.js';
-import { WebflowApiError } from '#lib/server/webflow/client.js';
 import { topics } from '#lib/realtime/protocol.js';
 import { notify } from '#lib/server/notifications.js';
 import { siteUsers } from '#lib/server/site-users.js';
+import {
+	STATUSES,
+	announce,
+	checkFields,
+	checkRichText,
+	explain,
+	requireInScope,
+	statusWhere,
+	stripHidden,
+	visibleCollection,
+	writer
+} from '#lib/server/cms/guard.js';
 
 const REQUEST_VERB: Record<RequestKind, string> = {
 	edit: 'edit',
@@ -140,33 +146,6 @@ export const listCollections = query(Id, async (siteId) => {
 	};
 });
 
-/** A collection the person may see, with their rule for it and the fields they may see. */
-async function visibleCollection(policy: Policy, siteId: string, collectionId: string) {
-	const collection = await loadCollection(siteId, collectionId);
-	const decision = canCms(policy, 'view', collectionId, collection.displayName);
-	if (!decision.ok) error(404, 'Collection not found.');
-	const rule = collectionRule(policy, collectionId);
-	const modes: Record<string, FieldMode> = {};
-	for (const f of collection.fields) modes[f.slug] = fieldMode(rule, f.slug);
-	const fields = collection.fields.filter((f) => modes[f.slug] !== 'hidden');
-	return { collection, rule, fields, modes };
-}
-
-/** Field data without the fields this person may not see. */
-function stripHidden(data: Record<string, unknown>, modes: Record<string, FieldMode>) {
-	return Object.fromEntries(Object.entries(data).filter(([slug]) => modes[slug] !== 'hidden'));
-}
-
-async function loadCollection(siteId: string, collectionId: string) {
-	const collection = await db()
-		.select()
-		.from(schema.wfCollections)
-		.where(and(eq(schema.wfCollections.id, collectionId), eq(schema.wfCollections.siteId, siteId)))
-		.get();
-	if (!collection) error(404, 'Collection not found.');
-	return collection;
-}
-
 /** A collection's fields, for the new-item form. */
 export const getCollection = query(
 	v.object({ siteId: Id, collectionId: Id }),
@@ -184,29 +163,10 @@ export const getCollection = query(
 	}
 );
 
-const STATUSES = ['published', 'changes', 'draft', 'queued', 'archived'] as const;
 const SORTS = ['name', 'updated', 'published', 'created'] as const;
 const ITEMS_PER_PAGE = 50;
 
 const t = schema.wfItems;
-// Mirrors itemStatus() in #lib/cms/types.
-const savedSincePublish = sql`julianday(${t.lastUpdated}) > julianday(${t.lastPublished}) + 1.0 / 86400`;
-const statusWhere: Record<ItemStatus, SQL> = {
-	archived: eq(t.isArchived, true),
-	published: and(
-		eq(t.isArchived, false),
-		isNotNull(t.lastPublished),
-		eq(t.isDraft, false),
-		sql`not (${savedSincePublish})`
-	)!,
-	changes: and(eq(t.isArchived, false), isNotNull(t.lastPublished), eq(t.isDraft, true))!,
-	draft: and(eq(t.isArchived, false), isNull(t.lastPublished), eq(t.isDraft, true))!,
-	queued: and(
-		eq(t.isArchived, false),
-		eq(t.isDraft, false),
-		or(isNull(t.lastPublished), savedSincePublish)
-	)!
-};
 const sortColumn = {
 	name: sql`${t.name} collate nocase`,
 	updated: t.lastUpdated,
@@ -414,37 +374,6 @@ export const searchItems = query(
 
 // ------------------------------------------------------------------------------ writing
 
-/** Turns a Webflow error into a message for the person who clicked. */
-function explain(e: unknown): never {
-	if (e instanceof WebflowApiError) {
-		if (e.isAuthError) error(400, "Webflow rejected this site's token. Reconnect the site.");
-		if (e.isForbidden) {
-			error(403, "This site's Webflow token can't write to the CMS. Reconnect it with cms:write.");
-		}
-		if (e.status === 429) error(429, 'Webflow is busy for this site. Try again in a moment.');
-		const details = (e.details ?? [])
-			.map((d) =>
-				d && typeof d === 'object'
-					? [(d as { param?: string }).param, (d as { description?: string }).description]
-							.filter(Boolean)
-							.join(': ')
-					: String(d)
-			)
-			.filter(Boolean);
-		error(e.status >= 500 ? 502 : 400, `Webflow said: ${[e.message, ...details].join(' — ')}`);
-	}
-	throw e;
-}
-
-/** Loads what a write needs, after checking the person's role allows `need` on the collection. */
-async function writer(siteId: string, collectionId: string, need: CmsAction) {
-	const access = await requireSite(siteId);
-	const { collection, rule, modes } = await visibleCollection(access.policy, siteId, collectionId);
-	const decision = canCms(access.policy, need, collectionId, collection.displayName);
-	if (!decision.ok) error(403, decision.reason);
-	return { ...access, collection, rule, modes, client: await clientForSite(access.site) };
-}
-
 /** Stores a change for approval instead of writing it to Webflow. */
 async function requestChange(entry: {
 	siteId: string;
@@ -509,79 +438,6 @@ async function requestChange(entry: {
 		origin: getRequestEvent().url.origin
 	});
 	return id;
-}
-
-/** Refuses items outside the person's item scope (e.g. someone else's, for "own items" roles). */
-async function requireInScope(
-	rule: CollectionRule,
-	userId: string,
-	collectionId: string,
-	ids: string[]
-) {
-	const scope = itemScopeSql(rule, userId);
-	if (!scope) return;
-	const rows = await db()
-		.select({ id: t.id })
-		.from(t)
-		.where(and(eq(t.collectionId, collectionId), eq(t.localeId, ''), inArray(t.id, ids), scope));
-	if (rows.length !== new Set(ids).size) {
-		error(
-			403,
-			'Your role can only change some items in this collection, and this is not one of them.'
-		);
-	}
-}
-
-/** Only fields the collection lets people edit and this person's role makes editable. */
-function checkFields(
-	fields: CmsField[],
-	modes: Record<string, FieldMode>,
-	data: Record<string, unknown>
-) {
-	const editable = new Set(
-		fields.filter((f) => f.isEditable && modes[f.slug] === 'edit').map((f) => f.slug)
-	);
-	const refused = Object.keys(data).filter((slug) => !editable.has(slug));
-	if (refused.length) {
-		const names = refused.map((slug) => fields.find((f) => f.slug === slug)?.displayName ?? slug);
-		error(403, `Your role can't change ${names.join(', ')}.`);
-	}
-}
-
-/** Refuses rich text that adds formatting the role does not allow (what was there may stay). */
-function checkRichText(
-	fields: CmsField[],
-	rule: CollectionRule,
-	data: Record<string, unknown>,
-	base: Record<string, unknown>
-) {
-	for (const field of fields.filter((f) => f.type === 'RichText' && f.slug in data)) {
-		const html = (v: unknown) => (typeof v === 'string' ? v : '');
-		const now = richTextViolations(html(data[field.slug]), rule.richText);
-		const before = richTextViolations(html(base[field.slug]), rule.richText);
-		for (const kind of ['headings', 'images', 'embeds'] as const) {
-			if (now[kind] > before[kind]) {
-				error(403, `Your role can't add ${kind} to ${field.displayName}.`);
-			}
-		}
-	}
-}
-
-async function announce(
-	siteId: string,
-	collectionId: string,
-	itemIds: string[],
-	by: string,
-	counts = false
-) {
-	await publish(
-		`site:${siteId}`,
-		[
-			...itemIds.map((id) => topics.item(siteId, collectionId, id)),
-			...(counts ? [topics.cms(siteId)] : [])
-		],
-		by
-	);
 }
 
 const FieldData = v.record(v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]{1,100}$/)), v.unknown());

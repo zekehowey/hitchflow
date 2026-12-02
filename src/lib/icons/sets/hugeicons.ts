@@ -69,6 +69,7 @@ import { SquareLock02Icon } from '@hugeicons/core-free-icons';
 import { SubscriptIcon } from '@hugeicons/core-free-icons';
 import { SunIcon } from '@hugeicons/core-free-icons';
 import { SuperscriptIcon } from '@hugeicons/core-free-icons';
+import { TableIcon } from '@hugeicons/core-free-icons';
 import { Tablet01Icon } from '@hugeicons/core-free-icons';
 import { TextBoldIcon } from '@hugeicons/core-free-icons';
 import { TextFontIcon } from '@hugeicons/core-free-icons';
@@ -158,6 +159,7 @@ export default {
 	SubscriptIcon: SubscriptIcon,
 	SunIcon: SunIcon,
 	SuperscriptIcon: SuperscriptIcon,
+	TableIcon: TableIcon,
 	TabletIcon: Tablet01Icon,
 	ToggleLeftIcon: ToggleOffIcon,
 	Trash2Icon: Delete02Icon,
