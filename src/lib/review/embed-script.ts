@@ -40,7 +40,8 @@ function mount(){if(frame&&frame.isConnected)return;
 addEventListener('message',function(e){if(!frame||e.source!==frame.contentWindow||e.origin!==APP)return;var m=e.data;if(!m||m.source!=='hitchflow-app')return;
   if(m.type==='panel'){st.open=!!m.open;save();layout(st.open)}
   else if(m.type==='exit'){st=null;save();location.reload()}
-  else if(m.type==='navigate'&&typeof m.path==='string'&&/^\\/(?!\\/)/.test(m.path)){if(typeof m.thread==='string')st.thread=m.thread;save();location.assign(m.path)}
+  else if(m.type==='navigate'&&typeof m.path==='string'){var u;try{u=new URL(m.path,location.href)}catch(x){return}
+    if(u.origin!==location.origin)return;if(typeof m.thread==='string')st.thread=m.thread;save();location.assign(u.pathname+u.search+u.hash)}
 });
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();
 (${agent})(function(){return frame&&frame.contentWindow});

@@ -11,6 +11,7 @@ import { drizzle } from 'drizzle-orm/d1';
 import * as schema from '../lib/server/db/schema';
 import { newId, sha256 } from '../lib/server/crypto';
 import { hit, limited } from '../lib/server/throttle';
+import { readCapped, readCappedText } from '../lib/server/body';
 import { publish } from '../lib/server/realtime';
 import { topics } from '../lib/realtime/protocol';
 import { uploadScript } from '../lib/forms/upload-script';
@@ -141,7 +142,9 @@ export async function handleFormUploads(request: Request, env: Env): Promise<Res
 	const ipHash = ip ? (await sha256(`${site.id}:${ip}`)).slice(0, 24) : null;
 
 	if (action === 'sign' && request.method === 'POST') {
-		const input = (await request.json().catch(() => null)) as {
+		const input = (await readCappedText(request, 16 * 1024)
+			.then((text): unknown => (text ? JSON.parse(text) : null))
+			.catch(() => null)) as {
 			name?: unknown;
 			type?: unknown;
 			size?: unknown;
@@ -208,8 +211,9 @@ export async function handleFormUploads(request: Request, env: Env): Promise<Res
 			.where(and(eq(schema.formUploads.id, id), eq(schema.formUploads.siteId, site.id)))
 			.get();
 		if (!row || row.status !== 'pending') return json(409, { message: 'Already uploaded.' }, cors);
-		const bytes = new Uint8Array(await request.arrayBuffer());
-		if (bytes.length !== row.size) {
+		// Read no more than was announced: a longer body is refused without buffering it.
+		const bytes = await readCapped(request.body, row.size);
+		if (!bytes || bytes.length !== row.size) {
 			return json(400, { message: "The file isn't the size that was announced." }, cors);
 		}
 		if (!signatureMatches(row.type, bytes)) {
@@ -232,12 +236,17 @@ export async function handleFormUploads(request: Request, env: Env): Promise<Res
 
 	if (action === 'confirm' && request.method === 'POST') {
 		// Sent with sendBeacon as text/plain (no preflight): parse it ourselves.
-		const input = JSON.parse((await request.text().catch(() => '')) || '{}') as {
-			files?: { id?: unknown; token?: unknown }[];
-		};
+		let input: { files?: unknown };
+		try {
+			input = JSON.parse((await readCappedText(request, 16 * 1024)) || '{}') as typeof input;
+		} catch {
+			return json(400, { message: 'Send the uploaded files.' }, cors);
+		}
+		const files = Array.isArray(input?.files) ? (input.files as unknown[]) : [];
 		const ids: string[] = [];
-		for (const f of (input.files ?? []).slice(0, 20)) {
+		for (const f of files.slice(0, 20) as { id?: unknown; token?: unknown }[]) {
 			if (
+				f &&
 				typeof f.id === 'string' &&
 				typeof f.token === 'string' &&
 				(await checkUploadToken(f.id, f.token))

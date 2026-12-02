@@ -12,7 +12,7 @@ import { audit } from '#lib/server/audit.js';
 import { publish } from '#lib/server/realtime.js';
 import { hashPassword, verifyPassword } from '#lib/server/auth/password.js';
 import { passwordPepper } from '#lib/server/secrets.js';
-import { hit, limited } from '#lib/server/throttle.js';
+import { clear, hit } from '#lib/server/throttle.js';
 import { isPrivateHost, signCanvasToken, verifyCanvasToken } from '#lib/server/review/tokens.js';
 import { filePrefix, signedFileUrl } from '#lib/server/review/files.js';
 import { embedUrl } from '#lib/server/review/embed.js';
@@ -32,7 +32,19 @@ const Body = v.pipe(
 	v.minLength(1, 'Write something first.'),
 	v.maxLength(10_000)
 );
-const Path = v.pipe(v.string(), v.maxLength(2000), v.regex(/^\//));
+/** A path on the site under review: never another host ("//x", "/\x") or control characters. */
+const Path = v.pipe(
+	v.string(),
+	v.maxLength(2000),
+	v.check(
+		(p) =>
+			p.startsWith('/') &&
+			!/^\/[/\\]/.test(p) &&
+			!p.includes('\\') &&
+			![...p].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127),
+		'That is not a page address on this site.'
+	)
+);
 const CANVAS_TTL = 12 * 60 * 60;
 /** Keys of files uploaded through /api/review-files, attached to a comment. */
 const Attachments = v.optional(
@@ -101,13 +113,16 @@ async function requireLink(token: string, proof: { password?: string; canvas?: s
 			error(401, 'This review session has expired. Reload the page.');
 		}
 	} else if (link.passwordHash) {
-		const key = `review-link:${link.id}:${clientAddress() ?? 'unknown'}`;
-		if (await limited(locals.db, key, 10)) error(429, 'Too many attempts. Wait 15 minutes.');
 		const password = proof.password;
-		if (!password || !(await verifyPassword(password, await passwordPepper(), link.passwordHash))) {
-			if (password) await hit(locals.db, key, 15 * 60 * 1000);
-			error(401, password ? 'That password is not right.' : 'password');
+		if (!password) error(401, 'password');
+		// Counted before checking, so guesses sent together can't slip past the limit.
+		const key = `review-link:${link.id}:${clientAddress() ?? 'unknown'}`;
+		const tries = await hit(locals.db, key, 15 * 60 * 1000);
+		if (tries.count > 10) error(429, 'Too many attempts. Wait 15 minutes.');
+		if (!(await verifyPassword(password, await passwordPepper(), link.passwordHash))) {
+			error(401, 'That password is not right.');
 		}
+		await clear(locals.db, key);
 	}
 	const project = await locals.db
 		.select()
@@ -1082,9 +1097,12 @@ export const guestFiles = query(v.object(GuestAuth), async ({ token, canvas }) =
 async function requireGuestWrite(token: string, canvas: string) {
 	const { link, project } = await requireLink(token, { canvas });
 	if (!link.canComment || link.paused) error(403, 'Commenting is turned off for this link.');
-	const key = `review-guest:${link.id}:${clientAddress() ?? 'unknown'}`;
-	if (await limited(db(), key, 120)) error(429, 'Slow down a little.');
-	await hit(db(), key, 15 * 60 * 1000);
+	// Per guest, and per link: a link shared widely can't be used to flood the review.
+	const [mine, all] = await Promise.all([
+		hit(db(), `review-guest:${link.id}:${clientAddress() ?? 'unknown'}`, 15 * 60 * 1000),
+		hit(db(), `review-guest:${link.id}`, 60 * 60 * 1000)
+	]);
+	if (mine.count > 120 || all.count > 2000) error(429, 'Slow down a little.');
 	return { link, project };
 }
 

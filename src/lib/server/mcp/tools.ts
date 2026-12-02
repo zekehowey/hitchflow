@@ -10,7 +10,7 @@ import {
 	replyToThread,
 	updateThread
 } from '#lib/remote/review.remote.js';
-import { pageLabel } from '#lib/review/types.js';
+import { pageLabel, pageOnSite } from '#lib/review/types.js';
 import { ToolError, type McpServer, type ToolDefinition } from './protocol.js';
 
 const Id = v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]{8,64}$/, 'Not a valid id.'));
@@ -214,11 +214,7 @@ function findThread(threads: Thread[], ref: string) {
 
 function pageUrl(project: Project, t: Thread) {
 	if (project.kind === 'files' || !project.baseUrl || t.pagePath.startsWith('/file/')) return null;
-	try {
-		return new URL(t.pagePath, project.baseUrl).href;
-	} catch {
-		return null;
-	}
+	return pageOnSite(t.pagePath, project.baseUrl);
 }
 
 const appUrl = (site: string, review: string, threadId: string) =>

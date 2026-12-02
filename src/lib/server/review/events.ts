@@ -6,7 +6,7 @@ import type { DrizzleD1Database } from 'drizzle-orm/d1';
 import * as schema from '../db/schema';
 import { newId } from '../crypto';
 import { enqueue, type OutboundEvent, type Person, type ReviewEventType } from '../outbound';
-import { pageLabel } from '../../review/types';
+import { pageLabel, pageOnSite } from '../../review/types';
 
 type Db = DrizzleD1Database<typeof schema>;
 
@@ -90,7 +90,7 @@ export async function emitReviewEvent(db: Db, origin: string, input: ReviewEvent
 				page: pageLabel(th),
 				pageUrl:
 					project.baseUrl && !th.pagePath.startsWith('/file/')
-						? new URL(th.pagePath, project.baseUrl).href
+						? pageOnSite(th.pagePath, project.baseUrl)
 						: null,
 				url: `${reviewUrl}?thread=${th.id}`,
 				author: {
