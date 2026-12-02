@@ -5,6 +5,7 @@ import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
 import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
 import ArrowUpDownIcon from '@lucide/svelte/icons/arrow-up-down';
 import ArrowUpIcon from '@lucide/svelte/icons/arrow-up';
+import BellIcon from '@lucide/svelte/icons/bell';
 import BoldIcon from '@lucide/svelte/icons/bold';
 import BoxIcon from '@lucide/svelte/icons/box';
 import CalendarIcon from '@lucide/svelte/icons/calendar';
@@ -91,6 +92,7 @@ export default {
 	ArrowLeftIcon: ArrowLeftIcon,
 	ArrowUpDownIcon: ArrowUpDownIcon,
 	ArrowUpIcon: ArrowUpIcon,
+	BellIcon: BellIcon,
 	BoldIcon: BoldIcon,
 	BoxIcon: BoxIcon,
 	CalendarIcon: CalendarIcon,

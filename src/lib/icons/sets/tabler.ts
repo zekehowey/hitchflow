@@ -10,6 +10,7 @@ import IconArrowLeft from '@tabler/icons-svelte/icons/arrow-left';
 import IconArrowUp from '@tabler/icons-svelte/icons/arrow-up';
 import IconArrowsShuffle from '@tabler/icons-svelte/icons/arrows-shuffle';
 import IconArrowsSort from '@tabler/icons-svelte/icons/arrows-sort';
+import IconBell from '@tabler/icons-svelte/icons/bell';
 import IconBold from '@tabler/icons-svelte/icons/bold';
 import IconBox from '@tabler/icons-svelte/icons/box';
 import IconCalendar from '@tabler/icons-svelte/icons/calendar';
@@ -90,6 +91,7 @@ export default {
 	ArrowLeftIcon: IconArrowLeft,
 	ArrowUpDownIcon: IconArrowsSort,
 	ArrowUpIcon: IconArrowUp,
+	BellIcon: IconBell,
 	BoldIcon: IconBold,
 	BoxIcon: IconBox,
 	CalendarIcon: IconCalendar,

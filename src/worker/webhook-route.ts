@@ -5,6 +5,8 @@ import { parseDelivery, verifyDelivery } from '../lib/server/webflow/webhooks';
 import { parseFormDelivery, recordDelivery } from '../lib/server/forms/mirror';
 import { publish } from '../lib/server/realtime';
 import { topics } from '../lib/realtime/protocol';
+import { notify } from '../lib/server/notifications';
+import { siteUsers } from '../lib/server/site-users';
 
 /**
  * POST /api/webhooks/webflow/<siteId>/<token>: a delivery from Webflow. Checked, then handed
@@ -25,6 +27,21 @@ export async function handleWebhook(request: Request, env: Env): Promise<Respons
 	if (form) {
 		await recordDelivery(db, siteId, form);
 		await publish(`site:${siteId}`, [topics.forms(siteId)]);
+		const people = await siteUsers(db, siteId, (policy) => policy.modules.forms);
+		const preview = Object.entries(form.data)
+			.filter(([, v]) => typeof v === 'string' && v)
+			.slice(0, 3)
+			.map(([k, v]) => `${k}: ${String(v).slice(0, 80)}`)
+			.join(' · ');
+		await notify(db, {
+			userIds: people.map((p) => p.id),
+			kind: 'form_submission',
+			siteId,
+			title: `New “${form.name ?? 'form'}” submission on ${site.name}`,
+			body: preview || null,
+			href: `/s/${siteId}/forms/${form.formId}`,
+			origin: new URL(request.url).origin
+		});
 	}
 
 	const change = parseDelivery(body);

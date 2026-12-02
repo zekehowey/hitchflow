@@ -70,6 +70,7 @@ describe('forms copy', () => {
 			payload: {
 				id: 'sub-1',
 				formId: 'form-1',
+				name: 'Contact',
 				submittedAt: '2026-12-01T10:00:00.000Z',
 				data: { Email: 'a@example.com' }
 			}
@@ -78,6 +79,7 @@ describe('forms copy', () => {
 		expect(delivery).toEqual({
 			id: 'sub-1',
 			formId: 'form-1',
+			name: 'Contact',
 			submittedAt: '2026-12-01T10:00:00.000Z',
 			data: { Email: 'a@example.com' }
 		});

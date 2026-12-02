@@ -16,6 +16,7 @@ import { hit, limited } from '#lib/server/throttle.js';
 import { isPrivateHost, signCanvasToken, verifyCanvasToken } from '#lib/server/review/tokens.js';
 import { filePrefix, signedFileUrl } from '#lib/server/review/files.js';
 import { reviewPeople } from '#lib/server/review/people.js';
+import { notify } from '#lib/server/notifications.js';
 import { matchCmsPage, suggestionTarget as findTarget } from '#lib/server/review/cms-match.js';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { topics } from '#lib/realtime/protocol.js';
@@ -360,6 +361,27 @@ async function attachmentsFor(projectId: string, keys: string[]) {
 	);
 }
 
+async function tellMentioned(
+	userIds: string[],
+	user: { id: string; name: string },
+	siteId: string,
+	project: { id: string; name: string },
+	threadId: string,
+	body: string
+) {
+	if (!userIds.length) return;
+	await notify(db(), {
+		userIds,
+		kind: 'mention',
+		siteId,
+		title: `${user.name} mentioned you in “${project.name}”`,
+		body: body.slice(0, 280),
+		href: `/s/${siteId}/review/${project.id}?thread=${threadId}`,
+		actorId: user.id,
+		origin: getRequestEvent().url.origin
+	});
+}
+
 /** Mentioned people must be able to use Review on the site. */
 async function mentionsFor(siteId: string, ids: string[]) {
 	if (!ids.length) return [];
@@ -457,14 +479,16 @@ export const createThread = command(
 		const { user } = await requireReview(input.siteId);
 		const project = await projectOf(input.siteId, input.projectId);
 		if (project.archivedAt) error(400, 'This review is archived.');
+		const mentioned = await mentionsFor(input.siteId, input.mentions);
 		const result = await insertThread({
 			...input,
 			authorUserId: user.id,
 			round: project.round,
 			attachments: await attachmentsFor(project.id, input.attachments),
-			mentions: await mentionsFor(input.siteId, input.mentions)
+			mentions: mentioned
 		});
 		await announce(input.projectId, user.id);
+		await tellMentioned(mentioned, user, input.siteId, project, result.id, input.body);
 		void listThreads({ siteId: input.siteId, projectId: input.projectId }).refresh();
 		return result;
 	}
@@ -497,6 +521,7 @@ export const replyToThread = command(
 		const project = await projectOf(siteId, projectId);
 		if (project.archivedAt) error(400, 'This review is archived.');
 		await threadIn(projectId, threadId);
+		const mentioned = await mentionsFor(siteId, mentions);
 		await db()
 			.insert(schema.reviewComments)
 			.values({
@@ -506,8 +531,9 @@ export const replyToThread = command(
 				internal,
 				authorUserId: user.id,
 				attachments: await attachmentsFor(projectId, attachments),
-				mentions: await mentionsFor(siteId, mentions)
+				mentions: mentioned
 			});
+		await tellMentioned(mentioned, user, siteId, project, threadId, body);
 		await db()
 			.update(schema.reviewThreads)
 			.set({ updatedAt: new Date() })
@@ -541,8 +567,8 @@ export const updateThread = command(
 		labels
 	}) => {
 		const { user } = await requireReview(siteId);
-		await projectOf(siteId, projectId);
-		await threadIn(projectId, threadId);
+		const project = await projectOf(siteId, projectId);
+		const before = await threadIn(projectId, threadId);
 		if (assigneeUserId && !(await mentionsFor(siteId, [assigneeUserId])).length) {
 			error(400, 'That person cannot use Review on this site.');
 		}
@@ -565,6 +591,17 @@ export const updateThread = command(
 			})
 			.where(eq(schema.reviewThreads.id, threadId));
 		await announce(projectId, user.id);
+		if (assigneeUserId && assigneeUserId !== before.assigneeUserId) {
+			await notify(db(), {
+				userIds: [assigneeUserId],
+				kind: 'assigned',
+				siteId,
+				title: `${user.name} assigned you #${before.number} in “${project.name}”`,
+				href: `/s/${siteId}/review/${projectId}?thread=${threadId}`,
+				actorId: user.id,
+				origin: getRequestEvent().url.origin
+			});
+		}
 		void listThreads({ siteId, projectId }).refresh();
 	}
 );

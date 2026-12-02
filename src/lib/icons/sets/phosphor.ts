@@ -9,6 +9,7 @@ import ArrowUUpLeftIcon from 'phosphor-svelte/lib/ArrowUUpLeft';
 import ArrowUUpRightIcon from 'phosphor-svelte/lib/ArrowUUpRight';
 import ArrowUpIcon from 'phosphor-svelte/lib/ArrowUp';
 import ArrowsDownUpIcon from 'phosphor-svelte/lib/ArrowsDownUp';
+import BellIcon from 'phosphor-svelte/lib/Bell';
 import CalendarBlankIcon from 'phosphor-svelte/lib/CalendarBlank';
 import CaretDownIcon from 'phosphor-svelte/lib/CaretDown';
 import CaretLeftIcon from 'phosphor-svelte/lib/CaretLeft';
@@ -90,6 +91,7 @@ export default {
 	ArrowLeftIcon: ArrowLeftIcon,
 	ArrowUpDownIcon: ArrowsDownUpIcon,
 	ArrowUpIcon: ArrowUpIcon,
+	BellIcon: BellIcon,
 	BoldIcon: TextBIcon,
 	BoxIcon: CubeIcon,
 	CalendarIcon: CalendarBlankIcon,

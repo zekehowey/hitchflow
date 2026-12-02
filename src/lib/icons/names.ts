@@ -6,6 +6,7 @@ export type IconName =
 	| 'ArrowLeftIcon'
 	| 'ArrowUpDownIcon'
 	| 'ArrowUpIcon'
+	| 'BellIcon'
 	| 'BoldIcon'
 	| 'BoxIcon'
 	| 'CalendarIcon'

@@ -54,6 +54,7 @@ import RiLogoutBoxLine from 'remixicon-svelte/icons/logout-box-line';
 import RiMailLine from 'remixicon-svelte/icons/mail-line';
 import RiMoonLine from 'remixicon-svelte/icons/moon-line';
 import RiMoreLine from 'remixicon-svelte/icons/more-line';
+import RiNotificationLine from 'remixicon-svelte/icons/notification-line';
 import RiPaletteLine from 'remixicon-svelte/icons/palette-line';
 import RiPauseLine from 'remixicon-svelte/icons/pause-line';
 import RiPencilLine from 'remixicon-svelte/icons/pencil-line';
@@ -89,6 +90,7 @@ export default {
 	ArrowLeftIcon: RiArrowLeftLine,
 	ArrowUpDownIcon: RiArrowUpDownLine,
 	ArrowUpIcon: RiArrowUpLine,
+	BellIcon: RiNotificationLine,
 	BoldIcon: RiBold,
 	BoxIcon: RiBox3Line,
 	CalendarIcon: RiCalendarLine,
