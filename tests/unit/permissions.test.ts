@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
 	canCms,
 	collectionRights,
+	collectionRule,
 	fieldMode,
+	grantsFor,
+	itemFieldModes,
 	mayApprove,
 	mayRequest,
 	mergePolicies,
@@ -68,16 +71,31 @@ describe('custom rules', () => {
 		expect(fieldMode(rule({ access: 'view', fields: { name: 'hidden' } }), 'name')).toBe('read');
 	});
 
-	it('combines roles as a union: whatever any role allows', () => {
+	it('combines roles: whatever one role allows, never rights of two added together', () => {
 		const merged = mergePolicies([clientEditor, presetPolicy('author')]);
 		const posts = merged.cms.collections[POSTS];
 		expect(posts.items).toEqual([
 			{ kind: 'match', field: 'client', value: 'acme' },
 			{ kind: 'own' }
 		]);
-		expect(posts.create).toBe(true); // from author's default
-		expect(posts.writeMode).toBe('direct'); // client editor may publish
-		expect(fieldMode(posts, 'internal-notes')).toBe('edit'); // author sees every field
+		// Neither role reaches every item, so the combined rule keeps only what both allow...
+		expect(posts.writeMode).toBe('draft');
+		expect(fieldMode(posts, 'internal-notes')).toBe('hidden'); // the client editor hides it
+		// ...and each change goes through the one role that allows it.
+		const ways = grantsFor(merged, POSTS).map((p) => collectionRule(p, POSTS));
+		expect(ways.map((r) => r.writeMode)).toEqual(['direct', 'draft']);
+		expect(collectionRights(merged, POSTS)).toMatchObject({ create: true, publish: true });
+		const theirs = { createdBy: 'someone', fieldData: { client: 'acme' } };
+		const mine = { createdBy: 'me', fieldData: {} };
+		const slugs = ['summary', 'internal-notes'];
+		expect(itemFieldModes(merged, POSTS, slugs, theirs, 'me')).toEqual({
+			summary: 'edit',
+			'internal-notes': 'hidden'
+		});
+		expect(itemFieldModes(merged, POSTS, slugs, mine, 'me')).toEqual({
+			summary: 'edit',
+			'internal-notes': 'edit' // the author sees every field of their own items
+		});
 		expect(canCms(merged, 'edit', AUTHORS).ok).toBe(true); // author's default covers it
 		expect(merged.people).toBe(false);
 		expect(mergePolicies([presetPolicy('viewer'), presetPolicy('manager')]).people).toBe(true);

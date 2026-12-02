@@ -316,9 +316,10 @@ describe('who sees and merges branches', () => {
 			enterprise: { ...presetPolicy('manager').enterprise, branches: 'none' as const }
 		};
 		expect(mergesBranches(hidden)).toBe(false);
+		// Nor does it add up with another role's sight of them: neither role could merge alone.
 		expect(mergePolicies([hidden, presetPolicy('viewer')]).enterprise).toMatchObject({
 			branches: 'view',
-			mergeBranches: true
+			mergeBranches: false
 		});
 	});
 

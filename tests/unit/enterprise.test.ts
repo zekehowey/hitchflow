@@ -533,7 +533,8 @@ describe('who sees SEO settings', () => {
 			activity: false,
 			members: 'view',
 			branches: 'view',
-			mergeBranches: true
+			// The author's merge right came without sight of branches, so it adds nothing.
+			mergeBranches: false
 		});
 		expect(mergePolicies([a, presetPolicy('editor')]).enterprise.activity).toBe(true);
 	});

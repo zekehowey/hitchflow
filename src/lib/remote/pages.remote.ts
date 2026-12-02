@@ -34,12 +34,20 @@ async function requirePages(siteId: string) {
 	return { ...access, client: await clientForSite(access.site) };
 }
 
-/** As requirePages, for changes to the primary language, which a translator's role may not make. */
+/**
+ * As requirePages, for changes: the role must let the person change pages (Viewers see them only),
+ * in the primary language, which a translator's role may not change.
+ */
 async function requirePageWriter(siteId: string) {
 	const access = await requirePages(siteId);
+	if (!access.policy.editPages) error(403, 'Your role can see pages but not change them.');
 	await requireLocale(access);
 	return access;
 }
+
+/** Whether the person may change pages in the primary language (see requirePageWriter). */
+const mayChangePages = async (access: Awaited<ReturnType<typeof requirePages>>) =>
+	access.policy.editPages && (await mayChangeLocale(access));
 
 export const listPages = query(Id, async (siteId) => {
 	const access = await requirePages(siteId);
@@ -69,7 +77,7 @@ export const listPages = query(Id, async (siteId) => {
 			.map(view)
 			.sort((a, b) => a.path.localeCompare(b.path)),
 		/** Whether the person's role covers the primary language (translators' may not). */
-		canEdit: await mayChangeLocale(access),
+		canEdit: await mayChangePages(access),
 		domain: site.domainsCache?.[0]?.url ?? (site.shortName ? `${site.shortName}.webflow.io` : null)
 	};
 });
@@ -105,7 +113,7 @@ export const getPage = query(
 		]);
 		return {
 			page,
-			canEdit: await mayChangeLocale(access),
+			canEdit: await mayChangePages(access),
 			text,
 			schema: {
 				available: schema.available,

@@ -10,9 +10,9 @@ import {
 	collectionRights,
 	collectionRule,
 	fieldMode,
+	itemFieldModes,
 	type CmsAction,
 	mayApprove,
-	mayRequest,
 	type RequestKind
 } from '#lib/permissions/policy.js';
 import { itemScopeSql } from '#lib/server/permissions.js';
@@ -38,10 +38,7 @@ import { siteUsers } from '#lib/server/site-users.js';
 import {
 	STATUSES,
 	announce,
-	checkFields,
-	checkRichText,
 	explain,
-	requireInScope,
 	statusWhere,
 	stripHidden,
 	visibleCollection,
@@ -267,11 +264,7 @@ export const getItem = query(
 	v.object({ siteId: Id, collectionId: Id, itemId: Id }),
 	async ({ siteId, collectionId, itemId }) => {
 		const { user, policy } = await requireSite(siteId);
-		const { collection, fields, modes, rule } = await visibleCollection(
-			policy,
-			siteId,
-			collectionId
-		);
+		const { collection, rule } = await visibleCollection(policy, siteId, collectionId);
 		const scope = itemScopeSql(rule, user.id);
 		const item = await db()
 			.select()
@@ -286,6 +279,16 @@ export const getItem = query(
 			)
 			.get();
 		if (!item) error(404, 'Item not found. It may have been deleted in Webflow.');
+		// What this person may see and change on this item: with several roles, those that reach it.
+		const on = { item, userId: user.id };
+		const modes = itemFieldModes(
+			policy,
+			collectionId,
+			collection.fields.map((f) => f.slug),
+			item,
+			user.id
+		);
+		const fields = collection.fields.filter((f) => modes[f.slug] !== 'hidden');
 
 		// Names of referenced items, so Reference fields can show and link to them.
 		const refIds = new Set<string>();
@@ -329,7 +332,7 @@ export const getItem = query(
 			refs: Object.fromEntries(
 				refs.map((r) => [r.id, { name: r.name, collectionId: r.collectionId }])
 			),
-			rights: collectionRights(policy, collection.id, collection.displayName)
+			rights: collectionRights(policy, collection.id, collection.displayName, on)
 		};
 	}
 );
@@ -491,14 +494,13 @@ async function saveFields(
 ) {
 	{
 		const { locale: tag, ...fields } = input;
-		const { user, site, collection, client, rule, modes, locale, cmsLocaleId } = await writer(
+		const { user, site, collection, client, rule, locale, cmsLocaleId } = await writer(
 			input.siteId,
 			input.collectionId,
 			input.publish ? 'publish' : 'edit',
-			{ tag }
+			{ tag },
+			{ itemIds: [input.itemId], fieldData: input.fieldData, base: input.base }
 		);
-		await requireInScope(rule, user.id, input.collectionId, [input.itemId]);
-		checkFields(collection.fields, modes, input.fieldData);
 		if (cmsLocaleId) {
 			// Only text differs between languages; everything else follows the primary.
 			const same = collection.fields.filter((f) => f.slug in input.fieldData && !isTranslatable(f));
@@ -509,7 +511,6 @@ async function saveFields(
 				);
 			}
 		}
-		checkRichText(collection.fields, rule, input.fieldData, input.base);
 		if (rule.writeMode === 'approval') {
 			const requestId = await requestChange({
 				siteId: site.id,
@@ -631,21 +632,14 @@ export const createItem = command(
 		publish: v.optional(v.boolean())
 	}),
 	async (input) => {
-		const { user, site, collection, client, rule, modes } = await writer(
+		// Item limits, fields and rich text are checked against the role the item is created through.
+		const { user, site, collection, client, rule } = await writer(
 			input.siteId,
 			input.collectionId,
-			input.publish ? 'publish' : 'create'
+			input.publish ? ['create', 'publish'] : 'create',
+			{},
+			{ fieldData: input.fieldData }
 		);
-		if (input.publish) {
-			const createDecision = canCms(
-				(await requireSite(input.siteId)).policy,
-				'create',
-				input.collectionId
-			);
-			if (!createDecision.ok) error(403, createDecision.reason);
-		}
-		checkFields(collection.fields, modes, input.fieldData);
-		checkRichText(collection.fields, rule, input.fieldData, {});
 		if (rule.writeMode === 'approval') {
 			const requestId = await requestChange({
 				siteId: site.id,
@@ -659,21 +653,6 @@ export const createItem = command(
 		}
 		if (rule.writeMode !== 'direct') input.isDraft = true;
 		const { db } = getRequestEvent().locals;
-		if (rule.maxItems !== null) {
-			const mine = await db
-				.select({ n: sql<number>`count(*)` })
-				.from(t)
-				.where(
-					and(eq(t.collectionId, input.collectionId), eq(t.localeId, ''), eq(t.createdBy, user.id))
-				)
-				.get();
-			if ((mine?.n ?? 0) >= rule.maxItems) {
-				error(
-					403,
-					`Your role can create at most ${rule.maxItems} items in ${collection.displayName}.`
-				);
-			}
-		}
 		let id: string;
 		try {
 			const item = await create(db, client, { ...input, siteId: site.id, createdBy: user.id });
@@ -728,21 +707,6 @@ export const itemAction = command(
 		action: v.picklist(ACTIONS)
 	}),
 	async ({ siteId, collectionId, itemIds, action }) => {
-		// Roles whose changes need approval ask instead of acting.
-		const asking = await requireSite(siteId);
-		const askRule = collectionRule(asking.policy, collectionId);
-		if (askRule.writeMode === 'approval' && action !== 'draft') {
-			const kind: RequestKind = action === 'ready' ? 'publish' : action;
-			if (!mayRequest(asking.policy, kind, collectionId)) {
-				error(403, `Your role can't ask to ${kind} items in this collection.`);
-			}
-			await visibleCollection(asking.policy, siteId, collectionId);
-			await requireInScope(askRule, asking.user.id, collectionId, itemIds);
-			for (const itemId of itemIds) {
-				await requestChange({ siteId, collectionId, itemId, kind, userId: asking.user.id });
-			}
-			return { errors: [] as string[], requested: itemIds.length };
-		}
 		// Queuing an item for the next publish puts it live, so it needs the publish right too.
 		const need: CmsAction =
 			action === 'delete'
@@ -752,8 +716,30 @@ export const itemAction = command(
 					: action === 'draft'
 						? 'edit'
 						: 'archive';
-		const { user, site, collection, client, rule } = await writer(siteId, collectionId, need);
-		await requireInScope(rule, user.id, collectionId, itemIds);
+		// Through a role that may act directly; failing that, roles whose changes need approval ask.
+		let acting;
+		try {
+			acting = await writer(
+				siteId,
+				collectionId,
+				need,
+				{},
+				{ itemIds, direct: action !== 'draft' }
+			);
+		} catch (e) {
+			if (action === 'draft') throw e;
+			const kind: RequestKind = action === 'ready' ? 'publish' : action;
+			const asking = await writer(siteId, collectionId, { ask: kind }, {}, { itemIds }).catch(
+				() => {
+					throw e;
+				}
+			);
+			for (const itemId of itemIds) {
+				await requestChange({ siteId, collectionId, itemId, kind, userId: asking.user.id });
+			}
+			return { errors: [] as string[], requested: itemIds.length };
+		}
+		const { user, site, collection, client } = acting;
 		const { db } = getRequestEvent().locals;
 		let errors: string[];
 		try {
@@ -797,8 +783,13 @@ export const itemAction = command(
 export const freshenItem = command(
 	v.object({ siteId: Id, collectionId: Id, itemId: Id }),
 	async ({ siteId, collectionId, itemId }) => {
-		const { user, site, client, rule } = await writer(siteId, collectionId, 'edit');
-		await requireInScope(rule, user.id, collectionId, [itemId]);
+		const { user, site, client } = await writer(
+			siteId,
+			collectionId,
+			'edit',
+			{},
+			{ itemIds: [itemId] }
+		);
 		const { db } = getRequestEvent().locals;
 		const before = await db
 			.select({ lastUpdated: t.lastUpdated })
@@ -837,16 +828,26 @@ export const getItemHistory = query(
 		const { user, policy, site } = await requireSite(siteId);
 		const found = tag ? (await findLocale(site, { tag })).locale : null;
 		const cmsLocaleId = found && !found.primary ? found.cmsLocaleId : '';
-		const { modes, rule } = await visibleCollection(policy, siteId, collectionId);
+		const { collection, rule } = await visibleCollection(policy, siteId, collectionId);
 		const scope = itemScopeSql(rule, user.id);
-		if (scope) {
-			const visible = await db()
-				.select({ id: t.id })
-				.from(t)
-				.where(and(eq(t.collectionId, collectionId), eq(t.id, itemId), scope))
-				.get();
-			if (!visible) error(404, 'Item not found.');
-		}
+		const visible = await db()
+			.select({ createdBy: t.createdBy, fieldData: t.fieldData })
+			.from(t)
+			.where(
+				and(
+					eq(t.collectionId, collectionId),
+					eq(t.id, itemId),
+					eq(t.localeId, ''),
+					...(scope ? [scope] : [])
+				)
+			)
+			.get();
+		// A deleted item's history stays readable to those who see every item.
+		if (!visible && scope) error(404, 'Item not found.');
+		const slugs = collection.fields.map((f) => f.slug);
+		const modes = visible
+			? itemFieldModes(policy, collectionId, slugs, visible, user.id)
+			: Object.fromEntries(slugs.map((slug) => [slug, fieldMode(rule, slug)]));
 		const r = schema.itemRevisions;
 		const rows = await db()
 			.select({

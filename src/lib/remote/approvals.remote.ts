@@ -10,9 +10,8 @@ import { audit } from '#lib/server/audit.js';
 import { publish } from '#lib/server/realtime.js';
 import { recordRevision, changedFields } from '#lib/server/cms/history.js';
 import { applyItemAction, createItem, publishLocale, saveItem } from '#lib/server/cms/write.js';
-import { findLocale, requireLocale } from '#lib/server/locale-guard.js';
-import { itemScopeSql } from '#lib/server/permissions.js';
-import { clientForSite } from '#lib/server/webflow/access.js';
+import { findLocale } from '#lib/server/locale-guard.js';
+import { writer } from '#lib/server/cms/guard.js';
 import { WebflowApiError } from '#lib/server/webflow/client.js';
 import { topics } from '#lib/realtime/protocol.js';
 import { notify } from '#lib/server/notifications.js';
@@ -22,6 +21,7 @@ import {
 	collectionRule,
 	fieldMode,
 	mayApprove,
+	requestRight,
 	type Policy
 } from '#lib/permissions/policy.js';
 
@@ -304,34 +304,34 @@ export const approveRequest = command(
 		publishNow: v.optional(v.boolean(), false)
 	}),
 	async ({ siteId, requestId, fieldData: edited, publishNow }) => {
-		const { req, user, policy, site } = await requireRequest(siteId, requestId);
+		const { req, user, policy } = await requireRequest(siteId, requestId);
 		if (req.status !== 'pending') error(400, 'This request was already decided.');
 		const fieldData = edited ? { ...req.fieldData, ...edited } : req.fieldData;
 		if (!mayApprove(policy, req.kind, req.collectionId, Object.keys(fieldData))) {
 			error(403, "Your role can't approve this change.");
 		}
-		if (publishNow && !canCms(policy, 'publish', req.collectionId).ok) {
-			error(403, "Your role can't publish in this collection.");
-		}
-		const scope = itemScopeSql(collectionRule(policy, req.collectionId), user.id);
-		if (scope && req.itemId) {
-			const inScope = await db()
-				.select({ id: schema.wfItems.id })
-				.from(schema.wfItems)
-				.where(
-					and(
-						eq(schema.wfItems.collectionId, req.collectionId),
-						eq(schema.wfItems.id, req.itemId),
-						scope
-					)
-				)
-				.get();
-			if (!inScope) error(403, "Your role can't change this item.");
-		}
-		// The approver writes in the request's language, so their role must cover it.
-		await requireLocale({ policy, site }, req.localeId ? { cmsLocaleId: req.localeId } : {});
+		// The approver makes the change, so one of their roles must allow all of it directly: the
+		// action (and publishing, to publish now), the item, the fields, their formatting, and the
+		// request's language.
+		const before =
+			req.kind === 'edit'
+				? ((await currentItem(req.collectionId, req.itemId, req.localeId))?.fieldData ?? {})
+				: {};
+		const need = requestRight(req.kind);
+		const { client } = await writer(
+			siteId,
+			req.collectionId,
+			publishNow && need !== 'publish' ? [need, 'publish'] : need,
+			req.localeId ? { cmsLocaleId: req.localeId } : {},
+			{
+				itemIds: req.itemId ? [req.itemId] : [],
+				...(req.kind === 'edit' || req.kind === 'create' ? { fieldData, base: before } : {}),
+				live: true,
+				// The item counts as the requester's, so the approver's own limit doesn't apply.
+				limits: false
+			}
+		);
 		const { db: database } = getRequestEvent().locals;
-		const client = await clientForSite(site);
 		let itemId = req.itemId;
 		try {
 			if (req.kind === 'edit') {

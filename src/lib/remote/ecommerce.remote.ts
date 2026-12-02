@@ -11,6 +11,7 @@ import { publish } from '#lib/server/realtime.js';
 import { clientForSite } from '#lib/server/webflow/access.js';
 import { WebflowApiError, type WebflowClient } from '#lib/server/webflow/client.js';
 import { mayChangeLocale, requireLocale } from '#lib/server/locale-guard.js';
+import { productPolicy } from '#lib/permissions/policy.js';
 import {
 	createProduct,
 	fulfillOrder,
@@ -164,7 +165,10 @@ export const shopProducts = query(
 			page,
 			pageSize: PAGE_SIZE,
 			products: res.list.map(productRow),
-			rights: { ...rightsOf(policy), canChangeLanguage: await mayChangeLocale({ policy, site }) }
+			rights: {
+				...rightsOf(policy),
+				canChangeLanguage: await mayChangeLocale({ policy: productPolicy(policy), site })
+			}
 		};
 	}
 );
@@ -203,7 +207,7 @@ export const shopProduct = query(
 		);
 		const p = current.product;
 		const rights = rightsOf(policy);
-		const canChangeLanguage = await mayChangeLocale(access);
+		const canChangeLanguage = await mayChangeLocale({ ...access, policy: productPolicy(policy) });
 		return {
 			currency,
 			product: {
@@ -255,7 +259,8 @@ export const saveProduct = command(
 		const stockKeys = keys.filter((k) => k.endsWith(':stock'));
 		const access = await requireShop(siteId, 'products', contentKeys.length ? 'edit' : 'view');
 		const { site, client, currency, user, policy } = access;
-		if (contentKeys.length) await requireLocale(access);
+		// Product text is in the primary language, which the roles that change products must cover.
+		if (contentKeys.length) await requireLocale({ ...access, policy: productPolicy(policy) });
 		if (stockKeys.length && !rightsOf(policy).stock) {
 			error(403, 'Your role can’t change stock levels.');
 		}
@@ -347,7 +352,7 @@ export const createShopProduct = command(
 	}),
 	async ({ siteId, name, price, shippable, publish: goLive }) => {
 		const access = await requireShop(siteId, 'products', 'edit');
-		await requireLocale(access);
+		await requireLocale({ ...access, policy: productPolicy(access.policy) });
 		const { site, client, currency, user } = access;
 		const minor = fromPriceInput(price, currency);
 		if (minor === null) error(400, 'Enter a price like 19.99.');
