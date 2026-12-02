@@ -83,7 +83,9 @@ const PolicySchema = v.object({
 	enterprise: v.optional(
 		v.object({
 			redirects: v.optional(v.picklist(['none', 'view', 'edit'])),
-			indexing: v.optional(v.picklist(['none', 'view', 'edit']))
+			indexing: v.optional(v.picklist(['none', 'view', 'edit'])),
+			activity: v.optional(v.boolean()),
+			members: v.optional(v.picklist(['none', 'view', 'edit']))
 		})
 	),
 	cms: v.object({ default: Rule, collections: v.record(Id, Rule) })
@@ -248,7 +250,9 @@ export const updateRole = command(
 				ecommerce: policy.ecommerce ?? before.ecommerce,
 				enterprise: {
 					redirects: policy.enterprise?.redirects ?? before.enterprise.redirects,
-					indexing: policy.enterprise?.indexing ?? before.enterprise.indexing
+					indexing: policy.enterprise?.indexing ?? before.enterprise.indexing,
+					activity: policy.enterprise?.activity ?? before.enterprise.activity,
+					members: policy.enterprise?.members ?? before.enterprise.members
 				}
 			},
 			role.base

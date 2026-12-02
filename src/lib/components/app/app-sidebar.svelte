@@ -58,7 +58,8 @@
 								} as NavItem
 							]
 						: []),
-					...(current.enterprise
+					...(current.enterprise &&
+					(current.enterprise.redirects !== 'none' || current.enterprise.indexing !== 'none')
 						? [
 								{
 									title: 'SEO settings',
@@ -141,6 +142,18 @@
 						: []),
 					...(canManagePeople
 						? [{ title: 'People', href: `/s/${current.id}/people`, icon: 'UsersIcon' } as NavItem]
+						: []),
+					...(current.enterprise &&
+					(current.enterprise.activity ||
+						(current.enterprise.members ?? 'none') !== 'none' ||
+						current.enterprise.auditLog)
+						? [
+								{
+									title: 'Webflow team',
+									href: `/s/${current.id}/team`,
+									icon: 'ActivityIcon'
+								} as NavItem
+							]
 						: []),
 					...(current.can.roles
 						? [{ title: 'Roles', href: `/s/${current.id}/roles`, icon: 'ShieldIcon' } as NavItem]

@@ -13,12 +13,22 @@ export interface SiteEnterprise {
 	sitemap: boolean;
 	/** The site's hosting plan, e.g. "CMS Hosting". */
 	plan: string | null;
+	/** The site's activity log in Webflow can be read (site_activity:read). */
+	activity?: boolean;
+	/** The site's members can be read (site_access:read). */
+	members?: boolean;
+	/** The workspace's members can be read, to choose whom to give access (workspace_members:read). */
+	workspaceMembers?: boolean;
+	/** The workspace's audit log can be read (a workspace token with workspace_activity:read). */
+	auditLog?: boolean;
+	/** Scopes the token lacks that would show more, e.g. "site_activity:read". */
+	missingScopes?: string[];
 	/** Which probes this was read with, so a copy from before newer ones is read again. */
 	v?: number;
 }
 
 /** Bumped when detection learns something new, so older copies are read again. */
-export const ENTERPRISE_PROBES = 1;
+export const ENTERPRISE_PROBES = 2;
 
 export const NOT_ENTERPRISE: SiteEnterprise = {
 	enterprise: false,
@@ -26,6 +36,11 @@ export const NOT_ENTERPRISE: SiteEnterprise = {
 	llms: false,
 	sitemap: false,
 	plan: null,
+	activity: false,
+	members: false,
+	workspaceMembers: false,
+	auditLog: false,
+	missingScopes: [],
 	v: ENTERPRISE_PROBES
 };
 

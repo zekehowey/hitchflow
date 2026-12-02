@@ -59,6 +59,8 @@ export const topics = {
 	hooks: (siteId: string) => `site:${siteId}:hooks`,
 	/** Enterprise SEO settings: redirects, robots.txt, llms.txt, well-known files, sitemap. */
 	seo: (siteId: string) => `site:${siteId}:seo`,
+	/** Who has access to the site in Webflow changed. */
+	team: (siteId: string) => `site:${siteId}:team`,
 	/** Site settings: fonts, Google tags and Webflow webhooks. */
 	settings: (siteId: string) => `site:${siteId}:settings`,
 	/** The site's collections, their item counts and the sync status. */

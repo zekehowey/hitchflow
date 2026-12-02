@@ -25,6 +25,7 @@ import { settingsOps } from './settings.ts';
 import { analyticsOps, type MockAnalytics } from './analytics.ts';
 import { shopOps } from './shop.ts';
 import { enterpriseOps, type MockEnterprise } from './enterprise.ts';
+import { teamOps } from './team.ts';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Schema = Record<string, unknown>;
@@ -457,6 +458,7 @@ export function createMockWebflow(options: MockOptions = {}) {
 		options.analyticsDelayMs ?? 0
 	);
 	const enterprise = enterpriseOps(json, error, options.sites ?? [], pages, collections);
+	const team = teamOps(json, error, options.sites ?? []);
 
 	const sampleResponse = (route: Route | undefined) => {
 		if (!route) return null;
@@ -1324,6 +1326,16 @@ export function createMockWebflow(options: MockOptions = {}) {
 				: error(404, 'resource_not_found', 'Site not found', rateHeaders);
 		}
 
+		const workspaceId = params.workspace_id ?? params.workspace_id_or_slug;
+		if (
+			workspaceId &&
+			!grant.siteIds.some((id) => sites.get(id)?.workspaceId === workspaceId) &&
+			workspaceId !== 'acme'
+		) {
+			return error(403, 'forbidden', 'This token cannot access this workspace', rateHeaders);
+		}
+		const people = await team.handle(request, url, route.template, params, rateHeaders);
+		if (people) return people;
 		const config = await enterprise.handle(request, url, route.template, params, rateHeaders);
 		if (config) return config;
 		if (route.template === '/sites/{site_id}' && request.method === 'PATCH') {
@@ -1359,6 +1371,7 @@ export function createMockWebflow(options: MockOptions = {}) {
 		sites,
 		shop,
 		enterprise,
+		team,
 		collections,
 		assets,
 		webhooks,
