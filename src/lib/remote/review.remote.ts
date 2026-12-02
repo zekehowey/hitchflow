@@ -15,6 +15,7 @@ import { passwordPepper } from '#lib/server/secrets.js';
 import { hit, limited } from '#lib/server/throttle.js';
 import { isPrivateHost, signCanvasToken, verifyCanvasToken } from '#lib/server/review/tokens.js';
 import { filePrefix, signedFileUrl } from '#lib/server/review/files.js';
+import { embedUrl } from '#lib/server/review/embed.js';
 import { reviewPeople } from '#lib/server/review/people.js';
 import { notify } from '#lib/server/notifications.js';
 import { matchCmsPage, suggestionTarget as findTarget } from '#lib/server/review/cms-match.js';
@@ -806,7 +807,7 @@ export const createLink = command(
 	async ({ siteId, projectId, label, password, expiresAt, canComment }) => {
 		const { canManage, user } = await requireReview(siteId);
 		if (!canManage) error(403, 'Only site managers and admins create share links.');
-		await projectOf(siteId, projectId);
+		const project = await projectOf(siteId, projectId);
 		const token = randomToken(24);
 		const id = newId();
 		await db()
@@ -830,7 +831,11 @@ export const createLink = command(
 		});
 		void listLinks({ siteId, projectId }).refresh();
 		// The token is shown once; only its hash is kept.
-		return { url: `${getRequestEvent().url.origin}/r/${token}` };
+		return {
+			url: `${getRequestEvent().url.origin}/r/${token}`,
+			/** The same review on the live site, where the embed script is installed. */
+			embedUrl: embedUrl(project.baseUrl, token)
+		};
 	}
 );
 

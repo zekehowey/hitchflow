@@ -13,6 +13,8 @@ const { csvCell, threadsToCsv, threadsToMarkdown } = await import('../../src/lib
 import type { CanvasThread } from '../../src/lib/review/types';
 const { locateText } = await import('../../src/lib/server/review/cms-match');
 const { wordDiff } = await import('../../src/lib/review/diff');
+const { embedScript } = await import('../../src/lib/review/embed-script');
+const { embedToken, embedUrl } = await import('../../src/lib/server/review/embed');
 
 describe('canvas tokens', () => {
 	it('round-trips the project and the share link', async () => {
@@ -75,7 +77,8 @@ describe('agent', () => {
 
 	it('only listens to its parent app', () => {
 		const html = agentScript({ base: '/_r/t/acme.com', host: 'acme.com' });
-		expect(html).toContain('e.source!==parent');
+		expect(html).toContain('e.source!==PEER()');
+		expect(html).toContain('(function(){return parent})');
 		expect(html).toContain("source!=='hitchflow-app'");
 	});
 });
@@ -290,5 +293,101 @@ describe('suggested edits', () => {
 			{ text: 'shine', kind: 'add' }
 		]);
 		expect(wordDiff('same', 'same')).toEqual([{ text: 'same', kind: 'same' }]);
+	});
+});
+
+describe('embed script', () => {
+	const run = (search: string, saved: string | null = null) => {
+		const store = new Map<string, string>(saved ? [['hitchflow:review', saved]] : []);
+		const calls: string[] = [];
+		const win: Record<string, unknown> = {
+			sessionStorage: {
+				getItem: (k: string) => store.get(k) ?? null,
+				setItem: (k: string, v: string) => store.set(k, v),
+				removeItem: (k: string) => store.delete(k)
+			}
+		};
+		const env = {
+			window: win,
+			location: { search, pathname: '/launch', hash: '' },
+			history: {
+				state: null,
+				replaceState: (_s: unknown, _t: string, url: string) => calls.push(`replace ${url}`)
+			},
+			document: {
+				createElement: () => {
+					calls.push('mount');
+					throw new Error('stop');
+				},
+				readyState: 'complete'
+			},
+			addEventListener: () => calls.push('listen'),
+			URLSearchParams
+		};
+		// eslint-disable-next-line @typescript-eslint/no-implied-eval -- the script under test
+		const fn = new Function(...Object.keys(env), embedScript({ app: 'https://app.example' })) as (
+			...args: unknown[]
+		) => void;
+		try {
+			fn(...Object.values(env));
+		} catch (e) {
+			if ((e as Error).message !== 'stop') throw e;
+		}
+		return { calls, store };
+	};
+
+	it('does nothing for ordinary visitors', () => {
+		expect(run('').calls).toEqual([]);
+		expect(run('?utm=x').calls).toEqual([]);
+	});
+
+	it('starts from the link, keeping the rest of the address', () => {
+		const { calls, store } = run('?a=1&hf_review=abcdefghijklmnop');
+		expect(calls[0]).toBe('replace /launch?a=1');
+		expect(calls).toContain('mount');
+		expect(JSON.parse(store.get('hitchflow:review')!)).toEqual({
+			t: 'abcdefghijklmnop',
+			open: true
+		});
+	});
+
+	it('carries on in the same tab, and stops on request', () => {
+		expect(run('', JSON.stringify({ t: 'abcdefghijklmnop' })).calls).toContain('mount');
+		const off = run('?hf_review=off', JSON.stringify({ t: 'abcdefghijklmnop' }));
+		expect(off.calls).toEqual(['replace /launch']);
+		expect(off.store.size).toBe(0);
+	});
+
+	it('ignores malformed tokens', () => {
+		expect(run('?hf_review=%3Cscript%3E').calls).toEqual(['replace /launch']);
+		expect(run('', JSON.stringify({ t: '"><img>' })).calls).toEqual([]);
+	});
+
+	it('escapes the app origin', () => {
+		expect(embedScript({ app: 'https://a</script>' })).not.toContain('</script>');
+	});
+});
+
+describe('embed panel', () => {
+	it('recognises only the panel path', () => {
+		expect(embedToken('/r/abcdefghijklmnop/embed')).toBe('abcdefghijklmnop');
+		expect(embedToken('/r/abcdefghijklmnop/embed/')).toBe('abcdefghijklmnop');
+		expect(embedToken('/r/abcdefghijklmnop')).toBeNull();
+		expect(embedToken('/r/abcdefghijklmnop/embed/x')).toBeNull();
+		expect(embedToken('/x/r/abcdefghijklmnop/embed')).toBeNull();
+	});
+
+	it('builds the live-site address', () => {
+		expect(embedUrl('https://acme.com/launch?x=1#top', 'tok')).toBe(
+			'https://acme.com/launch?x=1&hf_review=tok#top'
+		);
+	});
+
+	it('runs the agent against the panel in embed mode', () => {
+		const html = agentScript({ base: '/_r/t/acme.com', host: 'acme.com' });
+		expect(html).toContain('(function(){return parent})');
+		expect(embedScript({ app: 'https://app.example' })).toContain(
+			'(function(){return frame&&frame.contentWindow})'
+		);
 	});
 });

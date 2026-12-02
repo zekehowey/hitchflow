@@ -10,6 +10,7 @@ import { handleAssetUpload } from './assets-route';
 import { handleWebhook } from './webhook-route';
 import { handleReviewProxy } from './review-proxy';
 import { handleFormUploads } from './form-uploads-route';
+import { handleReviewEmbed } from './review-embed-route';
 import { cleanUpFormUploads } from '../lib/server/forms/uploads-cleanup';
 import { pruneNotifications, sendDigests } from '../lib/server/notifications';
 import { handleRealtime } from './realtime-route';
@@ -28,6 +29,7 @@ export default {
 		if (pathname.startsWith('/api/webhooks/webflow/')) return handleWebhook(request, env);
 		if (pathname.startsWith('/_r/')) return handleReviewProxy(request, env);
 		if (pathname.startsWith('/api/form-uploads/')) return handleFormUploads(request, env);
+		if (pathname.startsWith('/api/review-embed/')) return handleReviewEmbed(request);
 		return new Response('Not found', { status: 404 });
 	},
 	/** Cron trigger: re-syncs every site's CMS, catching changes made directly in Webflow. */

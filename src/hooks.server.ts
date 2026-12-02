@@ -7,6 +7,7 @@ import { validateSession } from '#lib/server/auth/session.js';
 import { schema } from '#lib/server/db/index.js';
 import { isAdminRole } from '#lib/access.js';
 import { themeHead } from '#lib/server/theme-head.js';
+import { embedFrameAncestors, embedToken } from '#lib/server/review/embed.js';
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const db = getDb();
@@ -65,7 +66,17 @@ export const handle: Handle = async ({ event, resolve }) => {
 	response.headers.set('X-Content-Type-Options', 'nosniff');
 	response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
 	response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-	if (!response.headers.has('X-Frame-Options')) response.headers.set('X-Frame-Options', 'DENY');
+	// The review embed panel is framed by the site under review (and only by its hosts).
+	const embed = embedToken(event.url.pathname);
+	if (embed && event.request.method === 'GET') {
+		try {
+			response.headers.set('Content-Security-Policy', await embedFrameAncestors(db, embed));
+		} catch {
+			response.headers.set('X-Frame-Options', 'DENY');
+		}
+	} else if (!response.headers.has('X-Frame-Options')) {
+		response.headers.set('X-Frame-Options', 'DENY');
+	}
 	return response;
 };
 

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { toast } from 'svelte-sonner';
+	import { page } from '$app/state';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -25,13 +26,16 @@
 	let expires = $state('');
 	let canComment = $state(true);
 	let busy = $state(false);
-	let created = $state<string | null>(null);
+	let created = $state<{ url: string; embedUrl: string } | null>(null);
+	const snippet = $derived(
+		`<script src="${page.url.origin}/api/review-embed/script" async></` + 'script>'
+	);
 
 	async function create(event: SubmitEvent) {
 		event.preventDefault();
 		busy = true;
 		try {
-			const { url } = await createLink({
+			created = await createLink({
 				siteId,
 				projectId,
 				label,
@@ -40,7 +44,6 @@
 				expiresAt: expires ? new Date(`${expires}T23:59:59`).toISOString() : null,
 				canComment
 			});
-			created = url;
 			password = '';
 		} catch (e) {
 			toast.error(errorMessage(e));
@@ -57,8 +60,8 @@
 		}
 	}
 
-	const copy = (url: string) =>
-		void navigator.clipboard.writeText(url).then(() => toast.success('Link copied'));
+	const copy = (text: string, what = 'Link') =>
+		void navigator.clipboard.writeText(text).then(() => toast.success(`${what} copied`));
 </script>
 
 <Dialog.Root bind:open onOpenChange={(o) => !o && (created = null)}>
@@ -72,11 +75,33 @@
 		</Dialog.Header>
 
 		{#if created}
-			<div class="flex flex-col gap-2 rounded-lg border bg-muted/40 p-3">
+			<div class="flex flex-col gap-3 rounded-lg border bg-muted/40 p-3">
 				<p class="text-sm font-medium">Link ready. Copy it now: it's shown only once.</p>
-				<div class="flex gap-2">
-					<Input value={created} readonly class="font-mono text-xs" aria-label="Share link" />
-					<Button size="sm" onclick={() => copy(created!)}><Icon name="CopyIcon" />Copy</Button>
+				<div class="flex flex-col gap-1">
+					<span class="text-xs text-muted-foreground">Review in the app</span>
+					<div class="flex gap-2">
+						<Input value={created.url} readonly class="font-mono text-xs" aria-label="Share link" />
+						<Button size="sm" onclick={() => copy(created!.url)}>
+							<Icon name="CopyIcon" />Copy
+						</Button>
+					</div>
+				</div>
+				<div class="flex flex-col gap-1">
+					<span class="text-xs text-muted-foreground">
+						Or on the live site, once the review script is installed (below). Use this for
+						password-protected pages and anything behind a login.
+					</span>
+					<div class="flex gap-2">
+						<Input
+							value={created.embedUrl}
+							readonly
+							class="font-mono text-xs"
+							aria-label="Live site link"
+						/>
+						<Button size="sm" variant="outline" onclick={() => copy(created!.embedUrl)}>
+							<Icon name="CopyIcon" />Copy
+						</Button>
+					</div>
 				</div>
 				<Button size="sm" variant="ghost" class="self-start" onclick={() => (created = null)}>
 					Make another
@@ -167,5 +192,25 @@
 				</ul>
 			{/if}
 		</div>
+		<details class="group rounded-lg border p-3 text-sm">
+			<summary class="cursor-pointer font-medium">Review on the live site</summary>
+			<div class="mt-2 flex flex-col gap-2 text-muted-foreground">
+				<p>
+					Add this once to the site's <strong>head code</strong> (Site settings › Custom code), then publish.
+					Visitors don't see anything: the comments panel opens only from a review link's “live site”
+					address, for that browser tab.
+				</p>
+				<div class="flex gap-2">
+					<Input value={snippet} readonly class="font-mono text-xs" aria-label="Review script" />
+					<Button size="sm" variant="outline" onclick={() => copy(snippet, 'Script')}>
+						<Icon name="CopyIcon" />Copy
+					</Button>
+				</div>
+				<p class="text-xs">
+					The panel opens only on this review's own site addresses. To stop reviewing in a tab, use
+					the panel's <strong>Exit</strong> button.
+				</p>
+			</div>
+		</details>
 	</Dialog.Content>
 </Dialog.Root>
