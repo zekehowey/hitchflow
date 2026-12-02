@@ -9,6 +9,7 @@ import { audit } from '#lib/server/audit.js';
 import { newId } from '#lib/server/crypto.js';
 import { schema } from '#lib/server/db/index.js';
 import { publish } from '#lib/server/realtime.js';
+import { fetchPublic, textPrefix } from '#lib/server/public-fetch.js';
 import {
 	ALL_KINDS,
 	DEFAULT_KINDS,
@@ -151,11 +152,16 @@ export const checkInstall = command(
 				continue;
 			}
 			try {
-				const response = await fetch(target, {
-					headers: { accept: 'text/html' },
-					signal: AbortSignal.timeout(8000)
+				const fetched = await fetchPublic(target, {
+					allowLocal,
+					timeoutMs: 8000,
+					headers: { accept: 'text/html' }
 				});
-				const html = (await response.text()).slice(0, 2_000_000);
+				if (!fetched.ok) {
+					results.push({ url: target, state: 'unreachable' as const });
+					continue;
+				}
+				const html = await textPrefix(fetched.response, 2_000_000);
 				results.push({
 					url: target,
 					state: html.includes(needle) ? ('found' as const) : ('missing' as const)

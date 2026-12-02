@@ -52,6 +52,14 @@ export function threadsToCsv(threads: CanvasThread[], linkFor: (t: CanvasThread)
 }
 
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
+/**
+ * Text people wrote (guests included), as literal Markdown text: on one line, with the characters
+ * that would make links, images, HTML or formatting escaped, so a pasted export shows what was
+ * written and loads nothing.
+ */
+export const mdText = (text: string) => oneLine(text).replace(/[\\`*_[\]<>!|~#&]/g, '\\$&');
+/** A label in inline code; backticks inside would end it, so they become quotes. */
+const mdCode = (text: string) => `\`${oneLine(text).replace(/`/g, "'")}\``;
 
 export function threadsToMarkdown(
 	title: string,
@@ -59,24 +67,24 @@ export function threadsToMarkdown(
 	linkFor: (t: CanvasThread) => string
 ) {
 	const pages = Map.groupBy(threads, (t) => t.pagePath);
-	const out = [`# ${title}`, ''];
+	const out = [`# ${mdText(title)}`, ''];
 	for (const [page, list] of [...pages].sort(([a], [b]) => a.localeCompare(b))) {
-		out.push(`## ${page}`, '');
+		out.push(`## ${mdText(page)}`, '');
 		for (const t of list) {
 			const facts = [
 				STATUS_LABEL[t.status],
 				t.priority !== 'none' ? PRIORITY_LABEL[t.priority] : null,
-				t.assignee ? `@${t.assignee.name}` : null,
+				t.assignee ? `@${mdText(t.assignee.name)}` : null,
 				t.dueAt ? `due ${day(t.dueAt)}` : null,
-				...t.labels.map((l) => `\`${l}\``),
+				...t.labels.map(mdCode),
 				t.visibility === 'internal' ? 'team only' : null
 			].filter(Boolean);
 			const [first, ...replies] = t.comments;
 			out.push(
-				`- [${t.status === 'resolved' ? 'x' : ' '}] **[#${t.number}](${linkFor(t)})** ${oneLine(first?.body ?? '')} _(${t.author}; ${facts.join(', ')})_`
+				`- [${t.status === 'resolved' ? 'x' : ' '}] **[#${t.number}](${linkFor(t)})** ${mdText(first?.body ?? '')} _(${mdText(t.author)}; ${facts.join(', ')})_`
 			);
 			for (const r of replies) {
-				out.push(`  - ${r.author}${r.internal ? ' (team note)' : ''}: ${oneLine(r.body)}`);
+				out.push(`  - ${mdText(r.author)}${r.internal ? ' (team note)' : ''}: ${mdText(r.body)}`);
 			}
 		}
 		out.push('');

@@ -111,8 +111,6 @@ export interface WriteChange {
 	itemIds?: string[];
 	/** Field values written (each field must be one the role may change). */
 	fieldData?: Record<string, unknown>;
-	/** The values before, for rich text: formatting already there may stay. */
-	base?: Record<string, unknown>;
 	/** Acting directly: not through a role whose changes need approval. */
 	direct?: boolean;
 	/** Changes go live: only through a role that changes items directly (approving, say). */
@@ -151,6 +149,24 @@ export async function writer(
 		named || ways.some((p) => p.locales !== 'all')
 			? await findLocale(access.site, localeRef)
 			: { locales: [], locale: null };
+	// The item as stored, for rich text (formatting already there may stay): read here, never
+	// taken from the browser, so a role can't claim formatting was there before. A translation
+	// not copied here yet starts from the primary language's version, as it does in Webflow.
+	const cmsLocaleId = locale && !locale.primary ? locale.cmsLocaleId : '';
+	let stored: Promise<Record<string, unknown>> | undefined;
+	const storedFields = () =>
+		(stored ??= (async () => {
+			const [id] = change.itemIds ?? [];
+			if (change.itemIds?.length !== 1) return {};
+			const read = (localeId: string) =>
+				db()
+					.select({ fieldData: t.fieldData })
+					.from(t)
+					.where(and(eq(t.collectionId, collectionId), eq(t.id, id), eq(t.localeId, localeId)))
+					.get();
+			const row = (await read(cmsLocaleId)) ?? (cmsLocaleId ? await read('') : undefined);
+			return row?.fieldData ?? {};
+		})());
 	let created: number | undefined;
 	const createdBy = async () =>
 		(created ??=
@@ -197,7 +213,7 @@ export async function writer(
 		if (change.fieldData) {
 			const why =
 				fieldsRefusal(collection.fields, fieldModes(collection.fields, rule), change.fieldData) ??
-				richTextRefusal(collection.fields, rule, change.fieldData, change.base ?? {});
+				richTextRefusal(collection.fields, rule, change.fieldData, await storedFields());
 			if (why) return why;
 		}
 		if (change.itemIds?.length) {
@@ -222,7 +238,7 @@ export async function writer(
 				modes: fieldModes(collection.fields, rule),
 				locale,
 				// The secondary locale being written, if any: '' writes the primary.
-				cmsLocaleId: locale && !locale.primary ? locale.cmsLocaleId : '',
+				cmsLocaleId,
 				client: await clientForSite(access.site)
 			};
 		}

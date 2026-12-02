@@ -135,6 +135,50 @@ describe('custom rules', () => {
 			embeds: 0
 		});
 	});
+
+	it('counts embeds however they are written', () => {
+		const none = { headings: true, images: true, embeds: false };
+		const embeds = (html: string) => richTextViolations(html, none).embeds;
+		for (const html of [
+			"<div class='w-embed'><p>x</p></div>",
+			'<div class=w-embed>x</div>',
+			'<div data-rt-embed-type="true">x</div>',
+			'<script>alert(1)</script>',
+			'<SCRIPT src=//x.example></SCRIPT>',
+			'<iframe/src="https://x.example">',
+			'<svg/onload=alert(1)>',
+			'<img src=x onerror=alert(1)>',
+			'<p\nonclick="go()">x</p>',
+			'<a href="javascript:alert(1)">x</a>',
+			'<a href=" JavaScript:alert(1)">x</a>',
+			'<a href="java&#115;cript:alert(1)">x</a>',
+			'<a href="java&#x09;script:alert(1)">x</a>',
+			'<a href="javascript&colon;alert(1)">x</a>',
+			'<a href="data:text/html,<b>">x</a>',
+			'<object data="x"></object>',
+			'<style>p{}</style>',
+			'<form action="https://x.example"><input></form>'
+		]) {
+			expect(embeds(html), html).toBeGreaterThan(0);
+		}
+		for (const html of [
+			'<p>Turn it on = off, onward</p>',
+			'<p><a href="https://acme.com/javascript">JavaScript tips</a></p>',
+			'<figure class="w-richtext-figure-type-image"><div><img src="https://x.example/a.png" alt="javascript book" loading="lazy"></div></figure>',
+			'<p>&lt;script&gt; is escaped text</p>',
+			'<h2 id="one">One</h2><ul><li>item</li></ul><blockquote>q</blockquote>'
+		]) {
+			expect(embeds(html), html).toBe(0);
+		}
+	});
+
+	it('counts images and headings however they are written', () => {
+		const none = { headings: false, images: false, embeds: true };
+		expect(richTextViolations('<IMG/src=x><H3 class="a">b</H3><h1/>', none)).toMatchObject({
+			images: 1,
+			headings: 2
+		});
+	});
 });
 
 describe('approvals', () => {
