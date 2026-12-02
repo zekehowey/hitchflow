@@ -22,6 +22,7 @@ export type IconName =
 	| 'CircleDotIcon'
 	| 'CircleIcon'
 	| 'ClockIcon'
+	| 'CodeIcon'
 	| 'CopyIcon'
 	| 'DatabaseIcon'
 	| 'DownloadIcon'

@@ -11,7 +11,7 @@ import type { WebflowRegion } from './types';
  * For local development and tests only: `WEBFLOW_API_BASE` points every client at the mock
  * API (tests/mock-webflow/server.ts). Never set it on a real deployment.
  */
-function baseUrlOverride(): string | undefined {
+export function baseUrlOverride(): string | undefined {
 	return (env as unknown as { WEBFLOW_API_BASE?: string }).WEBFLOW_API_BASE || undefined;
 }
 
@@ -41,5 +41,18 @@ export async function clientForSite(
 		region: site.region,
 		baseUrl: baseUrlOverride(),
 		gate: gateFor(site.tokenFingerprint)
+	});
+}
+
+/** A client for a Webflow app authorization (custom code), with its own rate limit. */
+export async function clientForGrant(
+	grant: Pick<schema.WebflowAppGrant, 'tokenCiphertext' | 'tokenFingerprint' | 'region'>
+) {
+	const token = await decryptString(await webflowTokenKey(), grant.tokenCiphertext);
+	return createWebflowClient({
+		token,
+		region: grant.region,
+		baseUrl: baseUrlOverride(),
+		gate: gateFor(grant.tokenFingerprint)
 	});
 }

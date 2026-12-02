@@ -69,3 +69,12 @@ setTimeout(scan,1500);
 })();
 `;
 }
+
+/**
+ * A tiny loader for the script above, small enough to register with Webflow as an inline script
+ * through the Webflow app (Webflow pins hosted scripts to a hash, which would break whenever the
+ * script changes with an upgrade).
+ */
+export function uploadLoader(scriptUrl: string): string {
+	return `(function(){if(document.querySelector('script[data-hitchflow-uploads]'))return;var s=document.createElement('script');s.src=${JSON.stringify(scriptUrl).replace(/</g, '\\u003c')};s.defer=true;s.setAttribute('data-hitchflow-uploads','');document.head.appendChild(s)})();`;
+}

@@ -96,7 +96,8 @@ export async function sitesForUser(db: Db, user: SessionUser): Promise<SiteSumma
 		localesCache: schema.sites.localesCache,
 		shopCache: schema.sites.shopCache,
 		analyticsCache: schema.sites.analyticsCache,
-		enterpriseCache: schema.sites.enterpriseCache
+		enterpriseCache: schema.sites.enterpriseCache,
+		appGrantId: schema.sites.appGrantId
 	};
 	let rows;
 	if (isAdmin(user)) {
@@ -119,7 +120,14 @@ export async function sitesForUser(db: Db, user: SessionUser): Promise<SiteSumma
 			.orderBy(asc(schema.sites.name));
 	}
 	const out: SiteSummary[] = [];
-	for (const { localesCache, shopCache, analyticsCache, enterpriseCache, ...row } of rows) {
+	for (const {
+		localesCache,
+		shopCache,
+		analyticsCache,
+		enterpriseCache,
+		appGrantId,
+		...row
+	} of rows) {
 		const access = await resolveSiteAccess(db, user, row.id);
 		if (!access) continue;
 		out.push({
@@ -128,6 +136,7 @@ export async function sitesForUser(db: Db, user: SessionUser): Promise<SiteSumma
 			shop: shopSummary(shopCache, access.policy),
 			analytics: analyticsSummary(analyticsCache, access.policy),
 			enterprise: enterpriseSummary(enterpriseCache, access.policy, isAdmin(user)),
+			customCode: appGrantId ? access.policy.customCode : 'none',
 			role: access.preset,
 			roleLabel: access.label,
 			can: {

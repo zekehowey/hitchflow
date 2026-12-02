@@ -102,6 +102,12 @@ export interface Policy {
 	publishSite: boolean;
 	/** Change site settings: custom fonts, Google tags and Webflow webhooks. */
 	settings: boolean;
+	/**
+	 * Scripts added to the published site through the optional Webflow app (custom code): see
+	 * them (view), or also register new ones and add, change or remove them on the site and its
+	 * pages (edit). Scripts run for every visitor, so only managers have it by default.
+	 */
+	customCode: Access;
 	/** Where the site may be published: any domain, or only the webflow.io staging address. */
 	siteDomains: 'all' | 'staging';
 	/**
@@ -180,6 +186,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				sync: true,
 				publishSite: true,
 				settings: true,
+				customCode: 'edit',
 				siteDomains: 'all',
 				locales: 'all',
 				ecommerce: { products: 'edit', stock: true, orders: 'edit', refunds: true },
@@ -210,6 +217,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				sync: false,
 				publishSite: true,
 				settings: false,
+				customCode: 'none',
 				siteDomains: 'all',
 				locales: 'all',
 				// Products are content; orders (customers' details) are for site managers.
@@ -236,6 +244,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				sync: false,
 				publishSite: false,
 				settings: false,
+				customCode: 'none',
 				siteDomains: 'all',
 				locales: 'all',
 				ecommerce: { ...NO_ECOMMERCE },
@@ -258,6 +267,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				sync: false,
 				publishSite: false,
 				settings: false,
+				customCode: 'none',
 				siteDomains: 'all',
 				locales: 'all',
 				ecommerce: { ...NO_ECOMMERCE },
@@ -272,6 +282,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				sync: false,
 				publishSite: false,
 				settings: false,
+				customCode: 'none',
 				siteDomains: 'all',
 				locales: 'all',
 				ecommerce: { ...NO_ECOMMERCE, products: 'view' },
@@ -297,6 +308,7 @@ export function emptyPolicy(): Policy {
 		sync: false,
 		publishSite: false,
 		settings: false,
+		customCode: 'none',
 		siteDomains: 'staging',
 		locales: [],
 		ecommerce: { ...NO_ECOMMERCE },
@@ -365,6 +377,7 @@ export function mergePolicies(policies: Policy[]): Policy {
 			sync: acc.sync || p.sync,
 			publishSite: acc.publishSite || p.publishSite,
 			settings: acc.settings || p.settings,
+			customCode: most(ACCESS_ORDER, acc.customCode, p.customCode),
 			siteDomains:
 				(acc.publishSite && acc.siteDomains === 'all') || (p.publishSite && p.siteDomains === 'all')
 					? 'all'
@@ -517,6 +530,11 @@ export function normalizePolicy(raw: unknown, base: Preset = 'viewer'): Policy {
 		sync: p.sync ?? fallback.sync,
 		publishSite: p.publishSite ?? fallback.publishSite,
 		settings: p.settings ?? fallback.settings,
+		// Roles saved before custom code existed get their preset's right.
+		customCode:
+			p.customCode === 'none' || p.customCode === 'view' || p.customCode === 'edit'
+				? p.customCode
+				: fallback.customCode,
 		siteDomains: p.siteDomains === 'staging' ? 'staging' : 'all',
 		locales: Array.isArray(p.locales)
 			? [...new Set(p.locales.filter((l): l is string => typeof l === 'string' && !!l))]
@@ -631,6 +649,9 @@ export const mergesBranches = (policy: Pick<Policy, 'enterprise'>) =>
 /** Whether a policy shows any of a site's Enterprise features. */
 export const seesEnterprise = (policy: Pick<Policy, 'enterprise'>) =>
 	seesSeo(policy) || seesTeam(policy) || seesBranches(policy);
+
+/** Whether a policy shows the site's custom code (scripts added through the Webflow app). */
+export const seesCustomCode = (policy: Pick<Policy, 'customCode'>) => policy.customCode !== 'none';
 
 /** Whether a policy shows the shop at all. */
 export const seesShop = (policy: Pick<Policy, 'ecommerce'>) =>

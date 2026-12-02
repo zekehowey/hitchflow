@@ -1,5 +1,6 @@
 <script lang="ts">
 	import LiveUpdates from '#lib/components/sites/live-updates.svelte';
+	import WebflowApp from '#lib/components/sites/webflow-app.svelte';
 	import { toast } from 'svelte-sonner';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
@@ -237,4 +238,6 @@
 			{/if}
 		</Card.Content>
 	</Card.Root>
+
+	<WebflowApp hasEu={!!connected.current?.sites.some((s) => s.region === 'eu')} />
 </div>

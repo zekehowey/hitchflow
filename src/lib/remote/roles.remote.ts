@@ -58,6 +58,8 @@ const PolicySchema = v.object({
 	publishSite: v.boolean(),
 	// Optional: roles saved from a tab opened before this setting existed.
 	settings: v.optional(v.boolean(), false),
+	// Optional: a tab opened before custom code existed keeps what the role had.
+	customCode: v.optional(v.picklist(['none', 'view', 'edit'])),
 	siteDomains: v.optional(v.picklist(['all', 'staging']), 'all'),
 	// Locale tags, or every language. Optional like `settings`.
 	locales: v.optional(
@@ -182,7 +184,9 @@ export const getRole = query(v.object({ siteId: Id, roleId: Id }), async ({ site
 		// Whether it's on Enterprise, for the role's SEO settings rights.
 		enterprise: !!(
 			await siteEnterprise(db(), site, () => clientForSite(site)).catch(() => site.enterpriseCache)
-		)?.enterprise
+		)?.enterprise,
+		// Whether the Webflow app is connected to it, for the role's custom code right.
+		customCode: !!site.appGrantId
 	};
 });
 
@@ -249,6 +253,7 @@ export const updateRole = command(
 					...policy.modules,
 					analytics: policy.modules.analytics ?? before.modules.analytics
 				},
+				customCode: policy.customCode ?? before.customCode,
 				ecommerce: policy.ecommerce ?? before.ecommerce,
 				enterprise: {
 					redirects: policy.enterprise?.redirects ?? before.enterprise.redirects,

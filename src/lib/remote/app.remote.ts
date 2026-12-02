@@ -64,6 +64,7 @@ export const getSite = query(v.string(), async (siteId): Promise<SiteSummary> =>
 		shop: shopSummary(shop, policy),
 		analytics: analyticsSummary(analytics, policy),
 		enterprise: enterpriseSummary(enterprise, policy, isAdmin(user)),
+		customCode: site.appGrantId ? policy.customCode : 'none',
 		can: {
 			people: policy.people,
 			roles: policy.roles,

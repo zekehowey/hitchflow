@@ -123,6 +123,7 @@ export default {
 	CircleDotIcon: RadioButtonIcon,
 	CircleIcon: CircleIcon,
 	ClockIcon: Clock01Icon,
+	CodeIcon: CodeIcon,
 	CopyIcon: Copy01Icon,
 	DatabaseIcon: DatabaseIcon,
 	DownloadIcon: Download01Icon,

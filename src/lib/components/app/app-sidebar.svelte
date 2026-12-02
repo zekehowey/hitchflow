@@ -176,6 +176,15 @@
 								} as NavItem
 							]
 						: []),
+					...(current.customCode && current.customCode !== 'none'
+						? [
+								{
+									title: 'Custom code',
+									href: `/s/${current.id}/custom-code`,
+									icon: 'CodeIcon'
+								} as NavItem
+							]
+						: []),
 					...(current.can.settings
 						? [
 								{

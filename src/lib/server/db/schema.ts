@@ -6,6 +6,7 @@ import type { SiteAnalytics } from '../../analytics';
 import type { SiteEnterprise } from '../../enterprise';
 import type { Policy, Preset } from '../../permissions/policy';
 import {
+	type AnySQLiteColumn,
 	index,
 	integer,
 	primaryKey,
@@ -121,10 +122,73 @@ export const sites = sqliteTable(
 		assetsSyncedAt: integer('assets_synced_at', { mode: 'timestamp_ms' }),
 		/** When forms and their submissions were last copied from Webflow. */
 		formsSyncedAt: integer('forms_synced_at', { mode: 'timestamp_ms' }),
+		/** The Webflow app authorization that reaches this site (custom code), if any. */
+		appGrantId: text('app_grant_id').references((): AnySQLiteColumn => webflowAppGrants.id, {
+			onDelete: 'set null'
+		}),
 		createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
 		...timestamps
 	},
 	(t) => [uniqueIndex('sites_webflow_site_unique').on(t.webflowSiteId)]
+);
+
+/**
+ * The optional Webflow app (a Data Client app the deployment's owners register in Webflow), one
+ * per region: Webflow's EU hosting needs an app of its own. Its client secret is encrypted with a
+ * key derived from APP_SECRET. Only an app's token can manage a site's custom code.
+ */
+export const webflowApps = sqliteTable('webflow_apps', {
+	region: text('region', { enum: ['us', 'eu'] }).primaryKey(),
+	clientId: text('client_id').notNull(),
+	secretCiphertext: text('secret_ciphertext').notNull(),
+	updatedBy: text('updated_by').references(() => users.id, { onDelete: 'set null' }),
+	...timestamps
+});
+
+/**
+ * One authorization of the Webflow app: someone approved it in Webflow for some sites (or a
+ * workspace). Its token is encrypted like site tokens; sites it reaches point at it.
+ */
+export const webflowAppGrants = sqliteTable('webflow_app_grants', {
+	id: text('id').primaryKey(),
+	region: text('region', { enum: ['us', 'eu'] }).notNull(),
+	/** The app's client id when it was authorized: a new app makes older grants useless. */
+	clientId: text('client_id').notNull(),
+	tokenCiphertext: text('token_ciphertext').notNull(),
+	/** SHA-256 of the token; names the token's rate-limit Durable Object. */
+	tokenFingerprint: text('token_fingerprint').notNull(),
+	scopes: text('scopes', { mode: 'json' }).$type<string[]>().notNull(),
+	/** Webflow sites the authorization reaches, connected here or not. */
+	webflowSiteIds: text('webflow_site_ids', { mode: 'json' }).$type<string[]>().notNull(),
+	/** The app's name in Webflow. */
+	appName: text('app_name'),
+	/** The Webflow user who approved it (GET /token/authorized_by). */
+	authorizedBy: text('authorized_by', { mode: 'json' }).$type<{
+		id: string;
+		email: string | null;
+		name: string | null;
+	} | null>(),
+	createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+	...timestamps
+});
+
+/**
+ * Inline scripts registered through Hitchflow, kept because Webflow doesn't give their source back.
+ * A script version can't change once registered, so rows are never updated.
+ */
+export const customScripts = sqliteTable(
+	'custom_scripts',
+	{
+		siteId: text('site_id')
+			.notNull()
+			.references(() => sites.id, { onDelete: 'cascade' }),
+		scriptId: text('script_id').notNull(),
+		version: text('version').notNull(),
+		source: text('source').notNull(),
+		createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+		createdAt: timestamps.createdAt
+	},
+	(t) => [primaryKey({ columns: [t.siteId, t.scriptId, t.version] })]
 );
 
 /** Custom roles for a site: a named permission policy, based on a preset. */
@@ -911,6 +975,7 @@ export type WfCollection = typeof wfCollections.$inferSelect;
 export type WfItem = typeof wfItems.$inferSelect;
 export type Invite = typeof invites.$inferSelect;
 export type Site = typeof sites.$inferSelect;
+export type WebflowAppGrant = typeof webflowAppGrants.$inferSelect;
 export type SiteMember = typeof siteMembers.$inferSelect;
 export type Role = typeof roles.$inferSelect;
 export type ChangeRequest = typeof changeRequests.$inferSelect;

@@ -26,6 +26,7 @@ import IconCircleCheck from '@tabler/icons-svelte/icons/circle-check';
 import IconCircleDot from '@tabler/icons-svelte/icons/circle-dot';
 import IconClick from '@tabler/icons-svelte/icons/click';
 import IconClock from '@tabler/icons-svelte/icons/clock';
+import IconCode from '@tabler/icons-svelte/icons/code';
 import IconCopy from '@tabler/icons-svelte/icons/copy';
 import IconDatabase from '@tabler/icons-svelte/icons/database';
 import IconDeviceDesktop from '@tabler/icons-svelte/icons/device-desktop';
@@ -124,6 +125,7 @@ export default {
 	CircleDotIcon: IconCircleDot,
 	CircleIcon: IconCircle,
 	ClockIcon: IconClock,
+	CodeIcon: IconCode,
 	CopyIcon: IconCopy,
 	DatabaseIcon: IconDatabase,
 	DownloadIcon: IconDownload,
