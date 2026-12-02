@@ -14,6 +14,7 @@ export { WebflowGate } from './webflow-gate';
 export { ReviewRoom } from './review-room';
 export { RealtimeHub } from './realtime-hub';
 export { SiteSync, SiteSyncWorkflow } from './site-sync';
+export { PublishWorkflow } from './publish';
 
 export default {
 	async fetch(request, env) {

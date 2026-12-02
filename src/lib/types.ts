@@ -14,5 +14,11 @@ export interface SiteSummary {
 	/** The person's role(s) here in words, e.g. "Editor" or "Author, via Acme". */
 	roleLabel: string;
 	/** What the sidebar needs to know. */
-	can: { people: boolean; roles: boolean; sync: boolean; modules: Record<string, boolean> };
+	can: {
+		people: boolean;
+		roles: boolean;
+		sync: boolean;
+		publishSite: boolean;
+		modules: Record<string, boolean>;
+	};
 }

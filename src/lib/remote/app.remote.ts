@@ -21,6 +21,12 @@ export const getSite = query(v.string(), async (siteId): Promise<SiteSummary> =>
 		region: site.region,
 		role,
 		roleLabel: resolved.label,
-		can: { people: policy.people, roles: policy.roles, sync: policy.sync, modules: policy.modules }
+		can: {
+			people: policy.people,
+			roles: policy.roles,
+			sync: policy.sync,
+			publishSite: policy.publishSite,
+			modules: policy.modules
+		}
 	};
 });

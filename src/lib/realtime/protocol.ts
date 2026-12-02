@@ -39,6 +39,7 @@ export const topics = {
 	siteMembers: (siteId: string) => `site:${siteId}:members`,
 	roles: (siteId: string) => `site:${siteId}:roles`,
 	approvals: (siteId: string) => `site:${siteId}:approvals`,
+	publishing: (siteId: string) => `site:${siteId}:publishing`,
 	groups: 'groups',
 	/** The site's collections, their item counts and the sync status. */
 	cms: (siteId: string) => `site:${siteId}:cms`,

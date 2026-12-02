@@ -219,6 +219,17 @@
 						<Label for="site-{key}" class="font-normal">{label}</Label>
 					</div>
 				{/each}
+				{#if policy.publishSite}
+					<div class="flex items-center gap-2">
+						<Label for="site-domains" class="font-normal">Publish to</Label>
+						<NativeSelect.Root id="site-domains" size="sm" bind:value={policy.siteDomains}>
+							<NativeSelect.Option value="all">Any of the site's domains</NativeSelect.Option>
+							<NativeSelect.Option value="staging">
+								The webflow.io staging address only
+							</NativeSelect.Option>
+						</NativeSelect.Root>
+					</div>
+				{/if}
 			</Card.Content>
 		</Card.Root>
 

@@ -112,7 +112,8 @@ function makeItems(
 			cmsLocaleId,
 			createdOn: created,
 			lastUpdated: updated,
-			lastPublished: published ? day(i + 10) : null,
+			// Published items went live after their last save, except those with changes since.
+			lastPublished: published ? (changes ? day(i + 10) : day(i + 21)) : null,
 			isDraft: changes || (!published && status < 0.9),
 			isArchived: status > 0.97,
 			fieldData: { name, slug: `${slugify(name)}-${i + 1}`, ...fieldData(i) }
@@ -177,7 +178,7 @@ export function buildMockCms(siteIds: string[]): MockCollection[] {
 				email: `${slugify(people[i])}@example.com`
 			}),
 			(i) => people[i]
-		).map((item) => ({ ...item, isDraft: false, isArchived: false, lastPublished: day(5) }));
+		).map((item) => ({ ...item, isDraft: false, isArchived: false, lastPublished: day(40) }));
 
 		const categories = collection(firstLocale, first, 'Categories', 'Category', [
 			...base(),
@@ -192,7 +193,7 @@ export function buildMockCms(siteIds: string[]): MockCollection[] {
 			r,
 			(i) => ({ color: palette[i], description: `Posts about ${cats[i].toLowerCase()}.` }),
 			(i) => cats[i]
-		).map((item) => ({ ...item, isDraft: false, isArchived: false, lastPublished: day(5) }));
+		).map((item) => ({ ...item, isDraft: false, isArchived: false, lastPublished: day(40) }));
 
 		const stages = [
 			{ id: hexId('o'), name: 'Idea' },

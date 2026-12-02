@@ -59,6 +59,11 @@ export interface RequestOptions {
 	body?: unknown;
 	priority?: Priority;
 	signal?: AbortSignal;
+	/**
+	 * A limit of its own (site publishing: one a minute): a 429 here doesn't mean the token's
+	 * rate limit is spent, so it isn't reported to the gate, and it isn't waited out here.
+	 */
+	ownLimit?: boolean;
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -122,10 +127,10 @@ export function createWebflowClient(options: ClientOptions) {
 			await options.gate?.report({
 				limit: headerNumber(response.headers, 'x-ratelimit-limit'),
 				remaining: headerNumber(response.headers, 'x-ratelimit-remaining'),
-				retryAfterSec
+				retryAfterSec: req.ownLimit ? null : retryAfterSec
 			});
 
-			if (response.status === 429 && attempt < maxRetries) {
+			if (response.status === 429 && attempt < maxRetries && !req.ownLimit) {
 				if (priority === 'interactive' && retryAfterSec! * 1000 > maxInteractiveWaitMs) {
 					throw new WebflowApiError(
 						429,

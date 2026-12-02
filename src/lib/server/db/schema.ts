@@ -96,6 +96,11 @@ export const sites = sqliteTable(
 		hookTokenHash: text('hook_token_hash'),
 		/** When Webflow last delivered a webhook for this site. */
 		hookLastAt: integer('hook_last_at', { mode: 'timestamp_ms' }),
+		/** The site's custom domains, cached (they rarely change). */
+		domainsCache: text('domains_cache', { mode: 'json' }).$type<
+			{ id: string; url: string; lastPublished: string | null }[]
+		>(),
+		domainsAt: integer('domains_at', { mode: 'timestamp_ms' }),
 		createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
 		...timestamps
 	},
@@ -395,6 +400,35 @@ export const changeRequests = sqliteTable(
 	]
 );
 
+/** Site and item publishes, now or scheduled, run by the PublishWorkflow. */
+export const publishJobs = sqliteTable(
+	'publish_jobs',
+	{
+		id: text('id').primaryKey(),
+		siteId: text('site_id')
+			.notNull()
+			.references(() => sites.id, { onDelete: 'cascade' }),
+		kind: text('kind', { enum: ['site', 'items'] }).notNull(),
+		/** For `items`: which items. */
+		collectionId: text('collection_id'),
+		itemIds: text('item_ids', { mode: 'json' }).$type<string[]>(),
+		/** For `site`: Webflow custom domain ids, and whether to include the webflow.io address. */
+		domainIds: text('domain_ids', { mode: 'json' }).$type<string[]>(),
+		subdomain: integer('subdomain', { mode: 'boolean' }).notNull().default(false),
+		/** A human summary, e.g. "www.acme.com and acme.webflow.io" or "3 items in Blog Posts". */
+		label: text('label').notNull(),
+		scheduledFor: integer('scheduled_for', { mode: 'timestamp_ms' }),
+		status: text('status', {
+			enum: ['scheduled', 'queued', 'publishing', 'done', 'failed', 'cancelled']
+		}).notNull(),
+		requestedBy: text('requested_by').references(() => users.id, { onDelete: 'set null' }),
+		error: text('error'),
+		createdAt: timestamps.createdAt,
+		finishedAt: integer('finished_at', { mode: 'timestamp_ms' })
+	},
+	(t) => [index('publish_jobs_site_idx').on(t.siteId, t.createdAt)]
+);
+
 /** WebAuthn credentials (passkeys). The id is the credential id, base64url. */
 export const passkeys = sqliteTable(
 	'passkeys',
@@ -435,4 +469,5 @@ export type Site = typeof sites.$inferSelect;
 export type SiteMember = typeof siteMembers.$inferSelect;
 export type Role = typeof roles.$inferSelect;
 export type ChangeRequest = typeof changeRequests.$inferSelect;
+export type PublishJob = typeof publishJobs.$inferSelect;
 export type Group = typeof groups.$inferSelect;

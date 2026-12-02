@@ -23,6 +23,16 @@ export function auditInsert(db: Db, entry: AuditEntry) {
 	});
 }
 
+/**
+ * Records an action. Best effort: the action it describes has already happened, so a failed
+ * audit write is logged rather than reported to the person as a failure.
+ */
 export async function audit(db: Db, entry: AuditEntry) {
-	await auditInsert(db, entry);
+	try {
+		await auditInsert(db, entry);
+	} catch (error) {
+		console.error(
+			JSON.stringify({ event: 'audit_write_failed', action: entry.action, error: String(error) })
+		);
+	}
 }

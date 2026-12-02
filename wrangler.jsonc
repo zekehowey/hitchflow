@@ -55,6 +55,11 @@
 			"name": "hitchflow-site-sync",
 			"binding": "SITE_SYNC_WORKFLOW",
 			"class_name": "SiteSyncWorkflow"
+		},
+		{
+			"name": "hitchflow-publish",
+			"binding": "PUBLISH_WORKFLOW",
+			"class_name": "PublishWorkflow"
 		}
 	],
 	"triggers": {
