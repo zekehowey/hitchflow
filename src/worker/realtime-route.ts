@@ -1,6 +1,7 @@
 import { drizzle } from 'drizzle-orm/d1';
 import * as schema from '../lib/server/db/schema';
 import { lookupSession, tokenFromCookieHeader } from '../lib/server/auth/session';
+import { sameOrigin } from './same-origin';
 import { verifyCanvasToken } from '../lib/server/review/tokens';
 import { eq } from 'drizzle-orm';
 import { resolveSiteAccess } from '../lib/server/permissions';
@@ -17,8 +18,7 @@ export async function handleRealtime(request: Request, env: Env): Promise<Respon
 		return new Response('Expected a WebSocket upgrade', { status: 426 });
 	}
 	const url = new URL(request.url);
-	const origin = request.headers.get('Origin');
-	if (!origin || new URL(origin).host !== url.host) {
+	if (!sameOrigin(request, url)) {
 		return new Response('Cross-origin WebSocket refused', { status: 403 });
 	}
 
@@ -65,7 +65,7 @@ export async function handleRealtime(request: Request, env: Env): Promise<Respon
 			const guest = (url.searchParams.get('guest') ?? '').trim().slice(0, 80) || 'Guest';
 			identity = { id: `guest:${link.id}:${guest}`, name: guest };
 		} else {
-			const token = tokenFromCookieHeader(request.headers.get('Cookie'));
+			const token = tokenFromCookieHeader(request.headers.get('Cookie'), url);
 			const session = token ? await lookupSession(db, token) : null;
 			if (!session) return new Response('Sign in first', { status: 401 });
 			const access = await resolveSiteAccess(db, session.row.user, project.siteId);
@@ -73,7 +73,7 @@ export async function handleRealtime(request: Request, env: Env): Promise<Respon
 			identity = { id: session.row.user.id, name: session.row.user.name };
 		}
 	} else {
-		const token = tokenFromCookieHeader(request.headers.get('Cookie'));
+		const token = tokenFromCookieHeader(request.headers.get('Cookie'), url);
 		const session = token ? await lookupSession(db, token) : null;
 		if (!session) return new Response('Sign in first', { status: 401 });
 		const user = session.row.user;

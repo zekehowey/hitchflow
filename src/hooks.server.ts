@@ -83,12 +83,16 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	const response = await resolve(event, {
 		transformPageChunk: ({ html }) =>
-			html.replace('%hitchflow.htmlattrs%', htmlAttrs).replace('%hitchflow.head%', head)
+			// Replacer functions: "$&" and the like in branding text must stay literal.
+			html.replace('%hitchflow.htmlattrs%', () => htmlAttrs).replace('%hitchflow.head%', () => head)
 	});
 
 	response.headers.set('X-Content-Type-Options', 'nosniff');
 	response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
 	response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+	if (event.url.protocol === 'https:') {
+		response.headers.set('Strict-Transport-Security', 'max-age=31536000');
+	}
 	// The review embed panel is framed by the site under review (and only by its hosts).
 	const embed = embedToken(event.url.pathname);
 	if (embed && event.request.method === 'GET') {
@@ -100,6 +104,12 @@ export const handle: Handle = async ({ event, resolve }) => {
 	} else if (!response.headers.has('X-Frame-Options')) {
 		response.headers.set('X-Frame-Options', 'DENY');
 	}
+	// No <base> pointing elsewhere and no plugins, whatever ends up in a page.
+	const csp = response.headers.get('Content-Security-Policy');
+	response.headers.set(
+		'Content-Security-Policy',
+		csp ? `${csp}; base-uri 'self'; object-src 'none'` : "base-uri 'self'; object-src 'none'"
+	);
 	return response;
 };
 

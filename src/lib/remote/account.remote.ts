@@ -10,6 +10,7 @@ import { passwordPepper } from '#lib/server/secrets.js';
 import { sha256 } from '#lib/server/crypto.js';
 import { sessionCookieName } from '#lib/server/auth/session.js';
 import { publish } from '#lib/server/realtime.js';
+import { clear, hit, PASSWORD_CHECK } from '#lib/server/throttle.js';
 import { topics } from '#lib/realtime/protocol.js';
 
 export const getAccount = query(async () => {
@@ -46,8 +47,18 @@ export const changePassword = command(
 			.where(eq(schema.passwordCredentials.userId, user.id))
 			.get();
 		// People who joined with a passkey have no password yet and may set one.
-		if (row && !(await verifyPassword(current, pepper, row.hash)))
-			error(400, 'Your current password is incorrect.');
+		if (row) {
+			// A signed-in session mustn't become a way to guess the password without limit.
+			const key = PASSWORD_CHECK.key(user.id);
+			const tries = await hit(db, key, PASSWORD_CHECK.windowMs);
+			if (tries.count > PASSWORD_CHECK.max) {
+				error(429, 'Too many attempts. Wait 15 minutes and try again.');
+			}
+			if (!(await verifyPassword(current, pepper, row.hash))) {
+				error(400, 'Your current password is incorrect.');
+			}
+			await clear(db, key);
+		}
 		const hash = await hashPassword(next, pepper);
 		const token = event.cookies.get(sessionCookieName(event.url));
 		const keep = token ? await sha256(token) : '';
