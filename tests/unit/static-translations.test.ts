@@ -199,7 +199,7 @@ describe('pages and components in a secondary locale', () => {
 		const french = await readPageNodes(client, home.id, fr.id);
 		expect(contentStrings(original)[0].value).toBe('<h1>Build better websites</h1>');
 		expect(contentStrings(french)[0].value).toBe('<h1>Créez de meilleurs sites web</h1>');
-		expect(pageView(await fetchPage(client, home.id, fr.id)).title).toBe('Accueil');
+		expect(pageView(await fetchPage(client, WF_SITE, home.id, fr.id)).title).toBe('Accueil');
 
 		const strings = contentStrings(french);
 		const changes = {
@@ -233,6 +233,7 @@ describe('pages and components in a secondary locale', () => {
 		const about = pages.pages.find((p) => p.slug === 'about')!;
 		const saved = await applyPageChanges(
 			client,
+			WF_SITE,
 			about.id,
 			{ title: 'À propos', seoTitle: 'À propos | Acme' },
 			{ title: 'About' },
@@ -242,16 +243,25 @@ describe('pages and components in a secondary locale', () => {
 			ok: true,
 			page: { title: 'À propos', seoTitle: 'À propos | Acme' }
 		});
-		expect(pageView(await fetchPage(client, about.id)).title).toBe('About');
+		expect(pageView(await fetchPage(client, WF_SITE, about.id)).title).toBe('About');
 		// Someone else retitled it meanwhile: a conflict, nothing written.
 		const clash = await applyPageChanges(
 			client,
+			WF_SITE,
 			about.id,
 			{ title: 'Qui sommes-nous' },
 			{ title: 'About' },
 			fr.id
 		);
 		expect(clash).toMatchObject({ ok: false, conflicts: ['title'] });
+		// A page of another site the token reaches is refused, read or written.
+		await expect(fetchPage(client, 'another-site', about.id)).rejects.toMatchObject({
+			status: 404
+		});
+		await expect(
+			applyPageChanges(client, 'another-site', about.id, { title: 'x' }, {}, fr.id)
+		).rejects.toMatchObject({ status: 404 });
+		expect(pageView(await fetchPage(client, WF_SITE, about.id, fr.id)).title).toBe('À propos');
 	});
 
 	it("translates a component's text and default property values", async () => {

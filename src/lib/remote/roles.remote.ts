@@ -9,7 +9,7 @@ import { clientForSite } from '#lib/server/webflow/access.js';
 import * as v from 'valibot';
 import { newId } from '#lib/server/crypto.js';
 import { schema } from '#lib/server/db/index.js';
-import { requireSite } from '#lib/server/guard.js';
+import { requireSite, requireWithin, type SiteAccess } from '#lib/server/guard.js';
 import { audit } from '#lib/server/audit.js';
 import { accessChanged, publish } from '#lib/server/realtime.js';
 import { topics } from '#lib/realtime/protocol.js';
@@ -19,7 +19,8 @@ import {
 	PRESET_INFO,
 	PRESETS,
 	presetPolicy,
-	type Policy
+	type Policy,
+	type Preset
 } from '#lib/permissions/policy.js';
 
 const db = () => getRequestEvent().locals.db;
@@ -100,6 +101,21 @@ async function requireRoleManager(siteId: string) {
 	const access = await requireSite(siteId);
 	if (!access.policy.roles) error(403, 'Only site managers and admins can manage roles.');
 	return access;
+}
+
+/**
+ * Changing or deleting a role changes what everyone holding it may do: someone who isn't an admin
+ * may not do it to a role they hold themselves, or to one that allows more than theirs.
+ */
+function requireChangeable(
+	access: SiteAccess,
+	role: { id: string; base: Preset; policy: unknown }
+) {
+	if (access.resolved.admin) return;
+	if (access.resolved.grants.some((g) => g.roleId === role.id)) {
+		error(403, 'You can’t change a role you hold yourself. Ask an admin.');
+	}
+	requireWithin(access, normalizePolicy(role.policy, role.base));
 }
 
 /** Everyone whose access depends on a role, to tell their open tabs to re-check. */
@@ -200,7 +216,8 @@ export const createRole = command(
 		copyOf: v.optional(Id)
 	}),
 	async ({ siteId, name, base, copyOf }) => {
-		const { user } = await requireRoleManager(siteId);
+		const access = await requireRoleManager(siteId);
+		const { user } = access;
 		let policy: Policy = presetPolicy(base);
 		let description: string | null = PRESET_INFO[base].description;
 		if (copyOf) {
@@ -214,6 +231,7 @@ export const createRole = command(
 			description = source.description;
 			base = source.base;
 		}
+		requireWithin(access, policy);
 		const id = newId();
 		await db()
 			.insert(schema.roles)
@@ -240,10 +258,12 @@ export const updateRole = command(
 		policy: PolicySchema
 	}),
 	async ({ siteId, roleId, name, description, policy }) => {
-		const { user } = await requireRoleManager(siteId);
+		const access = await requireRoleManager(siteId);
+		const { user } = access;
 		const where = and(eq(schema.roles.id, roleId), eq(schema.roles.siteId, siteId));
 		const role = await db().select().from(schema.roles).where(where).get();
 		if (!role) error(404, 'Role not found.');
+		requireChangeable(access, role);
 		// A tab opened before Ecommerce, Analytics or Enterprise rights existed sends none (or only
 		// some of them): keep what the role had.
 		const before = normalizePolicy(role.policy, role.base);
@@ -268,6 +288,7 @@ export const updateRole = command(
 			},
 			role.base
 		);
+		requireWithin(access, stored, 'The role as changed');
 		await db()
 			.update(schema.roles)
 			.set({
@@ -293,10 +314,18 @@ export const updateRole = command(
 export const deleteRole = command(
 	v.object({ siteId: Id, roleId: Id }),
 	async ({ siteId, roleId }) => {
-		const { user } = await requireRoleManager(siteId);
+		const access = await requireRoleManager(siteId);
+		const { user } = access;
 		const where = and(eq(schema.roles.id, roleId), eq(schema.roles.siteId, siteId));
 		const role = await db().select().from(schema.roles).where(where).get();
 		if (!role) error(404, 'Role not found.');
+		requireChangeable(access, role);
+		// Its holders get the preset it was based on, which may allow more than the role did.
+		requireWithin(
+			access,
+			presetPolicy(role.base),
+			`Deleting it gives its holders the ${PRESET_INFO[role.base].label} preset, which`
+		);
 		const affected = await holders(roleId);
 		// People and groups with this role fall back to the preset it was based on.
 		await db().batch([

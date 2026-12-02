@@ -87,7 +87,7 @@ export const getPage = query(
 	async ({ siteId, pageId }) => {
 		const access = await requirePages(siteId);
 		const { client, site } = access;
-		const page = view(await fetchPage(client, pageId));
+		const page = view(await fetchPage(client, site.webflowSiteId, pageId));
 		// Page text and schema markup are extras: a page still opens if either is unavailable.
 		const [text, schema] = await Promise.all([
 			client
@@ -134,8 +134,8 @@ const Base = v.record(v.string(), v.unknown());
 export const updatePage = command(
 	v.object({ siteId: Id, pageId: PageId, changes: Changes, base: Base }),
 	async ({ siteId, pageId, changes, base }) => {
-		const { client, user } = await requirePageWriter(siteId);
-		const result = await applyChanges(client, pageId, changes, base);
+		const { client, user, site } = await requirePageWriter(siteId);
+		const result = await applyChanges(client, site.webflowSiteId, pageId, changes, base);
 		if (result.ok) {
 			await audit(getRequestEvent().locals.db, {
 				actorUserId: user.id,
@@ -163,11 +163,17 @@ export const updatePages = command(
 		)
 	}),
 	async ({ siteId, edits }) => {
-		const { client, user } = await requirePageWriter(siteId);
+		const { client, user, site } = await requirePageWriter(siteId);
 		const results: { pageId: string; ok: boolean; conflicts?: Field[]; error?: string }[] = [];
 		for (const edit of edits) {
 			try {
-				const r = await applyChanges(client, edit.pageId, edit.changes, edit.base);
+				const r = await applyChanges(
+					client,
+					site.webflowSiteId,
+					edit.pageId,
+					edit.changes,
+					edit.base
+				);
 				results.push(
 					r.ok
 						? { pageId: edit.pageId, ok: true }
@@ -200,7 +206,8 @@ export const updatePages = command(
 export const updateSchemaMarkup = command(
 	v.object({ siteId: Id, pageId: PageId, jsonLd: v.pipe(v.string(), v.maxLength(60_000)) }),
 	async ({ siteId, pageId, jsonLd }) => {
-		const { client, user } = await requirePageWriter(siteId);
+		const { client, user, site } = await requirePageWriter(siteId);
+		await fetchPage(client, site.webflowSiteId, pageId);
 		let value: Record<string, unknown> | null = null;
 		if (jsonLd.trim()) {
 			let parsed: unknown;

@@ -4,6 +4,7 @@ import { command, query, getRequestEvent } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { and, eq } from 'drizzle-orm';
 import * as v from 'valibot';
+import type { Policy } from '#lib/permissions/policy.js';
 import { schema } from '#lib/server/db/index.js';
 import { requireSite } from '#lib/server/guard.js';
 import { audit } from '#lib/server/audit.js';
@@ -51,6 +52,29 @@ const WEBHOOK_TRIGGERS = [
 	'ecomm_order_changed',
 	'ecomm_inventory_changed'
 ] as const;
+
+/**
+ * The events a person may send to a webhook: those whose data their role sees (form submissions
+ * need Forms, CMS events the CMS, orders the orders, stock the products), since a webhook hands
+ * every such event's data to the address it names.
+ */
+function triggersFor(policy: Policy) {
+	return WEBHOOK_TRIGGERS.filter((t) => {
+		if (t === 'form_submission') return policy.modules.forms;
+		if (t.startsWith('collection_item_')) return policy.modules.cms;
+		if (t === 'ecomm_new_order' || t === 'ecomm_order_changed') {
+			return policy.ecommerce.orders !== 'none';
+		}
+		if (t === 'ecomm_inventory_changed') return policy.ecommerce.products !== 'none';
+		return true;
+	});
+}
+
+/**
+ * A Google tag adds Google's script, as configured in Google's console, to every page: as much
+ * trust as adding scripts yourself, so it needs the custom code right too.
+ */
+const mayTag = (policy: Policy) => policy.customCode === 'edit';
 
 async function requireSettings(siteId: string) {
 	const access = await requireSite(siteId);
@@ -268,7 +292,7 @@ interface GoogleTag {
 }
 
 export const googleTags = query(Id, async (siteId) => {
-	const { site, client } = await requireSettings(siteId);
+	const { site, client, policy } = await requireSettings(siteId);
 	try {
 		const { googleTagIds } = await client.request<{ googleTagIds: GoogleTag[] }>(
 			'GET',
@@ -277,10 +301,16 @@ export const googleTags = query(Id, async (siteId) => {
 		return {
 			problem: null,
 			tags: [...(googleTagIds ?? [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
-			max: MAX_TAGS
+			max: MAX_TAGS,
+			canEdit: mayTag(policy)
 		};
 	} catch (e) {
-		return { problem: readProblem(e, 'Google tags'), tags: [] as GoogleTag[], max: MAX_TAGS };
+		return {
+			problem: readProblem(e, 'Google tags'),
+			tags: [] as GoogleTag[],
+			max: MAX_TAGS,
+			canEdit: mayTag(policy)
+		};
 	}
 });
 
@@ -292,7 +322,8 @@ export const saveGoogleTag = command(
 		displayName: v.pipe(v.string(), v.trim(), v.minLength(1, 'Give it a name.'), v.maxLength(100))
 	}),
 	async ({ siteId, tagId, displayName }) => {
-		const { user, site, client } = await requireSettings(siteId);
+		const { user, site, client, policy } = await requireSettings(siteId);
+		if (!mayTag(policy)) error(403, 'Adding Google tags needs the custom code right.');
 		try {
 			const { googleTagIds } = await client.request<{ googleTagIds: GoogleTag[] }>(
 				'GET',
@@ -354,7 +385,7 @@ interface WebflowWebhook {
 }
 
 export const webflowWebhooks = query(Id, async (siteId) => {
-	const { site, client } = await requireSettings(siteId);
+	const { site, client, policy } = await requireSettings(siteId);
 	// The ones Hitchflow registered for live updates.
 	const ours = new Set(
 		(
@@ -371,7 +402,7 @@ export const webflowWebhooks = query(Id, async (siteId) => {
 		);
 		return {
 			problem: null,
-			triggers: [...WEBHOOK_TRIGGERS],
+			triggers: triggersFor(policy),
 			hooks: (webhooks ?? [])
 				.map((h) => ({
 					id: h.id,
@@ -386,7 +417,7 @@ export const webflowWebhooks = query(Id, async (siteId) => {
 	} catch (e) {
 		return {
 			problem: readProblem(e, 'webhooks'),
-			triggers: [...WEBHOOK_TRIGGERS],
+			triggers: triggersFor(policy),
 			hooks: []
 		};
 	}
@@ -399,7 +430,10 @@ export const addWebflowWebhook = command(
 		url: v.pipe(v.string(), v.trim(), v.maxLength(2000))
 	}),
 	async ({ siteId, triggerType, url }) => {
-		const { user, site, client } = await requireSettings(siteId);
+		const { user, site, client, policy } = await requireSettings(siteId);
+		if (!triggersFor(policy).includes(triggerType)) {
+			error(403, 'Your role can’t see the data this event sends.');
+		}
 		const problem = hookUrlProblem(url);
 		if (problem) error(400, problem);
 		let id: string;

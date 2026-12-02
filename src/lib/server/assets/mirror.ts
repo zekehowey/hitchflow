@@ -8,6 +8,8 @@ import type { WebflowClient } from '../webflow/client';
 
 export interface WebflowAsset {
 	id: string;
+	/** The Webflow site the asset belongs to. */
+	siteId?: string;
 	contentType?: string | null;
 	size?: number | null;
 	hostedUrl: string;

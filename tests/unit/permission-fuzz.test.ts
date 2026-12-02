@@ -26,11 +26,13 @@ import {
 	mayApprove,
 	mergePolicies,
 	normalizePolicy,
+	policyCovers,
 	presetPolicy,
 	PRESETS,
 	productPolicy,
 	type Access,
 	type CollectionRule,
+	type FieldMode,
 	type ItemScope,
 	type Policy,
 	type Preset,
@@ -629,6 +631,234 @@ describe('item scopes in the database and in memory', () => {
 				).toBe(inDb.has(item.id));
 			}
 		}
+	});
+});
+
+/** A copy of a role with some of its rights taken away, read back as a saved role. */
+function narrow(r: Rng, p: Policy): Policy {
+	const lower = <T>(order: readonly T[], a: T): T =>
+		r.bool(0.3) ? order[Math.max(0, order.indexOf(a) - 1)] : a;
+	const off = (b: boolean) => b && !r.bool(0.3);
+	const MODES: FieldMode[] = ['hidden', 'read', 'edit'];
+	const narrowRule = (x: CollectionRule): CollectionRule => ({
+		...x,
+		access: lower(ACCESS, x.access),
+		create: off(x.create),
+		publish: off(x.publish),
+		archive: off(x.archive),
+		delete: off(x.delete),
+		writeMode:
+			x.writeMode === 'direct' && r.bool(0.2) ? r.pick(['draft', 'approval']) : x.writeMode,
+		items:
+			x.items.some((s) => s.kind === 'all') && r.bool(0.3)
+				? [{ kind: 'own' }]
+				: x.items.length > 1 && r.bool(0.3)
+					? [x.items[0]]
+					: x.items,
+		fields: Object.fromEntries(
+			SLUGS.map((s) => [s, r.bool(0.3) ? lower(MODES, fieldMode(x, s)) : fieldMode(x, s)])
+		),
+		maxItems:
+			x.maxItems === null
+				? r.bool(0.2)
+					? 2
+					: null
+				: r.bool(0.3)
+					? Math.max(0, x.maxItems - 1)
+					: x.maxItems,
+		richText: {
+			headings: off(x.richText.headings),
+			images: off(x.richText.images),
+			embeds: off(x.richText.embeds)
+		}
+	});
+	const raw: Policy = {
+		modules: Object.fromEntries(
+			Object.entries(p.modules).map(([k, on]) => [k, off(on)])
+		) as Policy['modules'],
+		people: off(p.people),
+		roles: off(p.roles),
+		sync: off(p.sync),
+		publishSite: off(p.publishSite),
+		settings: off(p.settings),
+		editPages: off(p.editPages),
+		customCode: lower(ACCESS, p.customCode),
+		siteDomains: p.siteDomains === 'all' && r.bool(0.3) ? 'staging' : p.siteDomains,
+		locales:
+			p.locales === 'all'
+				? r.bool(0.3)
+					? ['fr']
+					: 'all'
+				: r.bool(0.3)
+					? p.locales.slice(1)
+					: p.locales,
+		ecommerce: {
+			products: lower(ACCESS, p.ecommerce.products),
+			stock: off(p.ecommerce.stock),
+			orders: lower(ACCESS, p.ecommerce.orders),
+			refunds: off(p.ecommerce.refunds)
+		},
+		enterprise: {
+			redirects: lower(ACCESS, p.enterprise.redirects),
+			indexing: lower(ACCESS, p.enterprise.indexing),
+			activity: off(p.enterprise.activity),
+			members: lower(ACCESS, p.enterprise.members),
+			branches: lower(ACCESS, p.enterprise.branches),
+			mergeBranches: off(p.enterprise.mergeBranches)
+		},
+		cms: {
+			default: narrowRule(p.cms.default),
+			collections: Object.fromEntries(
+				Object.entries(p.cms.collections).map(([c, x]) => [c, narrowRule(x)])
+			)
+		}
+	};
+	return normalizePolicy(raw, 'viewer');
+}
+
+/** A copy of a role with one setting picked at random again: often just over the line. */
+function nudge(r: Rng, p: Policy): Policy {
+	const raw = structuredClone(p);
+	const ids = ['default', ...Object.keys(raw.cms.collections)];
+	const id = r.pick(ids);
+	const x = id === 'default' ? raw.cms.default : raw.cms.collections[id];
+	const fresh = rawRule(r);
+	switch (r.int(7)) {
+		case 0:
+			raw.locales = r.bool(0.4) ? 'all' : r.some(TAGS);
+			break;
+		case 1:
+			x.writeMode = fresh.writeMode!;
+			break;
+		case 2:
+			x.items = fresh.items!;
+			break;
+		case 3:
+			x.fields = { ...x.fields, [r.pick(SLUGS)]: r.pick(['hidden', 'read', 'edit'] as const) };
+			break;
+		case 4:
+			x.maxItems = fresh.maxItems!;
+			break;
+		case 5:
+			x[r.pick(['create', 'publish', 'archive', 'delete'] as const)] = true;
+			x.richText = fresh.richText!;
+			break;
+		default:
+			x.access = fresh.access!;
+	}
+	return normalizePolicy(raw, 'viewer');
+}
+
+/** Everything outside the CMS a policy lets someone do, as plain values. */
+function siteRights(m: Policy) {
+	const e = m.enterprise;
+	return {
+		modules: m.modules,
+		flags: [m.people, m.roles, m.sync, m.publishSite, m.settings],
+		anyDomain: m.publishSite && m.siteDomains === 'all',
+		customCode: m.customCode,
+		shop: [m.ecommerce.products, m.ecommerce.orders],
+		stock: m.ecommerce.products !== 'none' && m.ecommerce.stock,
+		refunds: m.ecommerce.orders !== 'none' && m.ecommerce.refunds,
+		enterprise: [e.redirects, e.indexing, e.members, e.branches, e.activity],
+		merge: e.branches !== 'none' && e.mergeBranches,
+		pages: TAGS.map((tag) => m.modules.pages && m.editPages && canWriteLocale(m, tag)),
+		products: TAGS.map(
+			(tag) => m.ecommerce.products === 'edit' && canWriteLocale(productPolicy(m), tag)
+		)
+	};
+}
+
+describe('giving roles within your own rights (fuzzed)', () => {
+	it('accepts every role someone holds, and any narrower copy of one', () => {
+		forEachRun('covers own', (r, roles) => {
+			const m = mergePolicies(roles);
+			for (const p of roles) {
+				expect(policyCovers(m, p)).toBe(true);
+				expect(policyCovers(p, p)).toBe(true);
+				expect(policyCovers(m, narrow(r, p))).toBe(true);
+				expect(policyCovers(presetPolicy('manager'), p)).toBe(true);
+			}
+		});
+	});
+
+	it('accepts only roles that add nothing to the giver’s rights', () => {
+		let covered = 0;
+		forEachRun('covers sound', (r, roles) => {
+			const m = mergePolicies(roles);
+			const near = narrow(r, r.pick(roles));
+			const candidates = [randomPolicy(r), near, nudge(r, near), nudge(r, r.pick(roles))];
+			for (const c of candidates) {
+				if (!policyCovers(m, c)) continue;
+				covered++;
+				const both = mergePolicies([...roles, c]);
+				expect(siteRights(both)).toEqual(siteRights(m));
+				for (let i = 0; i < CHANGES * 5; i++) {
+					const ch = randomChange(r);
+					if (!combinedAllows(both, ch)) continue;
+					// Asking for approval is less than making the change: a role that may make it
+					// directly covers one that may only ask (whose requests a reviewer decides, past
+					// any creation limit).
+					const direct = { ...ch, how: 'live' as const, created: 0 };
+					expect(combinedAllows(m, ch) || (ch.how === 'ask' && combinedAllows(m, direct))).toBe(
+						true
+					);
+				}
+				for (const col of COLLECTIONS) {
+					for (const item of ITEMS) {
+						expect(sees(both, col, item)).toBe(sees(m, col, item));
+						if (!sees(m, col, item)) continue;
+						const shown = (p: Policy) =>
+							Object.entries(itemFieldModes(p, col, [...SLUGS], item, ME))
+								.filter(([, mode]) => mode !== 'hidden')
+								.map(([slug]) => slug);
+						expect(shown(both)).toEqual(shown(m));
+					}
+				}
+			}
+		});
+		expect(covered).toBeGreaterThan(RUNS);
+	});
+
+	it('refuses roles with more than the giver has', () => {
+		expect(policyCovers(presetPolicy('editor'), presetPolicy('manager'))).toBe(false);
+		expect(policyCovers(presetPolicy('author'), presetPolicy('editor'))).toBe(false);
+		expect(policyCovers(presetPolicy('viewer'), presetPolicy('reviewer'))).toBe(true);
+		expect(policyCovers(presetPolicy('reviewer'), presetPolicy('viewer'))).toBe(false);
+		const restricted = normalizePolicy(
+			{
+				...presetPolicy('manager'),
+				ecommerce: { products: 'edit', stock: true, orders: 'none', refunds: false }
+			},
+			'manager'
+		);
+		expect(policyCovers(restricted, presetPolicy('manager'))).toBe(false);
+		expect(policyCovers(restricted, presetPolicy('editor'))).toBe(true);
+		// CMS limits, languages, items and how changes land.
+		const author = presetPolicy('author');
+		const withRule = (
+			p: Policy,
+			over: Partial<CollectionRule>,
+			locales: Policy['locales'] = 'all'
+		) =>
+			normalizePolicy(
+				{ ...p, locales, cms: { default: { ...p.cms.default, ...over }, collections: {} } },
+				'author'
+			);
+		expect(policyCovers(withRule(author, { maxItems: 2 }), author)).toBe(false);
+		expect(policyCovers(author, withRule(author, { maxItems: 2 }))).toBe(true);
+		expect(policyCovers(withRule(author, {}, ['fr']), author)).toBe(false);
+		expect(policyCovers(author, withRule(author, {}, ['fr']))).toBe(true);
+		expect(policyCovers(author, withRule(author, { items: [{ kind: 'all' }] }))).toBe(false);
+		expect(policyCovers(author, withRule(author, { writeMode: 'approval' }))).toBe(false);
+		expect(
+			policyCovers(
+				withRule(author, { writeMode: 'direct' }),
+				withRule(author, { writeMode: 'approval' })
+			)
+		).toBe(true);
+		expect(policyCovers(author, withRule(author, { fields: { secret: 'hidden' } }))).toBe(true);
+		expect(policyCovers(withRule(author, { fields: { secret: 'read' } }), author)).toBe(false);
 	});
 });
 

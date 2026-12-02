@@ -494,7 +494,7 @@ async function saveFields(
 ) {
 	{
 		const { locale: tag, ...fields } = input;
-		const { user, site, collection, client, rule, locale, cmsLocaleId } = await writer(
+		const { user, site, collection, client, rule, locale, cmsLocaleId, way } = await writer(
 			input.siteId,
 			input.collectionId,
 			input.publish ? 'publish' : 'edit',
@@ -523,8 +523,12 @@ async function saveFields(
 			});
 			return { ok: true as const, pending: true as const, requestId };
 		}
-		// Drafts-only roles never queue anything to go live.
+		// Drafts-only roles never queue anything to go live, and nor does a role that can't publish
+		// (its save keeps the item's draft state as it is).
 		if (rule.writeMode !== 'direct') input.isDraft = true;
+		else if (input.isDraft === false && !canCms(way, 'publish', input.collectionId).ok) {
+			input.isDraft = undefined;
+		}
 		const { db } = getRequestEvent().locals;
 		let result;
 		try {
@@ -633,7 +637,7 @@ export const createItem = command(
 	}),
 	async (input) => {
 		// Item limits, fields and rich text are checked against the role the item is created through.
-		const { user, site, collection, client, rule } = await writer(
+		const { user, site, collection, client, rule, way } = await writer(
 			input.siteId,
 			input.collectionId,
 			input.publish ? ['create', 'publish'] : 'create',
@@ -651,7 +655,10 @@ export const createItem = command(
 			});
 			return { id: null, requestId };
 		}
-		if (rule.writeMode !== 'direct') input.isDraft = true;
+		// Only someone who may publish queues a new item for the next publish.
+		if (rule.writeMode !== 'direct' || !canCms(way, 'publish', input.collectionId).ok) {
+			input.isDraft = true;
+		}
 		const { db } = getRequestEvent().locals;
 		let id: string;
 		try {

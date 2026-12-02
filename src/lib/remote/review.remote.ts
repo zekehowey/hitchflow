@@ -346,7 +346,8 @@ export const openProject = query(
 				.where(eq(schema.reviewRounds.projectId, project.id))
 				.orderBy(asc(schema.reviewRounds.number))
 				.then((rows) => rows.map((r) => ({ ...r, closedAt: r.closedAt.toISOString() }))),
-			people: await reviewPeople(db(), siteId)
+			// The team, for assignees and @mentions; their email addresses only for site managers.
+			people: (await reviewPeople(db(), siteId)).map((p) => (canManage ? p : { ...p, email: '' }))
 		};
 	}
 );
@@ -422,14 +423,26 @@ async function threadsOf(projectId: string, team: boolean) {
 			createdAt: t.createdAt.toISOString(),
 			updatedAt: t.updatedAt.toISOString(),
 			round: t.round,
-			assignee: t.assigneeUserId
-				? { id: t.assigneeUserId, name: t.assigneeName ?? 'Someone' }
-				: null,
+			// Guests see neither who a thread is assigned to nor where a suggestion lands in the CMS.
+			assignee:
+				team && t.assigneeUserId
+					? { id: t.assigneeUserId, name: t.assigneeName ?? 'Someone' }
+					: null,
 			priority: t.priority,
 			dueAt: t.dueAt?.toISOString() ?? null,
 			labels: t.labels,
 			screenshotUrl: t.screenshotKey ? await fileUrl(t.screenshotKey) : null,
-			suggestion: t.suggestion ?? null,
+			suggestion: !t.suggestion
+				? null
+				: team
+					? t.suggestion
+					: {
+							before: t.suggestion.before,
+							after: t.suggestion.after,
+							outcome: t.suggestion.outcome,
+							appliedBy: t.suggestion.appliedBy,
+							appliedAt: t.suggestion.appliedAt
+						},
 			comments: await Promise.all(
 				(byThread.get(t.id) ?? []).map(async (c) => ({
 					id: c.id,
@@ -687,9 +700,19 @@ export const updateThread = command(
 		dueAt,
 		labels
 	}) => {
-		const { user } = await requireReview(siteId);
+		const { user, canManage } = await requireReview(siteId);
 		const project = await projectOf(siteId, projectId);
 		const before = await threadIn(projectId, threadId);
+		// Making an internal thread public shows its whole discussion to guests: its author's call,
+		// or a site manager's.
+		if (
+			visibility === 'public' &&
+			before.visibility !== 'public' &&
+			before.authorUserId !== user.id &&
+			!canManage
+		) {
+			error(403, 'Only whoever started this thread or a site manager can make it public.');
+		}
 		if (assigneeUserId && !(await mentionsFor(siteId, [assigneeUserId])).length) {
 			error(400, 'That person cannot use Review on this site.');
 		}
