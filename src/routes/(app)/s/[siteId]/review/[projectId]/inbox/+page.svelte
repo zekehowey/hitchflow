@@ -23,6 +23,7 @@
 		PRIORITY_LABEL,
 		STATUS_CLASS,
 		STATUS_LABEL,
+		pageLabel,
 		type CanvasThread,
 		type ThreadStatus
 	} from '#lib/review/types.js';
@@ -67,7 +68,11 @@
 
 	const p = $derived(project.current);
 	const all = $derived(threads.current ?? []);
-	const pages = $derived([...new Set(all.map((t) => t.pagePath))].sort());
+	const pages = $derived(
+		[...new Map(all.map((t) => [t.pagePath, pageLabel(t)])).entries()].sort((a, b) =>
+			a[1].localeCompare(b[1])
+		)
+	);
 	const labels = $derived([...new Set(all.flatMap((t) => t.labels))].sort());
 	const me = $derived(p?.me.id ?? '');
 	/** Every filter except status (the board shows statuses as columns). */
@@ -227,8 +232,8 @@
 				onchange={(e: Event) => setParam('page', eventValue(e))}
 			>
 				<NativeSelect.Option value="">All pages</NativeSelect.Option>
-				{#each pages as path (path)}
-					<NativeSelect.Option value={path}>{path}</NativeSelect.Option>
+				{#each pages as [path, label] (path)}
+					<NativeSelect.Option value={path}>{label}</NativeSelect.Option>
 				{/each}
 			</NativeSelect.Root>
 		{/if}
@@ -321,7 +326,7 @@
 										{/if}
 									</p>
 								</Table.Cell>
-								<Table.Cell class="max-w-40 truncate font-mono text-xs">{t.pagePath}</Table.Cell>
+								<Table.Cell class="max-w-40 truncate font-mono text-xs">{pageLabel(t)}</Table.Cell>
 								<Table.Cell>
 									<span
 										class={[
@@ -397,7 +402,7 @@
 								>
 									#{t.number}
 								</a>
-								<span class="truncate font-mono text-muted-foreground">{t.pagePath}</span>
+								<span class="truncate font-mono text-muted-foreground">{pageLabel(t)}</span>
 								<NativeSelect.Root
 									class="ms-auto h-6 w-auto py-0 text-[0.65rem]"
 									aria-label={`Status of #${t.number}`}

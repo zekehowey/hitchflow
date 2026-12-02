@@ -8,7 +8,9 @@ vi.mock('../../src/lib/server/secrets', () => ({
 const { signCanvasToken, verifyCanvasToken, isPrivateHost, bareHost } =
 	await import('../../src/lib/server/review/tokens');
 const { agentScript } = await import('../../src/lib/review/agent');
-const { signedFileUrl, verifyFileSignature } = await import('../../src/lib/server/review/files');
+const { signedFileUrl, verifyFileSignature, sniffReviewFile } =
+	await import('../../src/lib/server/review/files');
+const { pageLabel } = await import('../../src/lib/review/types');
 const { csvCell, threadsToCsv, threadsToMarkdown } = await import('../../src/lib/review/export');
 import type { CanvasThread } from '../../src/lib/review/types';
 const { locateText } = await import('../../src/lib/server/review/cms-match');
@@ -389,5 +391,38 @@ describe('embed panel', () => {
 		expect(embedScript({ app: 'https://app.example' })).toContain(
 			'(function(){return frame&&frame.contentWindow})'
 		);
+	});
+});
+
+describe('file reviews', () => {
+	const bytes = (...b: number[]) => new Uint8Array([...b, ...new Array<number>(16).fill(0)]);
+	it('recognises images and PDFs by their bytes, not their names', () => {
+		expect(sniffReviewFile(bytes(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a))).toBe(
+			'image/png'
+		);
+		expect(sniffReviewFile(bytes(0xff, 0xd8, 0xff, 0xe0))).toBe('image/jpeg');
+		expect(sniffReviewFile(bytes(0x47, 0x49, 0x46, 0x38, 0x39, 0x61))).toBe('image/gif');
+		expect(sniffReviewFile(bytes(0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x57, 0x45, 0x42, 0x50))).toBe(
+			'image/webp'
+		);
+		expect(sniffReviewFile(new TextEncoder().encode('%PDF-1.7\n'))).toBe('application/pdf');
+	});
+
+	it('refuses anything else, SVG and HTML included', () => {
+		const text = (t: string) => sniffReviewFile(new TextEncoder().encode(t));
+		expect(
+			text('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>')
+		).toBeNull();
+		expect(text('<!doctype html><script>alert(1)</script>')).toBeNull();
+		expect(sniffReviewFile(bytes(0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x41, 0x56, 0x49))).toBeNull();
+		expect(sniffReviewFile(new Uint8Array())).toBeNull();
+	});
+
+	it('names file pages by the file', () => {
+		expect(pageLabel({ pagePath: '/file/abc', pageTitle: 'guide.pdf · page 2' })).toBe(
+			'guide.pdf · page 2'
+		);
+		expect(pageLabel({ pagePath: '/pricing', pageTitle: 'Pricing | Acme' })).toBe('/pricing');
+		expect(pageLabel({ pagePath: '/file/abc', pageTitle: null })).toBe('/file/abc');
 	});
 });

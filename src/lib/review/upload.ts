@@ -1,4 +1,4 @@
-import type { ReviewAttachment } from './types.js';
+import type { ReviewAttachment, ReviewFile } from './types.js';
 
 /** Who is uploading: the team (signed in) or a guest with their share link and canvas tokens. */
 export type UploadAuth = { projectId: string; token?: string; canvas?: string };
@@ -33,3 +33,8 @@ export const formatBytes = (n: number) =>
 		: n < 1024 * 1024
 			? `${Math.round(n / 1024)} KB`
 			: `${(n / 1024 / 1024).toFixed(1)} MB`;
+
+/** Adds an image or PDF to a `files` review (managers). */
+export async function uploadReviewFile(projectId: string, file: File): Promise<ReviewFile> {
+	return (await send({ projectId }, { kind: 'canvas', file })) as ReviewFile;
+}

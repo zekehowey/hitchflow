@@ -16,8 +16,15 @@
 	let {
 		open = $bindable(false),
 		siteId,
-		projectId
-	}: { open: boolean; siteId: string; projectId: string } = $props();
+		projectId,
+		live = true
+	}: {
+		open: boolean;
+		siteId: string;
+		projectId: string;
+		/** A website review, which can also be reviewed on the live site. */
+		live?: boolean;
+	} = $props();
 
 	const links = $derived(open ? listLinks({ siteId, projectId }) : null);
 
@@ -26,7 +33,7 @@
 	let expires = $state('');
 	let canComment = $state(true);
 	let busy = $state(false);
-	let created = $state<{ url: string; embedUrl: string } | null>(null);
+	let created = $state<{ url: string; embedUrl: string | null } | null>(null);
 	const snippet = $derived(
 		`<script src="${page.url.origin}/api/review-embed/script" async></` + 'script>'
 	);
@@ -86,23 +93,25 @@
 						</Button>
 					</div>
 				</div>
-				<div class="flex flex-col gap-1">
-					<span class="text-xs text-muted-foreground">
-						Or on the live site, once the review script is installed (below). Use this for
-						password-protected pages and anything behind a login.
-					</span>
-					<div class="flex gap-2">
-						<Input
-							value={created.embedUrl}
-							readonly
-							class="font-mono text-xs"
-							aria-label="Live site link"
-						/>
-						<Button size="sm" variant="outline" onclick={() => copy(created!.embedUrl)}>
-							<Icon name="CopyIcon" />Copy
-						</Button>
+				{#if created.embedUrl}
+					<div class="flex flex-col gap-1">
+						<span class="text-xs text-muted-foreground">
+							Or on the live site, once the review script is installed (below). Use this for
+							password-protected pages and anything behind a login.
+						</span>
+						<div class="flex gap-2">
+							<Input
+								value={created.embedUrl}
+								readonly
+								class="font-mono text-xs"
+								aria-label="Live site link"
+							/>
+							<Button size="sm" variant="outline" onclick={() => copy(created!.embedUrl!)}>
+								<Icon name="CopyIcon" />Copy
+							</Button>
+						</div>
 					</div>
-				</div>
+				{/if}
 				<Button size="sm" variant="ghost" class="self-start" onclick={() => (created = null)}>
 					Make another
 				</Button>
@@ -192,25 +201,27 @@
 				</ul>
 			{/if}
 		</div>
-		<details class="group rounded-lg border p-3 text-sm">
-			<summary class="cursor-pointer font-medium">Review on the live site</summary>
-			<div class="mt-2 flex flex-col gap-2 text-muted-foreground">
-				<p>
-					Add this once to the site's <strong>head code</strong> (Site settings › Custom code), then publish.
-					Visitors don't see anything: the comments panel opens only from a review link's “live site”
-					address, for that browser tab.
-				</p>
-				<div class="flex gap-2">
-					<Input value={snippet} readonly class="font-mono text-xs" aria-label="Review script" />
-					<Button size="sm" variant="outline" onclick={() => copy(snippet, 'Script')}>
-						<Icon name="CopyIcon" />Copy
-					</Button>
+		{#if live}
+			<details class="group rounded-lg border p-3 text-sm">
+				<summary class="cursor-pointer font-medium">Review on the live site</summary>
+				<div class="mt-2 flex flex-col gap-2 text-muted-foreground">
+					<p>
+						Add this once to the site's <strong>head code</strong> (Site settings › Custom code), then
+						publish. Visitors don't see anything: the comments panel opens only from a review link's “live
+						site” address, for that browser tab.
+					</p>
+					<div class="flex gap-2">
+						<Input value={snippet} readonly class="font-mono text-xs" aria-label="Review script" />
+						<Button size="sm" variant="outline" onclick={() => copy(snippet, 'Script')}>
+							<Icon name="CopyIcon" />Copy
+						</Button>
+					</div>
+					<p class="text-xs">
+						The panel opens only on this review's own site addresses. To stop reviewing in a tab,
+						use the panel's <strong>Exit</strong> button.
+					</p>
 				</div>
-				<p class="text-xs">
-					The panel opens only on this review's own site addresses. To stop reviewing in a tab, use
-					the panel's <strong>Exit</strong> button.
-				</p>
-			</div>
-		</details>
+			</details>
+		{/if}
 	</Dialog.Content>
 </Dialog.Root>

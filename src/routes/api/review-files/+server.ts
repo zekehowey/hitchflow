@@ -1,23 +1,29 @@
-// Uploads for the review tool: a comment attachment, or the screenshot taken when a thread was
-// pinned. The team uploads signed in; guests send their share link token and canvas token.
+// Uploads for the review tool: a comment attachment, the screenshot taken when a thread was
+// pinned, or (managers) an image or PDF to review. The team uploads signed in; guests send their
+// share link token and canvas token.
 import { error, json } from '@sveltejs/kit';
 import { env } from 'cloudflare:workers';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, max } from 'drizzle-orm';
 import { newId, sha256 } from '#lib/server/crypto.js';
 import { schema } from '#lib/server/db/index.js';
 import { formText } from '#lib/server/forms.js';
 import { clientAddress } from '#lib/server/guard.js';
 import { resolveSiteAccess } from '#lib/server/permissions.js';
 import { publish } from '#lib/server/realtime.js';
+import { audit } from '#lib/server/audit.js';
 import { hit, limited } from '#lib/server/throttle.js';
 import { verifyCanvasToken } from '#lib/server/review/tokens.js';
 import {
 	ATTACHMENT_TYPES,
 	MAX_ATTACHMENT_BYTES,
 	MAX_SHOT_BYTES,
+	canvasFileKey,
 	filePrefix,
-	shotKey
+	shotKey,
+	signedFileUrl,
+	sniffReviewFile
 } from '#lib/server/review/files.js';
+import { MAX_REVIEW_FILE_BYTES, reviewFilePath } from '#lib/review/types.js';
 import { topics } from '#lib/realtime/protocol.js';
 import type { RequestHandler } from './$types';
 
@@ -36,7 +42,8 @@ const safeName = (name: string) =>
 export const POST: RequestHandler = async ({ request, locals }) => {
 	const form = await request.formData();
 	const projectId = formText(form, 'project');
-	const kind = formText(form, 'kind') === 'shot' ? 'shot' : 'file';
+	const given = formText(form, 'kind');
+	const kind = given === 'shot' || given === 'canvas' ? given : 'file';
 	if (!ID.test(projectId)) error(400, 'Unknown review.');
 	const project = await locals.db
 		.select()
@@ -47,6 +54,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
 	// Who is uploading: a guest with a working share link, or a team member with Review.
 	let uploader: string;
+	let canManage = false;
 	const linkToken = formText(form, 'token');
 	if (linkToken) {
 		const link = await locals.db
@@ -71,6 +79,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		const access = await resolveSiteAccess(locals.db, locals.user, project.siteId);
 		if (!access?.policy.modules.review) error(403, 'Your role does not include reviews.');
 		uploader = locals.user.id;
+		canManage = access.policy.people;
 	}
 	const throttle = `review-upload:${uploader}:${clientAddress() ?? 'unknown'}`;
 	if (await limited(locals.db, throttle, 60)) error(429, 'Too many uploads. Wait a few minutes.');
@@ -115,6 +124,53 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			.where(eq(schema.reviewThreads.id, thread.id));
 		await publish(`review:${project.id}`, [topics.reviewThreads(project.id)]);
 		return json({ ok: true });
+	}
+
+	if (kind === 'canvas') {
+		if (!canManage) error(403, 'Only site managers and admins can add files to a review.');
+		if (project.kind !== 'files') error(400, 'This review is of a website, not files.');
+		if (file.size > MAX_REVIEW_FILE_BYTES) error(400, 'Files must be 30 MB or smaller.');
+		const bytes = new Uint8Array(await file.arrayBuffer());
+		const type = sniffReviewFile(bytes);
+		if (!type) error(400, 'Add PNG, JPEG, GIF or WebP images, or PDFs.');
+		const id = newId();
+		const name = safeName(file.name);
+		const objectKey = canvasFileKey(project.id, id, name);
+		await env.FILES.put(objectKey, bytes, {
+			httpMetadata: { contentType: type },
+			customMetadata: { uploadedBy: uploader, name }
+		});
+		const last = await locals.db
+			.select({ position: max(schema.reviewFiles.position) })
+			.from(schema.reviewFiles)
+			.where(eq(schema.reviewFiles.projectId, project.id))
+			.get();
+		await locals.db.insert(schema.reviewFiles).values({
+			id,
+			projectId: project.id,
+			name,
+			contentType: type,
+			size: file.size,
+			objectKey,
+			position: (last?.position ?? -1) + 1,
+			createdBy: uploader
+		});
+		await audit(locals.db, {
+			actorUserId: uploader,
+			action: 'review.file.add',
+			siteId: project.siteId,
+			target: project.id,
+			data: { name }
+		});
+		await publish(`review:${project.id}`, [topics.reviewFiles(project.id)]);
+		return json({
+			id,
+			name,
+			type,
+			size: file.size,
+			path: reviewFilePath(id),
+			url: await signedFileUrl(objectKey)
+		});
 	}
 
 	if (file.size > MAX_ATTACHMENT_BYTES) error(400, 'Files must be 10 MB or smaller.');
