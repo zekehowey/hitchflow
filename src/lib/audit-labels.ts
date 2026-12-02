@@ -79,5 +79,14 @@ export const AUDIT_LABELS: Record<string, string> = {
 	'form.submission.update': 'Changed hidden fields on a form submission',
 	'form.submission.delete': 'Deleted form submissions',
 	'form.uploads.settings': 'Changed form upload settings',
-	'form.uploads.delete': 'Deleted an uploaded file'
+	'form.uploads.delete': 'Deleted an uploaded file',
+	'site.font.add': 'Uploaded a custom font',
+	'site.font.replace': "Replaced a custom font's file",
+	'site.font.update': 'Changed a custom font',
+	'site.font.delete': 'Deleted a custom font',
+	'site.google_tag.add': 'Added a Google tag',
+	'site.google_tag.update': 'Renamed a Google tag',
+	'site.google_tag.delete': 'Removed a Google tag',
+	'site.webhook.add': 'Added a Webflow webhook',
+	'site.webhook.delete': 'Deleted a Webflow webhook'
 };

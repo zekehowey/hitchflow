@@ -53,6 +53,8 @@ export interface Policy {
 	sync: boolean;
 	/** Publish the whole site. */
 	publishSite: boolean;
+	/** Change site settings: custom fonts, Google tags and Webflow webhooks. */
+	settings: boolean;
 	/** Where the site may be published: any domain, or only the webflow.io staging address. */
 	siteDomains: 'all' | 'staging';
 	cms: { default: CollectionRule; collections: Record<string, CollectionRule> };
@@ -114,6 +116,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				roles: true,
 				sync: true,
 				publishSite: true,
+				settings: true,
 				siteDomains: 'all',
 				cms: {
 					default: rule({
@@ -133,6 +136,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				roles: false,
 				sync: false,
 				publishSite: true,
+				settings: false,
 				siteDomains: 'all',
 				cms: {
 					default: rule({ access: 'edit', create: true, publish: true, archive: true }),
@@ -146,6 +150,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				roles: false,
 				sync: false,
 				publishSite: false,
+				settings: false,
 				siteDomains: 'all',
 				cms: {
 					default: rule({
@@ -164,6 +169,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				roles: false,
 				sync: false,
 				publishSite: false,
+				settings: false,
 				siteDomains: 'all',
 				cms: { default: rule({ access: 'view' }), collections: {} }
 			};
@@ -174,6 +180,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				roles: false,
 				sync: false,
 				publishSite: false,
+				settings: false,
 				siteDomains: 'all',
 				cms: { default: rule({ access: 'view' }), collections: {} }
 			};
@@ -188,6 +195,7 @@ export function emptyPolicy(): Policy {
 		roles: false,
 		sync: false,
 		publishSite: false,
+		settings: false,
 		siteDomains: 'staging',
 		cms: { default: rule(), collections: {} }
 	};
@@ -252,6 +260,7 @@ export function mergePolicies(policies: Policy[]): Policy {
 			roles: acc.roles || p.roles,
 			sync: acc.sync || p.sync,
 			publishSite: acc.publishSite || p.publishSite,
+			settings: acc.settings || p.settings,
 			siteDomains:
 				(acc.publishSite && acc.siteDomains === 'all') || (p.publishSite && p.siteDomains === 'all')
 					? 'all'
@@ -368,6 +377,7 @@ export function normalizePolicy(raw: unknown, base: Preset = 'viewer'): Policy {
 		roles: p.roles ?? fallback.roles,
 		sync: p.sync ?? fallback.sync,
 		publishSite: p.publishSite ?? fallback.publishSite,
+		settings: p.settings ?? fallback.settings,
 		siteDomains: p.siteDomains === 'staging' ? 'staging' : 'all',
 		cms: {
 			default: def,

@@ -3,6 +3,7 @@
 	"prefixes": [
 		"/api/realtime",
 		"/api/assets",
+		"/api/fonts",
 		"/api/webhooks",
 		"/_r",
 		"/api/form-uploads",

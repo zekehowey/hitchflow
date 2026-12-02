@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import * as schema from '../lib/server/db/schema';
 import { lookupSession, tokenFromCookieHeader } from '../lib/server/auth/session';
+import { sameOrigin } from './same-origin';
 import { clientForSite } from '../lib/server/webflow/access';
 import { uploadAsset } from '../lib/server/webflow/assets';
 import { WebflowApiError } from '../lib/server/webflow/client';
@@ -20,10 +21,7 @@ const json = (status: number, body: unknown) =>
 export async function handleAssetUpload(request: Request, env: Env): Promise<Response> {
 	if (request.method !== 'POST') return json(405, { message: 'Use POST.' });
 	const url = new URL(request.url);
-	const origin = request.headers.get('Origin');
-	if (!origin || new URL(origin).host !== url.host) {
-		return json(403, { message: 'Cross-origin upload refused.' });
-	}
+	if (!sameOrigin(request, url)) return json(403, { message: 'Cross-origin upload refused.' });
 
 	const db = drizzle(env.DB, { schema });
 	const token = tokenFromCookieHeader(request.headers.get('Cookie'));
