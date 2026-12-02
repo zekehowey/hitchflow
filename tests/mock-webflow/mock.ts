@@ -22,6 +22,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { cmsOps, localizedItem, type MockCollection, type MockLocale } from './cms.ts';
 import { settingsOps } from './settings.ts';
+import { analyticsOps, type MockAnalytics } from './analytics.ts';
 import { shopOps } from './shop.ts';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -125,6 +126,8 @@ export interface MockSite {
 	locales?: { primary: MockLocale; secondary: MockLocale[] } | null;
 	/** Webflow Ecommerce; sites without it answer 409 ecommerce_not_enabled. */
 	shop?: { currency: string } | null;
+	/** Analyze, AEO and Optimize; sites without a product answer 403 for it, as Webflow does. */
+	analytics?: MockAnalytics | null;
 }
 
 export interface MockToken {
@@ -144,6 +147,8 @@ export interface MockOptions {
 	/** Sends webhook deliveries (defaults to global fetch; tests can capture them instead). */
 	deliver?: (url: string, init: RequestInit) => Promise<unknown>;
 	now?: () => number;
+	/** How long each analytics request takes, so a dashboard's overlapping requests collide. */
+	analyticsDelayMs?: number;
 }
 
 export function createMockWebflow(options: MockOptions = {}) {
@@ -440,6 +445,14 @@ export function createMockWebflow(options: MockOptions = {}) {
 
 	const settings = settingsOps(json, error);
 	const shop = shopOps(json, error, options.sites ?? [], collections, notifyPayload, now);
+	const analytics = analyticsOps(
+		json,
+		error,
+		options.sites ?? [],
+		pages,
+		now,
+		options.analyticsDelayMs ?? 0
+	);
 
 	const sampleResponse = (route: Route | undefined) => {
 		if (!route) return null;
@@ -1240,6 +1253,10 @@ export function createMockWebflow(options: MockOptions = {}) {
 			);
 		}
 
+		// Beta: AEO recommendations.
+		const recommendations = await analytics.beta(request, url, grant, token, rateHeaders);
+		if (recommendations) return recommendations;
+
 		const route = routes.find((r) => r.method === request.method && r.pattern.test(path));
 		if (!route)
 			return error(404, 'route_not_found', `No route for ${request.method} ${path}`, rateHeaders);
@@ -1300,6 +1317,16 @@ export function createMockWebflow(options: MockOptions = {}) {
 				: error(404, 'resource_not_found', 'Site not found', rateHeaders);
 		}
 
+		const report = await analytics.handle(
+			request,
+			url,
+			route.template,
+			params,
+			grant,
+			token,
+			rateHeaders
+		);
+		if (report) return report;
 		const ecom = await shop.handle(request, url, route.template, params, grant, rateHeaders);
 		if (ecom) return ecom;
 		const cms = await handleCms(request, url, route.template, params, grant, rateHeaders);

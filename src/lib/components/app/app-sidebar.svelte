@@ -82,6 +82,33 @@
 								} as NavItem
 							]
 						: []),
+					...(current.analytics?.analyze
+						? [
+								{
+									title: 'Analytics',
+									href: `/s/${current.id}/analytics`,
+									icon: 'ChartLineIcon'
+								} as NavItem
+							]
+						: []),
+					...(current.analytics?.aeo
+						? [
+								{
+									title: 'AI search',
+									href: `/s/${current.id}/ai-search`,
+									icon: 'SparklesIcon'
+								} as NavItem
+							]
+						: []),
+					...(current.analytics?.optimize
+						? [
+								{
+									title: 'Optimize',
+									href: `/s/${current.id}/optimize`,
+									icon: 'FlaskConicalIcon'
+								} as NavItem
+							]
+						: []),
 					...(current.can.modules.review
 						? [
 								{

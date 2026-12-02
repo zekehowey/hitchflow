@@ -11,8 +11,8 @@
 
 	const site = $derived(getSite(page.params.siteId!));
 
-	// The overview reads the site's languages and shop afresh; when the sidebar's copy is
-	// older (a shop switched on in Webflow, say), bring it up to date.
+	// The overview reads the site's languages, shop and analytics afresh; when the sidebar's copy
+	// is older (a shop switched on in Webflow, say), bring it up to date.
 	const mySites = getMySites();
 	$effect(() => {
 		const fresh = site.current;
@@ -20,7 +20,8 @@
 		if (!fresh || !listed) return;
 		const same =
 			fresh.languages === listed.languages &&
-			JSON.stringify(fresh.shop ?? null) === JSON.stringify(listed.shop ?? null);
+			JSON.stringify(fresh.shop ?? null) === JSON.stringify(listed.shop ?? null) &&
+			JSON.stringify(fresh.analytics ?? null) === JSON.stringify(listed.analytics ?? null);
 		if (!same) void mySites.refresh();
 	});
 
@@ -29,6 +30,7 @@
 	const modules = $derived.by((): Module[] => {
 		const can = site.current?.can;
 		const shop = site.current?.shop;
+		const analytics = site.current?.analytics;
 		if (!can) return [];
 		const all: (Module & { show: boolean })[] = [
 			{
@@ -79,6 +81,27 @@
 				description: 'Track, fulfil and refund the shop’s orders.',
 				href: 'orders',
 				show: !!shop && shop.orders !== 'none'
+			},
+			{
+				title: 'Analytics',
+				icon: 'ChartLineIcon',
+				description: 'Visitors, top pages, traffic sources, events and goals.',
+				href: 'analytics',
+				show: !!analytics?.analyze
+			},
+			{
+				title: 'AI search',
+				icon: 'SparklesIcon',
+				description: 'How often AI answers mention and cite the site, and which bots visit.',
+				href: 'ai-search',
+				show: !!analytics?.aeo
+			},
+			{
+				title: 'Optimize',
+				icon: 'FlaskConicalIcon',
+				description: 'Results of the site’s A/B tests and personalizations.',
+				href: 'optimize',
+				show: !!analytics?.optimize
 			},
 			{
 				title: 'Review',

@@ -13,7 +13,9 @@ import IconArrowsSort from '@tabler/icons-svelte/icons/arrows-sort';
 import IconBell from '@tabler/icons-svelte/icons/bell';
 import IconBold from '@tabler/icons-svelte/icons/bold';
 import IconBox from '@tabler/icons-svelte/icons/box';
+import IconBulb from '@tabler/icons-svelte/icons/bulb';
 import IconCalendar from '@tabler/icons-svelte/icons/calendar';
+import IconChartLine from '@tabler/icons-svelte/icons/chart-line';
 import IconCheck from '@tabler/icons-svelte/icons/check';
 import IconChevronLeft from '@tabler/icons-svelte/icons/chevron-left';
 import IconChevronRight from '@tabler/icons-svelte/icons/chevron-right';
@@ -35,6 +37,7 @@ import IconExternalLink from '@tabler/icons-svelte/icons/external-link';
 import IconEye from '@tabler/icons-svelte/icons/eye';
 import IconEyeClosed from '@tabler/icons-svelte/icons/eye-closed';
 import IconFileText from '@tabler/icons-svelte/icons/file-text';
+import IconFlask from '@tabler/icons-svelte/icons/flask';
 import IconHash from '@tabler/icons-svelte/icons/hash';
 import IconInbox from '@tabler/icons-svelte/icons/inbox';
 import IconInfoCircle from '@tabler/icons-svelte/icons/info-circle';
@@ -79,6 +82,9 @@ import IconSuperscript from '@tabler/icons-svelte/icons/superscript';
 import IconTable from '@tabler/icons-svelte/icons/table';
 import IconToggleLeft from '@tabler/icons-svelte/icons/toggle-left';
 import IconTrash from '@tabler/icons-svelte/icons/trash';
+import IconTrendingDown from '@tabler/icons-svelte/icons/trending-down';
+import IconTrendingUp from '@tabler/icons-svelte/icons/trending-up';
+import IconTrophy from '@tabler/icons-svelte/icons/trophy';
 import IconTruckDelivery from '@tabler/icons-svelte/icons/truck-delivery';
 import IconTypography from '@tabler/icons-svelte/icons/typography';
 import IconUnlink from '@tabler/icons-svelte/icons/unlink';
@@ -101,6 +107,7 @@ export default {
 	BoldIcon: IconBold,
 	BoxIcon: IconBox,
 	CalendarIcon: IconCalendar,
+	ChartLineIcon: IconChartLine,
 	CheckIcon: IconCheck,
 	ChevronDownIcon: IconSelector,
 	ChevronLeftIcon: IconChevronLeft,
@@ -118,6 +125,7 @@ export default {
 	EyeIcon: IconEye,
 	EyeOffIcon: IconEyeClosed,
 	FileTextIcon: IconFileText,
+	FlaskConicalIcon: IconFlask,
 	GlobeIcon: IconWorld,
 	HashIcon: IconHash,
 	ImageIcon: IconPhoto,
@@ -128,6 +136,7 @@ export default {
 	LanguagesIcon: IconLanguage,
 	LayersIcon: IconStack2,
 	LayoutDashboardIcon: IconLayoutDashboard,
+	LightbulbIcon: IconBulb,
 	LinkIcon: IconLink,
 	ListIcon: IconList,
 	ListOrderedIcon: IconListNumbers,
@@ -172,7 +181,10 @@ export default {
 	TabletIcon: IconDeviceTablet,
 	ToggleLeftIcon: IconToggleLeft,
 	Trash2Icon: IconTrash,
+	TrendingDownIcon: IconTrendingDown,
+	TrendingUpIcon: IconTrendingUp,
 	TriangleAlertIcon: IconAlertTriangle,
+	TrophyIcon: IconTrophy,
 	TypeIcon: IconTypography,
 	Undo2Icon: IconArrowBackUp,
 	UnlinkIcon: IconUnlink,

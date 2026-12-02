@@ -43,12 +43,14 @@ const Rule = v.object({
 	richText: v.object({ headings: v.boolean(), images: v.boolean(), embeds: v.boolean() })
 });
 const PolicySchema = v.object({
-	modules: v.object(
-		Object.fromEntries(MODULES.map((m) => [m, v.boolean()])) as Record<
+	// Modules added later (analytics) are optional: a tab opened before them sends none.
+	modules: v.object({
+		...(Object.fromEntries(MODULES.map((m) => [m, v.boolean()])) as Record<
 			(typeof MODULES)[number],
 			v.BooleanSchema<undefined>
-		>
-	),
+		>),
+		analytics: v.optional(v.boolean())
+	}),
 	people: v.boolean(),
 	roles: v.boolean(),
 	sync: v.boolean(),
@@ -221,11 +223,16 @@ export const updateRole = command(
 		const where = and(eq(schema.roles.id, roleId), eq(schema.roles.siteId, siteId));
 		const role = await db().select().from(schema.roles).where(where).get();
 		if (!role) error(404, 'Role not found.');
-		// A tab opened before Ecommerce existed sends none: keep what the role had.
+		// A tab opened before Ecommerce or Analytics existed sends none: keep what the role had.
+		const before = normalizePolicy(role.policy, role.base);
 		const stored = normalizePolicy(
 			{
 				...policy,
-				ecommerce: policy.ecommerce ?? normalizePolicy(role.policy, role.base).ecommerce
+				modules: {
+					...policy.modules,
+					analytics: policy.modules.analytics ?? before.modules.analytics
+				},
+				ecommerce: policy.ecommerce ?? before.ecommerce
 			},
 			role.base
 		);

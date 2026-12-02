@@ -15,6 +15,10 @@ import { AttachmentIcon } from '@hugeicons/core-free-icons';
 import { CalendarIcon } from '@hugeicons/core-free-icons';
 import { CallIcon } from '@hugeicons/core-free-icons';
 import { Cancel01Icon } from '@hugeicons/core-free-icons';
+import { ChampionIcon } from '@hugeicons/core-free-icons';
+import { ChartDecreaseIcon } from '@hugeicons/core-free-icons';
+import { ChartIncreaseIcon } from '@hugeicons/core-free-icons';
+import { ChartLineData01Icon } from '@hugeicons/core-free-icons';
 import { CheckmarkCircle02Icon } from '@hugeicons/core-free-icons';
 import { CircleIcon } from '@hugeicons/core-free-icons';
 import { Clock01Icon } from '@hugeicons/core-free-icons';
@@ -31,6 +35,7 @@ import { FileIcon } from '@hugeicons/core-free-icons';
 import { FloppyDiskIcon } from '@hugeicons/core-free-icons';
 import { GlobalIcon } from '@hugeicons/core-free-icons';
 import { HashtagIcon } from '@hugeicons/core-free-icons';
+import { Idea01Icon } from '@hugeicons/core-free-icons';
 import { ImageIcon } from '@hugeicons/core-free-icons';
 import { InboxIcon } from '@hugeicons/core-free-icons';
 import { Key01Icon } from '@hugeicons/core-free-icons';
@@ -75,6 +80,7 @@ import { SunIcon } from '@hugeicons/core-free-icons';
 import { SuperscriptIcon } from '@hugeicons/core-free-icons';
 import { TableIcon } from '@hugeicons/core-free-icons';
 import { Tablet01Icon } from '@hugeicons/core-free-icons';
+import { TestTube01Icon } from '@hugeicons/core-free-icons';
 import { TextBoldIcon } from '@hugeicons/core-free-icons';
 import { TextFontIcon } from '@hugeicons/core-free-icons';
 import { TextItalicIcon } from '@hugeicons/core-free-icons';
@@ -100,6 +106,7 @@ export default {
 	BoldIcon: TextBoldIcon,
 	BoxIcon: PackageIcon,
 	CalendarIcon: CalendarIcon,
+	ChartLineIcon: ChartLineData01Icon,
 	CheckIcon: Tick02Icon,
 	ChevronDownIcon: UnfoldMoreIcon,
 	ChevronLeftIcon: ArrowLeftIcon,
@@ -117,6 +124,7 @@ export default {
 	EyeIcon: EyeIcon,
 	EyeOffIcon: ViewOffIcon,
 	FileTextIcon: FileIcon,
+	FlaskConicalIcon: TestTube01Icon,
 	GlobeIcon: GlobalIcon,
 	HashIcon: HashtagIcon,
 	ImageIcon: ImageIcon,
@@ -127,6 +135,7 @@ export default {
 	LanguagesIcon: LanguageCircleIcon,
 	LayersIcon: Layers01Icon,
 	LayoutDashboardIcon: DashboardSquare01Icon,
+	LightbulbIcon: Idea01Icon,
 	LinkIcon: LinkIcon,
 	ListIcon: Menu05Icon,
 	ListOrderedIcon: LeftToRightListNumberIcon,
@@ -171,7 +180,10 @@ export default {
 	TabletIcon: Tablet01Icon,
 	ToggleLeftIcon: ToggleOffIcon,
 	Trash2Icon: Delete02Icon,
+	TrendingDownIcon: ChartDecreaseIcon,
+	TrendingUpIcon: ChartIncreaseIcon,
 	TriangleAlertIcon: Alert02Icon,
+	TrophyIcon: ChampionIcon,
 	TypeIcon: TextFontIcon,
 	Undo2Icon: UndoIcon,
 	UnlinkIcon: Unlink01Icon,
