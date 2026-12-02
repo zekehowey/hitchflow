@@ -22,6 +22,7 @@ import { ChartLineData01Icon } from '@hugeicons/core-free-icons';
 import { CheckmarkCircle02Icon } from '@hugeicons/core-free-icons';
 import { CircleIcon } from '@hugeicons/core-free-icons';
 import { Clock01Icon } from '@hugeicons/core-free-icons';
+import { CodeIcon } from '@hugeicons/core-free-icons';
 import { ComputerIcon } from '@hugeicons/core-free-icons';
 import { Copy01Icon } from '@hugeicons/core-free-icons';
 import { CursorPointer01Icon } from '@hugeicons/core-free-icons';
@@ -32,6 +33,7 @@ import { Download01Icon } from '@hugeicons/core-free-icons';
 import { EditIcon } from '@hugeicons/core-free-icons';
 import { EyeIcon } from '@hugeicons/core-free-icons';
 import { FileIcon } from '@hugeicons/core-free-icons';
+import { FileSearchIcon } from '@hugeicons/core-free-icons';
 import { FloppyDiskIcon } from '@hugeicons/core-free-icons';
 import { GlobalIcon } from '@hugeicons/core-free-icons';
 import { HashtagIcon } from '@hugeicons/core-free-icons';
@@ -123,6 +125,8 @@ export default {
 	ExternalLinkIcon: LinkSquare02Icon,
 	EyeIcon: EyeIcon,
 	EyeOffIcon: ViewOffIcon,
+	FileCodeIcon: CodeIcon,
+	FileSearchIcon: FileSearchIcon,
 	FileTextIcon: FileIcon,
 	FlaskConicalIcon: TestTube01Icon,
 	GlobeIcon: GlobalIcon,

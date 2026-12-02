@@ -4,6 +4,7 @@ import { error } from '@sveltejs/kit';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { siteLocales } from '#lib/server/locales.js';
 import { siteShop } from '#lib/server/ecommerce/webflow.js';
+import { siteEnterprise } from '#lib/server/enterprise/webflow.js';
 import { clientForSite } from '#lib/server/webflow/access.js';
 import * as v from 'valibot';
 import { newId } from '#lib/server/crypto.js';
@@ -76,6 +77,13 @@ const PolicySchema = v.object({
 			stock: v.boolean(),
 			orders: v.picklist(['none', 'view', 'edit']),
 			refunds: v.boolean()
+		})
+	),
+	// Optional, and each right in it too: a tab opened before them keeps what the role had.
+	enterprise: v.optional(
+		v.object({
+			redirects: v.optional(v.picklist(['none', 'view', 'edit'])),
+			indexing: v.optional(v.picklist(['none', 'view', 'edit']))
 		})
 	),
 	cms: v.object({ default: Rule, collections: v.record(Id, Rule) })
@@ -166,7 +174,11 @@ export const getRole = query(v.object({ siteId: Id, roleId: Id }), async ({ site
 		locales: locales.map((l) => ({ tag: l.tag, displayName: l.displayName, primary: l.primary })),
 		// Whether the site has a shop, for the role's Ecommerce rights.
 		shop: !!(await siteShop(db(), site, () => clientForSite(site)).catch(() => site.shopCache))
-			?.enabled
+			?.enabled,
+		// Whether it's on Enterprise, for the role's SEO settings rights.
+		enterprise: !!(
+			await siteEnterprise(db(), site, () => clientForSite(site)).catch(() => site.enterpriseCache)
+		)?.enterprise
 	};
 });
 
@@ -223,7 +235,8 @@ export const updateRole = command(
 		const where = and(eq(schema.roles.id, roleId), eq(schema.roles.siteId, siteId));
 		const role = await db().select().from(schema.roles).where(where).get();
 		if (!role) error(404, 'Role not found.');
-		// A tab opened before Ecommerce or Analytics existed sends none: keep what the role had.
+		// A tab opened before Ecommerce, Analytics or Enterprise rights existed sends none (or only
+		// some of them): keep what the role had.
 		const before = normalizePolicy(role.policy, role.base);
 		const stored = normalizePolicy(
 			{
@@ -232,7 +245,11 @@ export const updateRole = command(
 					...policy.modules,
 					analytics: policy.modules.analytics ?? before.modules.analytics
 				},
-				ecommerce: policy.ecommerce ?? before.ecommerce
+				ecommerce: policy.ecommerce ?? before.ecommerce,
+				enterprise: {
+					redirects: policy.enterprise?.redirects ?? before.enterprise.redirects,
+					indexing: policy.enterprise?.indexing ?? before.enterprise.indexing
+				}
 			},
 			role.base
 		);

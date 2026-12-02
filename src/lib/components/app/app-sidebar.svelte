@@ -58,6 +58,15 @@
 								} as NavItem
 							]
 						: []),
+					...(current.enterprise
+						? [
+								{
+									title: 'SEO settings',
+									href: `/s/${current.id}/seo`,
+									icon: 'FileSearchIcon'
+								} as NavItem
+							]
+						: []),
 					...(current.can.modules.assets
 						? [{ title: 'Assets', href: `/s/${current.id}/assets`, icon: 'ImageIcon' } as NavItem]
 						: []),

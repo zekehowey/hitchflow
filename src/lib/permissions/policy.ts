@@ -63,6 +63,18 @@ export const NO_ECOMMERCE: EcommerceRights = {
 	refunds: false
 };
 
+/**
+ * Webflow Enterprise site configuration. Redirects: the site's 301 redirects. Indexing: robots.txt,
+ * llms.txt, well-known files and which pages and CMS items are in the sitemap. Both only show on
+ * Enterprise sites.
+ */
+export interface EnterpriseRights {
+	redirects: Access;
+	indexing: Access;
+}
+
+export const NO_ENTERPRISE: EnterpriseRights = { redirects: 'none', indexing: 'none' };
+
 export interface Policy {
 	modules: Record<Module, boolean>;
 	/** Add, remove and re-role people on the site. */
@@ -84,6 +96,7 @@ export interface Policy {
 	 */
 	locales: 'all' | string[];
 	ecommerce: EcommerceRights;
+	enterprise: EnterpriseRights;
 	cms: { default: CollectionRule; collections: Record<string, CollectionRule> };
 }
 
@@ -155,6 +168,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				siteDomains: 'all',
 				locales: 'all',
 				ecommerce: { products: 'edit', stock: true, orders: 'edit', refunds: true },
+				enterprise: { redirects: 'edit', indexing: 'edit' },
 				cms: {
 					default: rule({
 						access: 'edit',
@@ -178,6 +192,8 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				locales: 'all',
 				// Products are content; orders (customers' details) are for site managers.
 				ecommerce: { products: 'edit', stock: true, orders: 'none', refunds: false },
+				// Redirects go with changing addresses; robots.txt and the rest are for site managers.
+				enterprise: { redirects: 'edit', indexing: 'view' },
 				cms: {
 					default: rule({ access: 'edit', create: true, publish: true, archive: true }),
 					collections: {}
@@ -194,6 +210,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				siteDomains: 'all',
 				locales: 'all',
 				ecommerce: { ...NO_ECOMMERCE },
+				enterprise: { ...NO_ENTERPRISE },
 				cms: {
 					default: rule({
 						access: 'edit',
@@ -215,6 +232,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				siteDomains: 'all',
 				locales: 'all',
 				ecommerce: { ...NO_ECOMMERCE },
+				enterprise: { ...NO_ENTERPRISE },
 				cms: { default: rule({ access: 'view' }), collections: {} }
 			};
 		case 'viewer':
@@ -228,6 +246,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				siteDomains: 'all',
 				locales: 'all',
 				ecommerce: { ...NO_ECOMMERCE, products: 'view' },
+				enterprise: { redirects: 'view', indexing: 'view' },
 				cms: { default: rule({ access: 'view' }), collections: {} }
 			};
 	}
@@ -245,6 +264,7 @@ export function emptyPolicy(): Policy {
 		siteDomains: 'staging',
 		locales: [],
 		ecommerce: { ...NO_ECOMMERCE },
+		enterprise: { ...NO_ENTERPRISE },
 		cms: { default: rule(), collections: {} }
 	};
 }
@@ -322,6 +342,10 @@ export function mergePolicies(policies: Policy[]): Policy {
 				stock: acc.ecommerce.stock || p.ecommerce.stock,
 				orders: most(ACCESS_ORDER, acc.ecommerce.orders, p.ecommerce.orders),
 				refunds: acc.ecommerce.refunds || p.ecommerce.refunds
+			},
+			enterprise: {
+				redirects: most(ACCESS_ORDER, acc.enterprise.redirects, p.enterprise.redirects),
+				indexing: most(ACCESS_ORDER, acc.enterprise.indexing, p.enterprise.indexing)
 			},
 			cms: { default: mergeRules(acc.cms.default, p.cms.default), collections }
 		};
@@ -459,6 +483,8 @@ export function normalizePolicy(raw: unknown, base: Preset = 'viewer'): Policy {
 			: fallback.locales,
 		// Roles saved before Ecommerce existed get their preset's rights.
 		ecommerce: normalizeEcommerce(p.ecommerce, fallback.ecommerce),
+		// Rights added later take the preset's value, one by one, for roles saved before them.
+		enterprise: normalizeEnterprise(p.enterprise, fallback.enterprise),
 		cms: {
 			default: def,
 			collections: Object.fromEntries(
@@ -530,6 +556,21 @@ function normalizeEcommerce(raw: unknown, fallback: EcommerceRights): EcommerceR
 		refunds: orders !== 'none' && (typeof e.refunds === 'boolean' ? e.refunds : fallback.refunds)
 	};
 }
+
+function normalizeEnterprise(raw: unknown, fallback: EnterpriseRights): EnterpriseRights {
+	if (!raw || typeof raw !== 'object') return { ...fallback };
+	const e = raw as Partial<Record<keyof EnterpriseRights, unknown>>;
+	const access = (x: unknown, d: Access): Access =>
+		x === 'none' || x === 'view' || x === 'edit' ? x : d;
+	return {
+		redirects: access(e.redirects, fallback.redirects),
+		indexing: access(e.indexing, fallback.indexing)
+	};
+}
+
+/** Whether a policy shows any of a site's Enterprise configuration. */
+export const seesEnterprise = (policy: Pick<Policy, 'enterprise'>) =>
+	policy.enterprise.redirects !== 'none' || policy.enterprise.indexing !== 'none';
 
 /** Whether a policy shows the shop at all. */
 export const seesShop = (policy: Pick<Policy, 'ecommerce'>) =>

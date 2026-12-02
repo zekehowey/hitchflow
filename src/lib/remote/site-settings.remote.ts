@@ -20,6 +20,7 @@ import {
 	type FontDisplay
 } from '#lib/server/webflow/fonts.js';
 import type { WebflowSite } from '#lib/server/webflow/types.js';
+import { renameSite as renameInWebflow, siteEnterprise } from '#lib/server/enterprise/webflow.js';
 
 const db = () => getRequestEvent().locals.db;
 const Id = v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]{8,64}$/));
@@ -91,9 +92,15 @@ export const siteDetails = query(Id, async (siteId) => {
 	const { site, client } = await requireSettings(siteId);
 	try {
 		const wf = await client.request<WebflowSite>('GET', sitePath(site.webflowSiteId));
+		// Enterprise sites can be renamed through the API, and say which plan they're on.
+		const enterprise = await siteEnterprise(db(), site, async () => client).catch(
+			() => site.enterpriseCache
+		);
 		return {
 			problem: null,
 			name: wf.displayName,
+			canRename: !!enterprise?.enterprise,
+			plan: enterprise?.plan ?? null,
 			shortName: wf.shortName ?? site.shortName,
 			webflowSiteId: site.webflowSiteId,
 			region: site.region,
@@ -119,6 +126,43 @@ export const siteDetails = query(Id, async (siteId) => {
 		return { problem: readProblem(e, 'the site') };
 	}
 });
+
+/** Renames the site in Webflow (Enterprise sites only) and here. */
+export const renameSite = command(
+	v.object({
+		siteId: Id,
+		name: v.pipe(v.string(), v.trim(), v.minLength(1, 'Give the site a name.'), v.maxLength(255))
+	}),
+	async ({ siteId, name }) => {
+		const { site, client, user } = await requireSettings(siteId);
+		const enterprise = await siteEnterprise(db(), site, async () => client).catch(
+			() => site.enterpriseCache
+		);
+		if (!enterprise?.enterprise) {
+			error(400, 'Only sites on a Webflow Enterprise plan can be renamed from here.');
+		}
+		try {
+			const res = await renameInWebflow(client, site.webflowSiteId, name);
+			name = res?.displayName ?? name;
+		} catch (e) {
+			explain(e, 'the site’s name');
+		}
+		await db()
+			.update(schema.sites)
+			.set({ name, updatedAt: new Date() })
+			.where(eq(schema.sites.id, siteId));
+		await audit(db(), {
+			actorUserId: user.id,
+			action: 'site.rename',
+			siteId,
+			data: { before: site.name, after: name }
+		});
+		await changed(siteId, user.id);
+		await publish('deployment', [topics.sites], user.id);
+		void siteDetails(siteId).refresh();
+		return { name };
+	}
+);
 
 // ------------------------------------------------------------------ fonts
 

@@ -26,6 +26,8 @@ import DownloadIcon from '@lucide/svelte/icons/download';
 import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 import EyeIcon from '@lucide/svelte/icons/eye';
 import EyeOffIcon from '@lucide/svelte/icons/eye-off';
+import FileCodeIcon from '@lucide/svelte/icons/file-code';
+import FileSearchIcon from '@lucide/svelte/icons/file-search';
 import FileTextIcon from '@lucide/svelte/icons/file-text';
 import FlaskConicalIcon from '@lucide/svelte/icons/flask-conical';
 import GlobeIcon from '@lucide/svelte/icons/globe';
@@ -125,6 +127,8 @@ export default {
 	ExternalLinkIcon: ExternalLinkIcon,
 	EyeIcon: EyeIcon,
 	EyeOffIcon: EyeOffIcon,
+	FileCodeIcon: FileCodeIcon,
+	FileSearchIcon: FileSearchIcon,
 	FileTextIcon: FileTextIcon,
 	FlaskConicalIcon: FlaskConicalIcon,
 	GlobeIcon: GlobeIcon,
