@@ -85,6 +85,13 @@
       "when": 1796173183665,
       "tag": "0011_review_inbox",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1796174721452,
+      "tag": "0012_review_suggestions",
+      "breakpoints": true
     }
   ]
 }

@@ -77,7 +77,7 @@ addEventListener('resize',later);
 document.addEventListener('click',function(e){if(mode==='comment')return;var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;var h=a.getAttribute('href'),m=mapUrl(h);if(m!==h)a.setAttribute('href',m)},true);
 document.addEventListener('submit',function(e){e.preventDefault();e.stopPropagation();send({type:'blocked',what:'form'})},true);
 function under(e){var el=document.elementFromPoint(e.clientX,e.clientY);if(!el||el.closest('[data-hitchflow-ui]'))return null;return el}
-document.addEventListener('mousemove',function(e){if(mode!=='comment'||!box)return;var el=under(e);if(!el){box.style.display='none';return}var r=el.getBoundingClientRect();box.style.display='block';box.style.left=r.left+'px';box.style.top=r.top+'px';box.style.width=r.width+'px';box.style.height=r.height+'px'},true);
+document.addEventListener('mousemove',function(e){if((mode!=='comment'&&mode!=='edit')||!box||editing)return;var el=under(e);if(!el){box.style.display='none';return}var r=el.getBoundingClientRect();box.style.display='block';box.style.left=r.left+'px';box.style.top=r.top+'px';box.style.width=r.width+'px';box.style.height=r.height+'px'},true);
 /* Screenshots: the viewport as it looks now, with a marker where the pin goes. */
 var libWait=[],shotSeq=0;
 function loadLib(cb){if(window.modernScreenshot)return cb(window.modernScreenshot);libWait.push(cb);if(libWait.length>1)return;
@@ -99,9 +99,26 @@ function capture(x,y,id){var w=innerWidth,h=innerHeight,sx=scrollX,sy=scrollY,sc
       ctx.beginPath();ctx.arc(x*scale,y*scale,9,0,Math.PI*2);ctx.fillStyle='rgba(225,29,72,.92)';ctx.fill();ctx.lineWidth=3;ctx.strokeStyle='#fff';ctx.stroke();
       c.toBlob(function(b){send(b?{type:'shot',id:id,blob:b}:{type:'shot',id:id,error:'empty'})},'image/jpeg',0.82)})
     .catch(function(err){send({type:'shot',id:id,error:String(err&&err.message||err)})})})}
+/* Edit text mode: the clicked text becomes editable in place; the change is reported as a
+   suggestion and the page is put back as it was. */
+var editing=null;
+function textTarget(el){for(var n=el,i=0;n&&n!==document.body&&i<4;n=n.parentElement,i++){for(var c=n.firstChild;c;c=c.nextSibling)if(c.nodeType===3&&c.nodeValue.trim())return(n.textContent||'').length<=4000?n:null}return null}
+function norm(t){return(t||'').replace(/\\s+/g,' ').trim()}
+function endEdit(save){var ed=editing;if(!ed)return;editing=null;var el=ed.el,after=el.innerText!=null?el.innerText:el.textContent;
+  el.removeEventListener('keydown',ed.key,true);el.removeEventListener('blur',ed.blur,true);el.removeAttribute('contenteditable');el.style.outline=ed.outline;el.innerHTML=ed.html;
+  if(save&&norm(after)!==ed.before)send({type:'suggest',anchor:ed.anchor,path:realPath(),title:document.title,before:ed.before,after:norm(after),shot:ed.shot})}
+function startEdit(el,e){endEdit(true);var id=++shotSeq;
+  editing={el:el,html:el.innerHTML,before:norm(el.innerText!=null?el.innerText:el.textContent),outline:el.style.outline,anchor:anchorFor(el,e.clientX,e.clientY),shot:id};
+  editing.key=function(k){if(k.key==='Escape'){k.preventDefault();endEdit(false)}else if(k.key==='Enter'&&!k.shiftKey){k.preventDefault();endEdit(true)}};
+  editing.blur=function(){setTimeout(function(){if(editing&&editing.el===el)endEdit(true)},0)};
+  capture(e.clientX,e.clientY,id);
+  try{el.contentEditable='plaintext-only'}catch(x){el.contentEditable='true'}
+  el.style.outline='2px solid #2563eb';el.addEventListener('keydown',editing.key,true);el.addEventListener('blur',editing.blur,true);el.focus();
+  var r=document.createRange();r.selectNodeContents(el);var sel=getSelection();if(sel){sel.removeAllRanges();sel.addRange(r)}}
+document.addEventListener('click',function(e){if(mode!=='edit')return;var el=under(e);if(!el)return;if(editing&&editing.el.contains(el))return;e.preventDefault();e.stopPropagation();if(box)box.style.display='none';var t=textTarget(el);if(t)startEdit(t,e);else send({type:'notext'})},true);
 document.addEventListener('click',function(e){if(mode!=='comment')return;var el=under(e);if(!el)return;e.preventDefault();e.stopPropagation();if(box)box.style.display='none';var id=++shotSeq;send({type:'place',anchor:anchorFor(el,e.clientX,e.clientY),path:realPath(),title:document.title,shot:id});setTimeout(function(){capture(e.clientX,e.clientY,id)},30)},true);
 addEventListener('message',function(e){if(e.source!==parent||!e.data||e.data.source!=='hitchflow-app')return;var m=e.data;
-  if(m.type==='mode'){mode=m.mode;if(box)box.style.display='none';document.documentElement.style.cursor=mode==='comment'?'crosshair':''}
+  if(m.type==='mode'){if(m.mode!=='edit')endEdit(false);mode=m.mode;if(box)box.style.display='none';document.documentElement.style.cursor=mode==='comment'?'crosshair':mode==='edit'?'text':''}
   else if(m.type==='pins'){pins=m.pins||[];render()}
   else if(m.type==='focus'){focusId=m.id;render();var p=pins.filter(function(x){return x.id===m.id})[0];if(p){var at=resolve(p.anchor);scrollTo({top:Math.max(0,at.y-innerHeight/3),behavior:'smooth'})}}
 });

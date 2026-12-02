@@ -27,8 +27,10 @@
 		type ThreadPatch,
 		type ThreadStatus
 	} from '#lib/review/types.js';
+	import type { Snippet } from 'svelte';
 	import CommentComposer from './comment-composer.svelte';
 	import ReviewThread from './review-thread.svelte';
+	import SuggestionDiff from './suggestion-diff.svelte';
 
 	interface Props {
 		canvas: { token: string; host: string; startPath: string };
@@ -58,6 +60,10 @@
 		) => Promise<unknown>;
 		update: (threadId: string, patch: ThreadPatch) => Promise<unknown>;
 		remove?: (threadId: string) => Promise<unknown>;
+		/** Shown under the toolbar for the page in view (e.g. its CMS item). */
+		pageExtra?: Snippet<[string]>;
+		/** Shown in an open thread (e.g. applying a suggestion to the CMS). */
+		threadExtra?: Snippet<[CanvasThread]>;
 	}
 
 	let {
@@ -77,7 +83,9 @@
 		create,
 		reply,
 		update,
-		remove
+		remove,
+		pageExtra,
+		threadExtra
 	}: Props = $props();
 
 	const DEVICES = {
@@ -96,7 +104,7 @@
 	let path = $state(untrack(() => canvas.startPath.split('?')[0] || '/'));
 	let pageTitle = $state<string | null>(null);
 	let loading = $state(true);
-	let mode = $state<'browse' | 'comment'>('browse');
+	let mode = $state<'browse' | 'comment' | 'edit'>('browse');
 	let device = $state<Device>('desktop');
 	let scope = $state<'page' | 'all'>('page');
 	let showResolved = $state(false);
@@ -111,6 +119,7 @@
 		path: string;
 		title: string | null;
 		shot: number | null;
+		suggestion: { before: string; after: string } | null;
 	} | null>(null);
 	let draftBody = $state('');
 	let draftInternal = $state(false);
@@ -233,12 +242,37 @@
 					anchor: m.anchor as ReviewAnchor,
 					path: m.path.split('?')[0] || '/',
 					title: typeof m.title === 'string' ? m.title.slice(0, 300) : null,
-					shot: typeof m.shot === 'number' ? m.shot : null
+					shot: typeof m.shot === 'number' ? m.shot : null,
+					suggestion: null
 				};
 				setPreview(null);
 				draftShotFailed = false;
 				selectedId = null;
 				queueMicrotask(() => document.getElementById('review-draft')?.focus());
+			} else if (
+				m.type === 'suggest' &&
+				typeof m.path === 'string' &&
+				m.anchor &&
+				typeof m.before === 'string' &&
+				typeof m.after === 'string'
+			) {
+				if (!canComment) return;
+				const shot = typeof m.shot === 'number' ? m.shot : null;
+				draft = {
+					anchor: m.anchor as ReviewAnchor,
+					path: m.path.split('?')[0] || '/',
+					title: typeof m.title === 'string' ? m.title.slice(0, 300) : null,
+					shot,
+					suggestion: { before: m.before.slice(0, 5000), after: m.after.slice(0, 5000) }
+				};
+				// The screenshot was taken when editing started, so it may be here already.
+				const ready = shot !== null ? shots.get(shot) : undefined;
+				setPreview(ready ? URL.createObjectURL(ready) : null);
+				draftShotFailed = ready === null;
+				selectedId = null;
+				queueMicrotask(() => document.getElementById('review-draft')?.focus());
+			} else if (m.type === 'notext') {
+				toast.info('Click on some text to suggest a change to it.');
 			} else if (m.type === 'shot' && typeof m.id === 'number') {
 				const blob = m.blob instanceof Blob && m.blob.size > 0 ? m.blob : null;
 				shots.set(m.id, blob);
@@ -302,7 +336,7 @@
 	}
 
 	async function submitDraft() {
-		if (!draft || posting || !draftBody.trim() || !nameReady()) return;
+		if (!draft || posting || (!draftBody.trim() && !draft.suggestion) || !nameReady()) return;
 		posting = true;
 		const shotId = draft.shot;
 		try {
@@ -311,8 +345,9 @@
 				pagePath: draft.path,
 				pageTitle: draft.title,
 				anchor: $state.snapshot(draft.anchor),
-				body: draftBody,
+				body: draftBody.trim() || 'Suggested a text change.',
 				visibility: draftInternal ? 'internal' : 'public',
+				...(draft.suggestion ? { suggestion: $state.snapshot(draft.suggestion) } : {}),
 				attachments: draftAttachments.map((a) => a.key),
 				mentions: draftMentions.filter((id) => draftBody.includes(`@${names.get(id)}`))
 			});
@@ -356,6 +391,9 @@
 					</ToggleGroup.Item>
 					<ToggleGroup.Item value="comment" aria-label="Comment">
 						<Icon name="MessageSquareIcon" /> Comment
+					</ToggleGroup.Item>
+					<ToggleGroup.Item value="edit" aria-label="Edit text">
+						<Icon name="TypeIcon" /> Edit text
 					</ToggleGroup.Item>
 				</ToggleGroup.Root>
 			{/if}
@@ -412,7 +450,13 @@
 			<p class="border-b bg-primary/5 px-3 py-1.5 text-xs text-primary">
 				Click anything on the page to leave a comment there. Links don't open in comment mode.
 			</p>
+		{:else if mode === 'edit'}
+			<p class="border-b bg-primary/5 px-3 py-1.5 text-xs text-primary">
+				Click any text and type the change you'd like. Enter to finish, Esc to cancel. The page
+				itself doesn't change: your edit becomes a suggestion.
+			</p>
 		{/if}
+		{@render pageExtra?.(path)}
 		<div class="relative flex min-h-0 flex-1 justify-center overflow-auto bg-muted/40">
 			<iframe
 				bind:this={frame}
@@ -488,7 +532,10 @@
 					aria-label="New comment"
 				>
 					<div class="flex items-center justify-between text-xs text-muted-foreground">
-						<span>New comment on <span class="font-mono">{draft.path}</span></span>
+						<span>
+							{draft.suggestion ? 'Suggested change on' : 'New comment on'}
+							<span class="font-mono">{draft.path}</span>
+						</span>
 						<Button variant="ghost" size="icon-xs" aria-label="Cancel" onclick={cancelDraft}>
 							<Icon name="XIcon" />
 						</Button>
@@ -504,6 +551,9 @@
 							<Icon name="Loader2Icon" class="size-3 animate-spin" /> Taking a screenshot…
 						</p>
 					{/if}
+					{#if draft.suggestion}
+						<SuggestionDiff before={draft.suggestion.before} after={draft.suggestion.after} />
+					{/if}
 					{#if guest && askName}
 						{@render guestFields()}
 					{/if}
@@ -512,11 +562,13 @@
 						bind:value={draftBody}
 						bind:attachments={draftAttachments}
 						bind:mentions={draftMentions}
-						placeholder={team
-							? 'What should change here? (@ to mention)'
-							: 'What should change here?'}
-						rows={3}
-						required
+						placeholder={draft.suggestion
+							? 'Add a note (optional)'
+							: team
+								? 'What should change here? (@ to mention)'
+								: 'What should change here?'}
+						rows={draft.suggestion ? 2 : 3}
+						required={!draft.suggestion}
 						{people}
 						{upload}
 						submit={submitDraft}
@@ -531,7 +583,7 @@
 							<Button
 								size="sm"
 								class="ms-auto"
-								disabled={posting || !draftBody.trim()}
+								disabled={posting || (!draftBody.trim() && !draft?.suggestion)}
 								onclick={submitDraft}
 							>
 								{posting ? 'Posting…' : 'Post'}
@@ -562,6 +614,7 @@
 						remove={remove ? () => remove(selected.id) : undefined}
 						back={() => (selectedId = null)}
 						locate={() => openThread(selected)}
+						extra={threadExtra}
 					/>
 				{/key}
 			{/if}
