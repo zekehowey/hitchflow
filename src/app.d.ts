@@ -5,6 +5,11 @@ import type { Db } from '#lib/server/db/index.js';
 import type { TokenAccess } from '#lib/server/api-tokens.js';
 
 declare global {
+	/** This build's version, from package.json. */
+	const __HITCHFLOW_VERSION__: string;
+	/** The GitHub repository releases come from ("owner/name"), from package.json. */
+	const __HITCHFLOW_UPSTREAM__: string;
+
 	namespace App {
 		interface Locals {
 			db: Db;

@@ -9,6 +9,7 @@
 	import { isAdminRole, type DeploymentRole } from '#lib/access.js';
 	import { getMySites } from '#lib/remote/app.remote.js';
 	import { approvalsSummary } from '#lib/remote/approvals.remote.js';
+	import { appUpdate } from '#lib/remote/updates.remote.js';
 	import { getRealtime, live } from '#lib/realtime/connection.svelte.js';
 	import { topics } from '#lib/realtime/protocol.js';
 	import SiteSwitcher from './site-switcher.svelte';
@@ -22,7 +23,13 @@
 	const current = $derived(sites.find((s) => s.id === page.params.siteId) ?? null);
 	const canManagePeople = $derived(!!current?.can.people);
 
-	type NavItem = { title: string; href?: string; icon: IconName; soon?: string; badge?: number };
+	type NavItem = {
+		title: string;
+		href?: string;
+		icon: IconName;
+		soon?: string;
+		badge?: number | string;
+	};
 	const approvals = $derived(current?.can.modules.cms ? approvalsSummary(current.id) : null);
 	const realtime = getRealtime();
 	live(
@@ -197,13 +204,21 @@
 				]
 			: []
 	);
-	const adminNav: NavItem[] = [
+	// Owners and admins update the deployment, so only they hear about new releases.
+	const update = $derived(isAdmin ? appUpdate() : null);
+	const adminNav: NavItem[] = $derived([
 		{ title: 'Sites', href: '/sites', icon: 'GlobeIcon' },
 		{ title: 'Branding', href: '/settings/branding', icon: 'PaletteIcon' },
 		{ title: 'Users', href: '/settings/users', icon: 'UsersIcon' },
 		{ title: 'Groups', href: '/settings/groups', icon: 'LayersIcon' },
-		{ title: 'Audit log', href: '/settings/audit', icon: 'ShieldIcon' }
-	];
+		{ title: 'Audit log', href: '/settings/audit', icon: 'ShieldIcon' },
+		{
+			title: 'About',
+			href: '/settings/about',
+			icon: 'InfoIcon',
+			badge: update?.current?.status.state === 'available' ? 'New' : undefined
+		}
+	]);
 	const isActive = (href?: string) =>
 		!!href && (page.url.pathname === href || page.url.pathname.startsWith(href + '/'));
 </script>

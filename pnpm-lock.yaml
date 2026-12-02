@@ -181,7 +181,7 @@ importers:
         specifier: ^21.0.4
         version: 21.0.4
       jsonc-parser:
-        specifier: ^3.3.1
+        specifier: 3.3.1
         version: 3.3.1
       mode-watcher:
         specifier: ^1.1.0
