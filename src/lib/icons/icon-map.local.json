@@ -166,5 +166,11 @@
 		"hugeicons": "Video01Icon",
 		"phosphor": "VideoCameraIcon",
 		"remixicon": "RiVideoLine"
+	},
+	"WebhookIcon": {
+		"tabler": "IconWebhook",
+		"hugeicons": "ApiIcon",
+		"phosphor": "WebhooksLogoIcon",
+		"remixicon": "RiPlug2Line"
 	}
 }

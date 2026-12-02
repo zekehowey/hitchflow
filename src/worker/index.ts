@@ -13,6 +13,7 @@ import { handleFormUploads } from './form-uploads-route';
 import { handleReviewEmbed } from './review-embed-route';
 import { cleanUpFormUploads } from '../lib/server/forms/uploads-cleanup';
 import { pruneNotifications, sendDigests } from '../lib/server/notifications';
+import { pruneDeliveries } from '../lib/server/outbound';
 import { handleRealtime } from './realtime-route';
 
 export { WebflowGate } from './webflow-gate';
@@ -20,6 +21,7 @@ export { ReviewRoom } from './review-room';
 export { RealtimeHub } from './realtime-hub';
 export { SiteSync, SiteSyncWorkflow } from './site-sync';
 export { PublishWorkflow } from './publish';
+export { DeliveryWorkflow } from './deliveries';
 
 export default {
 	async fetch(request, env) {
@@ -51,6 +53,13 @@ export default {
 			await pruneNotifications(db);
 		} catch (error) {
 			console.error(JSON.stringify({ event: 'cron_notifications_failed', error: String(error) }));
+		}
+		try {
+			await pruneDeliveries(db);
+		} catch (error) {
+			console.error(
+				JSON.stringify({ event: 'cron_deliveries_prune_failed', error: String(error) })
+			);
 		}
 		let uploads: unknown = null;
 		try {

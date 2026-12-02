@@ -16,7 +16,10 @@ declare global {
 		// interface Error {}
 		// interface PageData {}
 		// interface PageState {}
-		// interface Platform {}
+		interface Platform {
+			/** The Worker's execution context: `waitUntil` runs work after the response. */
+			ctx?: ExecutionContext;
+		}
 	}
 }
 

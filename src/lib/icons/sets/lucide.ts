@@ -84,6 +84,7 @@ import UploadIcon from '@lucide/svelte/icons/upload';
 import UserIcon from '@lucide/svelte/icons/user';
 import UsersIcon from '@lucide/svelte/icons/users';
 import VideoIcon from '@lucide/svelte/icons/video';
+import WebhookIcon from '@lucide/svelte/icons/webhook';
 import XIcon from '@lucide/svelte/icons/x';
 
 export default {
@@ -172,5 +173,6 @@ export default {
 	UserIcon: UserIcon,
 	UsersIcon: UsersIcon,
 	VideoIcon: VideoIcon,
+	WebhookIcon: WebhookIcon,
 	XIcon: XIcon
 } as Record<string, unknown>;

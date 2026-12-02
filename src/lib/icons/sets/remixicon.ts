@@ -60,6 +60,7 @@ import RiPauseLine from 'remixicon-svelte/icons/pause-line';
 import RiPencilLine from 'remixicon-svelte/icons/pencil-line';
 import RiPhoneLine from 'remixicon-svelte/icons/phone-line';
 import RiPlayLine from 'remixicon-svelte/icons/play-line';
+import RiPlug2Line from 'remixicon-svelte/icons/plug-2-line';
 import RiRadioButtonLine from 'remixicon-svelte/icons/radio-button-line';
 import RiRefreshLine from 'remixicon-svelte/icons/refresh-line';
 import RiSaveLine from 'remixicon-svelte/icons/save-line';
@@ -170,5 +171,6 @@ export default {
 	UserIcon: RiUserLine,
 	UsersIcon: RiGroupLine,
 	VideoIcon: RiVideoLine,
+	WebhookIcon: RiPlug2Line,
 	XIcon: RiCloseLine
 } as Record<string, unknown>;

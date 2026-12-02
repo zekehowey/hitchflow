@@ -82,6 +82,7 @@ import UserIcon from 'phosphor-svelte/lib/User';
 import UsersIcon from 'phosphor-svelte/lib/Users';
 import VideoCameraIcon from 'phosphor-svelte/lib/VideoCamera';
 import WarningIcon from 'phosphor-svelte/lib/Warning';
+import WebhooksLogoIcon from 'phosphor-svelte/lib/WebhooksLogo';
 import XCircleIcon from 'phosphor-svelte/lib/XCircle';
 import XIcon from 'phosphor-svelte/lib/X';
 
@@ -171,5 +172,6 @@ export default {
 	UserIcon: UserIcon,
 	UsersIcon: UsersIcon,
 	VideoIcon: VideoCameraIcon,
+	WebhookIcon: WebhooksLogoIcon,
 	XIcon: XIcon
 } as Record<string, unknown>;
