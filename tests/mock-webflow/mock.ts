@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { cmsOps, type MockCollection } from './cms.ts';
+import { settingsOps } from './settings.ts';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Schema = Record<string, unknown>;
@@ -217,9 +218,17 @@ export function createMockWebflow(options: MockOptions = {}) {
 			variants: []
 		};
 	};
+	let webhookSerial = 0;
 	const webhooks = new Map<
 		string,
-		{ id: string; siteId: string; triggerType: string; url: string; secretKey: string }
+		{
+			id: string;
+			siteId: string;
+			triggerType: string;
+			url: string;
+			secretKey: string;
+			createdOn?: string;
+		}
 	>();
 	const deliveries: { url: string; triggerType: string; itemId: string }[] = [];
 	const lastPublish = new Map<string, number>();
@@ -388,6 +397,8 @@ export function createMockWebflow(options: MockOptions = {}) {
 		});
 	const error = (status: number, code: string, message: string, headers?: Record<string, string>) =>
 		json(status, { code, message, externalReference: null, details: [] }, headers);
+
+	const settings = settingsOps(json, error);
 
 	const sampleResponse = (route: Route | undefined) => {
 		if (!route) return null;
@@ -639,16 +650,18 @@ export function createMockWebflow(options: MockOptions = {}) {
 			if (!body.triggerType || !body.url) {
 				return error(400, 'validation_error', 'triggerType and url are required', headers);
 			}
-			const id = `w${String(webhooks.size + 1).padStart(23, '0')}`;
+			// Unique across deletes and restarts, like Webflow's ids (the app keeps them in D1).
+			const id = `w${(Date.now().toString(16) + String(++webhookSerial).padStart(6, '0')).padStart(23, '0')}`;
 			const hook = {
 				id,
 				siteId: params.site_id,
 				triggerType: body.triggerType,
 				url: body.url,
-				secretKey: `whsec_${id}`
+				secretKey: `whsec_${id}`,
+				createdOn: new Date().toISOString()
 			};
 			webhooks.set(id, hook);
-			return json(200, { ...hook, createdOn: new Date().toISOString() }, headers);
+			return json(200, hook, headers);
 		}
 		if (template === '/sites/{site_id}/webhooks' && request.method === 'GET') {
 			const list = [...webhooks.values()].filter((h) => h.siteId === params.site_id);
@@ -902,7 +915,7 @@ export function createMockWebflow(options: MockOptions = {}) {
 
 	async function handle(request: Request): Promise<Response> {
 		const url = new URL(request.url);
-		const storage = await handleStorage(request, url);
+		const storage = (await handleStorage(request, url)) ?? (await settings.storage(request, url));
 		if (storage) return storage;
 		// A visitor submitting a form on the published site (no token).
 		const visitor = url.pathname.match(/^\/site\/forms\/([^/]+)$/);
@@ -1073,6 +1086,8 @@ export function createMockWebflow(options: MockOptions = {}) {
 
 		const cms = await handleCms(request, url, route.template, params, grant, rateHeaders);
 		if (cms) return cms;
+		const setting = await settings.handle(request, url, route.template, params, rateHeaders);
+		if (setting) return setting;
 
 		// Everything else: a response synthesised from the spec.
 		const responses = route.operation.responses as Record<string, Schema>;

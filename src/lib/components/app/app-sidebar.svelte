@@ -90,6 +90,15 @@
 									icon: 'WebhookIcon'
 								} as NavItem
 							]
+						: []),
+					...(current.can.settings
+						? [
+								{
+									title: 'Settings',
+									href: `/s/${current.id}/settings`,
+									icon: 'SettingsIcon'
+								} as NavItem
+							]
 						: [])
 				]
 			: []

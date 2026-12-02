@@ -63,7 +63,8 @@
 		['people', 'Manage people on this site'],
 		['roles', 'Manage roles on this site'],
 		['sync', 'Sync the CMS from Webflow'],
-		['publishSite', 'Publish the whole site']
+		['publishSite', 'Publish the whole site'],
+		['settings', 'Change site settings: fonts, Google tags and Webflow webhooks']
 	] as const;
 
 	/** The rule being detailed in the side sheet: a collection id, or 'default'. */

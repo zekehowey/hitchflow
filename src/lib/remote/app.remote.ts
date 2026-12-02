@@ -26,6 +26,7 @@ export const getSite = query(v.string(), async (siteId): Promise<SiteSummary> =>
 			roles: policy.roles,
 			sync: policy.sync,
 			publishSite: policy.publishSite,
+			settings: policy.settings,
 			modules: policy.modules
 		}
 	};

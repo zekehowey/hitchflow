@@ -80,6 +80,7 @@ export async function sitesForUser(db: Db, user: SessionUser): Promise<SiteSumma
 				roles: access.policy.roles,
 				sync: access.policy.sync,
 				publishSite: access.policy.publishSite,
+				settings: access.policy.settings,
 				modules: access.policy.modules
 			}
 		});
