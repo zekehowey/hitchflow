@@ -1,5 +1,9 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import { getMySites } from '#lib/remote/app.remote.js';
+	import { siteLanguages } from '#lib/remote/translations.remote.js';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import * as Card from '#lib/components/ui/card/index.js';
@@ -38,6 +42,13 @@
 	const siteId = $derived(page.params.siteId!);
 	const pageId = $derived(page.params.pageId!);
 	const data = $derived(getPage({ siteId, pageId }));
+	// Languages the page can be translated into (Webflow Localization).
+	const mySites = getMySites();
+	const multilingual = $derived(
+		(mySites.current?.find((x) => x.id === siteId)?.languages ?? 0) > 0
+	);
+	const languagesQuery = $derived(multilingual ? siteLanguages(siteId) : null);
+	const languages = $derived(languagesQuery?.current?.locales.filter((l) => !l.primary) ?? []);
 	const realtime = getRealtime();
 
 	type Form = Pick<
@@ -191,7 +202,33 @@
 	crumbs={[{ label: 'Pages & SEO', href: `/s/${siteId}/pages` }]}
 >
 	{#snippet actions()}
-		{#if form}
+		{#if languages.length}
+			<DropdownMenu.Root>
+				<DropdownMenu.Trigger>
+					{#snippet child({ props })}
+						<Button {...props} size="sm" variant="ghost">
+							<Icon name="LanguagesIcon" /><span class="hidden sm:inline">Translate</span>
+						</Button>
+					{/snippet}
+				</DropdownMenu.Trigger>
+				<DropdownMenu.Content align="end" class="w-52">
+					<DropdownMenu.Label>Translate into</DropdownMenu.Label>
+					{#each languages as l (l.tag)}
+						<DropdownMenu.Item
+							onSelect={() => goto(`/s/${siteId}/translations/${l.tag}/page/${pageId}`)}
+						>
+							{l.displayName}
+							{#if !l.canEdit}<Icon name="LockIcon" class="ms-auto size-3.5" />{/if}
+						</DropdownMenu.Item>
+					{/each}
+				</DropdownMenu.Content>
+			</DropdownMenu.Root>
+		{/if}
+		{#if form && data.current && !data.current.canEdit}
+			<Badge variant="outline" class="gap-1">
+				<Icon name="LockIcon" class="size-3" />Read-only
+			</Badge>
+		{:else if form}
 			<Button
 				size="sm"
 				onclick={() => save()}
@@ -244,157 +281,161 @@
 		</div>
 		<div class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
 			<form class="flex flex-col gap-4" onsubmit={save}>
-				<Card.Root>
-					<Card.Header><Card.Title>Page</Card.Title></Card.Header>
-					<Card.Content>
-						<Field.Group>
-							<Field.Field>
-								<Field.Label for="page-title">Page title</Field.Label>
-								<Input id="page-title" bind:value={form.title} maxlength={256} required />
-								<Field.Description>The name in Webflow's page list.</Field.Description>
-							</Field.Field>
-							<Field.Field>
-								<Field.Label for="page-slug">Address</Field.Label>
-								<div class="flex items-center gap-1">
-									<span class="font-mono text-sm text-muted-foreground">
-										{p.path.replace(/[^/]*$/, '')}
-									</span>
-									<Input
-										id="page-slug"
-										class="font-mono"
-										bind:value={form.slug}
-										disabled={p.slugLocked}
-										pattern="[a-z0-9]+(-[a-z0-9]+)*"
-									/>
-								</div>
-								<Field.Description>
-									{p.slugLocked
-										? 'The home page, collection templates and utility pages keep their address.'
-										: 'Changing it breaks links to the old address unless you add a redirect in Webflow.'}
-								</Field.Description>
-							</Field.Field>
-						</Field.Group>
-					</Card.Content>
-				</Card.Root>
-
-				<Card.Root>
-					<Card.Header><Card.Title>Search</Card.Title></Card.Header>
-					<Card.Content>
-						<Field.Group>
-							<Field.Field>
-								<div class="flex items-center justify-between">
-									<Field.Label for="seo-title">Search title</Field.Label>
-									<LengthMeter
-										length={(form.seoTitle || form.title).length}
-										ideal={TITLE_IDEAL}
-										health={titleHealth(form.seoTitle || form.title)}
-									/>
-								</div>
-								<Input id="seo-title" bind:value={form.seoTitle} placeholder={form.title} />
-							</Field.Field>
-							<Field.Field>
-								<div class="flex items-center justify-between">
-									<Field.Label for="seo-description">Meta description</Field.Label>
-									<LengthMeter
-										length={form.seoDescription.length}
-										ideal={DESCRIPTION_IDEAL}
-										health={descriptionHealth(form.seoDescription)}
-									/>
-								</div>
-								<Textarea id="seo-description" bind:value={form.seoDescription} rows={3} />
-							</Field.Field>
-						</Field.Group>
-					</Card.Content>
-				</Card.Root>
-
-				<Card.Root>
-					<Card.Header>
-						<Card.Title>Social sharing</Card.Title>
-						<Card.Description>
-							Shown when the page is shared on social networks and chat apps.
-						</Card.Description>
-					</Card.Header>
-					<Card.Content>
-						<Field.Group>
-							<Field.Field orientation="horizontal">
-								<Switch id="og-title-copied" bind:checked={form.ogTitleCopied} />
-								<Field.Label for="og-title-copied">Same title as search</Field.Label>
-							</Field.Field>
-							{#if !form.ogTitleCopied}
+				<!-- A role limited to other languages reads the original's settings. -->
+				<fieldset class="contents" disabled={!data.current.canEdit}>
+					<Card.Root>
+						<Card.Header><Card.Title>Page</Card.Title></Card.Header>
+						<Card.Content>
+							<Field.Group>
 								<Field.Field>
-									<Field.Label for="og-title">Social title</Field.Label>
-									<Input
-										id="og-title"
-										bind:value={form.ogTitle}
-										placeholder={preview?.searchTitle}
-									/>
+									<Field.Label for="page-title">Page title</Field.Label>
+									<Input id="page-title" bind:value={form.title} maxlength={256} required />
+									<Field.Description>The name in Webflow's page list.</Field.Description>
 								</Field.Field>
-							{/if}
-							<Field.Field orientation="horizontal">
-								<Switch id="og-description-copied" bind:checked={form.ogDescriptionCopied} />
-								<Field.Label for="og-description-copied">Same description as search</Field.Label>
-							</Field.Field>
-							{#if !form.ogDescriptionCopied}
 								<Field.Field>
-									<Field.Label for="og-description">Social description</Field.Label>
-									<Textarea id="og-description" bind:value={form.ogDescription} rows={2} />
+									<Field.Label for="page-slug">Address</Field.Label>
+									<div class="flex items-center gap-1">
+										<span class="font-mono text-sm text-muted-foreground">
+											{p.path.replace(/[^/]*$/, '')}
+										</span>
+										<Input
+											id="page-slug"
+											class="font-mono"
+											bind:value={form.slug}
+											disabled={p.slugLocked}
+											pattern="[a-z0-9]+(-[a-z0-9]+)*"
+										/>
+									</div>
+									<Field.Description>
+										{p.slugLocked
+											? 'The home page, collection templates and utility pages keep their address.'
+											: 'Changing it breaks links to the old address unless you add a redirect in Webflow.'}
+									</Field.Description>
 								</Field.Field>
-							{/if}
-						</Field.Group>
-					</Card.Content>
-				</Card.Root>
+							</Field.Group>
+						</Card.Content>
+					</Card.Root>
 
-				<Card.Root>
-					<Card.Header>
-						<Card.Title>Schema markup</Card.Title>
-						<Card.Description>
-							Structured data (JSON-LD) that helps search engines understand the page.
-							{#if !data.current.schema.available}
-								Webflow's schema markup API is in beta and isn't available for this site's token.
-							{/if}
-						</Card.Description>
-					</Card.Header>
-					<Card.Content>
-						<Field.Group>
-							<Field.Field>
-								<div class="flex items-center justify-between gap-2">
-									<Field.Label for="schema">JSON-LD</Field.Label>
-									<NativeSelect.Root
-										class="h-8 w-auto text-xs"
-										aria-label="Start from a template"
-										value=""
-										onchange={(e: Event) => useTemplate(eventValue(e))}
+					<Card.Root>
+						<Card.Header><Card.Title>Search</Card.Title></Card.Header>
+						<Card.Content>
+							<Field.Group>
+								<Field.Field>
+									<div class="flex items-center justify-between">
+										<Field.Label for="seo-title">Search title</Field.Label>
+										<LengthMeter
+											length={(form.seoTitle || form.title).length}
+											ideal={TITLE_IDEAL}
+											health={titleHealth(form.seoTitle || form.title)}
+										/>
+									</div>
+									<Input id="seo-title" bind:value={form.seoTitle} placeholder={form.title} />
+								</Field.Field>
+								<Field.Field>
+									<div class="flex items-center justify-between">
+										<Field.Label for="seo-description">Meta description</Field.Label>
+										<LengthMeter
+											length={form.seoDescription.length}
+											ideal={DESCRIPTION_IDEAL}
+											health={descriptionHealth(form.seoDescription)}
+										/>
+									</div>
+									<Textarea id="seo-description" bind:value={form.seoDescription} rows={3} />
+								</Field.Field>
+							</Field.Group>
+						</Card.Content>
+					</Card.Root>
+
+					<Card.Root>
+						<Card.Header>
+							<Card.Title>Social sharing</Card.Title>
+							<Card.Description>
+								Shown when the page is shared on social networks and chat apps.
+							</Card.Description>
+						</Card.Header>
+						<Card.Content>
+							<Field.Group>
+								<Field.Field orientation="horizontal">
+									<Switch id="og-title-copied" bind:checked={form.ogTitleCopied} />
+									<Field.Label for="og-title-copied">Same title as search</Field.Label>
+								</Field.Field>
+								{#if !form.ogTitleCopied}
+									<Field.Field>
+										<Field.Label for="og-title">Social title</Field.Label>
+										<Input
+											id="og-title"
+											bind:value={form.ogTitle}
+											placeholder={preview?.searchTitle}
+										/>
+									</Field.Field>
+								{/if}
+								<Field.Field orientation="horizontal">
+									<Switch id="og-description-copied" bind:checked={form.ogDescriptionCopied} />
+									<Field.Label for="og-description-copied">Same description as search</Field.Label>
+								</Field.Field>
+								{#if !form.ogDescriptionCopied}
+									<Field.Field>
+										<Field.Label for="og-description">Social description</Field.Label>
+										<Textarea id="og-description" bind:value={form.ogDescription} rows={2} />
+									</Field.Field>
+								{/if}
+							</Field.Group>
+						</Card.Content>
+					</Card.Root>
+
+					<Card.Root>
+						<Card.Header>
+							<Card.Title>Schema markup</Card.Title>
+							<Card.Description>
+								Structured data (JSON-LD) that helps search engines understand the page.
+								{#if !data.current.schema.available}
+									Webflow's schema markup API is in beta and isn't available for this site's token.
+								{/if}
+							</Card.Description>
+						</Card.Header>
+						<Card.Content>
+							<Field.Group>
+								<Field.Field>
+									<div class="flex items-center justify-between gap-2">
+										<Field.Label for="schema">JSON-LD</Field.Label>
+										<NativeSelect.Root
+											class="h-8 w-auto text-xs"
+											aria-label="Start from a template"
+											value=""
+											onchange={(e: Event) => useTemplate(eventValue(e))}
+											disabled={!data.current.schema.available}
+										>
+											<NativeSelect.Option value="">Start from…</NativeSelect.Option>
+											{#each Object.keys(SCHEMA_TEMPLATES) as name (name)}
+												<NativeSelect.Option value={name}>{name}</NativeSelect.Option>
+											{/each}
+										</NativeSelect.Root>
+									</div>
+									<Textarea
+										id="schema"
+										class="font-mono text-xs"
+										rows={10}
+										bind:value={schema}
+										spellcheck={false}
 										disabled={!data.current.schema.available}
-									>
-										<NativeSelect.Option value="">Start from…</NativeSelect.Option>
-										{#each Object.keys(SCHEMA_TEMPLATES) as name (name)}
-											<NativeSelect.Option value={name}>{name}</NativeSelect.Option>
-										{/each}
-									</NativeSelect.Root>
-								</div>
-								<Textarea
-									id="schema"
-									class="font-mono text-xs"
-									rows={10}
-									bind:value={schema}
-									spellcheck={false}
-									disabled={!data.current.schema.available}
-									placeholder={'{ "@context": "https://schema.org", "@type": "Organization", … }'}
-									aria-invalid={!!schemaError}
-								/>
-								{#if schemaError}<Field.Error>{schemaError}</Field.Error>{/if}
-							</Field.Field>
-						</Field.Group>
-					</Card.Content>
-				</Card.Root>
-
+										placeholder={'{ "@context": "https://schema.org", "@type": "Organization", … }'}
+										aria-invalid={!!schemaError}
+									/>
+									{#if schemaError}<Field.Error>{schemaError}</Field.Error>{/if}
+								</Field.Field>
+							</Field.Group>
+						</Card.Content>
+					</Card.Root>
+				</fieldset>
 				{#if data.current.text?.length}
 					<Card.Root>
 						<Card.Header>
 							<Card.Title>Text on this page</Card.Title>
 							<Card.Description>
 								Read only: Webflow lets apps change page text only in secondary languages. Change it
-								in the Designer, or suggest a change through Review.
+								in the Designer, or suggest a change through Review.{languages.length
+									? ' Translate it with Translate, above.'
+									: ''}
 							</Card.Description>
 						</Card.Header>
 						<Card.Content>

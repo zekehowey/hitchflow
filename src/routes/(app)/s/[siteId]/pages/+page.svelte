@@ -281,6 +281,7 @@
 									value={title}
 									placeholder={p.title}
 									aria-label={`Search title for ${p.title}`}
+									disabled={!pages.current.canEdit}
 									oninput={(e: Event) => edit(p, 'seoTitle', eventValue(e))}
 								/>
 								<div class="flex justify-end pt-1">
@@ -296,6 +297,7 @@
 									value={description}
 									rows={2}
 									aria-label={`Meta description for ${p.title}`}
+									disabled={!pages.current.canEdit}
 									oninput={(e: Event) => edit(p, 'seoDescription', eventValue(e))}
 								/>
 								<div class="flex justify-end pt-1">
