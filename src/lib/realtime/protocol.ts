@@ -44,6 +44,8 @@ export const topics = {
 	pages: (siteId: string) => `site:${siteId}:pages`,
 	/** The asset library (uploads, renames, deletions, folders). */
 	assets: (siteId: string) => `site:${siteId}:assets`,
+	/** Forms and their submissions. */
+	forms: (siteId: string) => `site:${siteId}:forms`,
 	/** A review project's threads (published to its `review:<id>` hub). */
 	reviewThreads: (projectId: string) => `review:${projectId}:threads`,
 	groups: 'groups',
