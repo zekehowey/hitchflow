@@ -151,8 +151,10 @@ ${script}`
 	}
 	if (path === '/site/data.json') return Response.json({ message: 'hello from the site' });
 	if (path === '/site/style.css')
-		// Headers a hostile site could send: the review proxy must pass on neither (Clear-Site-Data
-		// would sign people out of the app, whose origin the proxy shares).
+		return new Response(CSS, { headers: { 'content-type': 'text/css' } });
+	// Headers a hostile site could send, on a stylesheet no page uses: the review proxy must pass
+	// on neither (Clear-Site-Data would sign people out of the app, whose origin it shares).
+	if (path === '/site/hostile.css')
 		return new Response(CSS, {
 			headers: {
 				'content-type': 'text/css',
