@@ -53,6 +53,8 @@ export const topics = {
 	/** A `files` review's images and PDFs. */
 	reviewFiles: (projectId: string) => `review:${projectId}:files`,
 	groups: 'groups',
+	/** The site's outbound webhooks and their deliveries. */
+	hooks: (siteId: string) => `site:${siteId}:hooks`,
 	/** The site's collections, their item counts and the sync status. */
 	cms: (siteId: string) => `site:${siteId}:cms`,
 	/** A collection's items; item changes publish `…:item:<id>` beneath it. */

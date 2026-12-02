@@ -60,6 +60,11 @@
 			"name": "hitchflow-publish",
 			"binding": "PUBLISH_WORKFLOW",
 			"class_name": "PublishWorkflow"
+		},
+		{
+			"name": "hitchflow-deliveries",
+			"binding": "DELIVERY_WORKFLOW",
+			"class_name": "DeliveryWorkflow"
 		}
 	],
 	"triggers": {

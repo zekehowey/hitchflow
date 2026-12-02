@@ -81,6 +81,15 @@
 						: []),
 					...(current.can.roles
 						? [{ title: 'Roles', href: `/s/${current.id}/roles`, icon: 'ShieldIcon' } as NavItem]
+						: []),
+					...(canManagePeople && current.can.modules.review
+						? [
+								{
+									title: 'Integrations',
+									href: `/s/${current.id}/integrations`,
+									icon: 'WebhookIcon'
+								} as NavItem
+							]
 						: [])
 				]
 			: []

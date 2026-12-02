@@ -780,6 +780,57 @@ export const passkeys = sqliteTable(
 	(t) => [index('passkeys_user_idx').on(t.userId)]
 );
 
+/** Review events sent to another service: any URL (signed JSON), Slack or Discord. */
+export const outboundHooks = sqliteTable(
+	'outbound_hooks',
+	{
+		id: text('id').primaryKey(),
+		siteId: text('site_id')
+			.notNull()
+			.references(() => sites.id, { onDelete: 'cascade' }),
+		name: text('name').notNull(),
+		url: text('url').notNull(),
+		format: text('format', { enum: ['json', 'slack', 'discord'] })
+			.notNull()
+			.default('json'),
+		/** The event types it receives. */
+		events: text('events', { mode: 'json' }).$type<string[]>().notNull(),
+		/** Only this review's events; null for every review on the site. */
+		projectId: text('project_id').references(() => reviewProjects.id, { onDelete: 'cascade' }),
+		/** Signing secret, encrypted with a key derived from APP_SECRET. */
+		secret: text('secret').notNull(),
+		active: integer('active', { mode: 'boolean' }).notNull().default(true),
+		/** Deliveries that failed in a row (after their retries); at 20 the hook pauses. */
+		failures: integer('failures').notNull().default(0),
+		lastDeliveryAt: integer('last_delivery_at', { mode: 'timestamp_ms' }),
+		createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+		createdAt: timestamps.createdAt
+	},
+	(t) => [index('outbound_hooks_site_idx').on(t.siteId)]
+);
+
+/** One event sent (or being sent) to an outbound hook, kept 30 days. */
+export const outboundDeliveries = sqliteTable(
+	'outbound_deliveries',
+	{
+		id: text('id').primaryKey(),
+		hookId: text('hook_id')
+			.notNull()
+			.references(() => outboundHooks.id, { onDelete: 'cascade' }),
+		event: text('event').notNull(),
+		payload: text('payload', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+		status: text('status', { enum: ['pending', 'delivered', 'failed'] })
+			.notNull()
+			.default('pending'),
+		attempts: integer('attempts').notNull().default(0),
+		responseStatus: integer('response_status'),
+		error: text('error'),
+		createdAt: timestamps.createdAt,
+		finishedAt: integer('finished_at', { mode: 'timestamp_ms' })
+	},
+	(t) => [index('outbound_deliveries_hook_idx').on(t.hookId, t.createdAt)]
+);
+
 /** One-time WebAuthn challenges, valid for a few minutes. */
 export const webauthnChallenges = sqliteTable('webauthn_challenges', {
 	id: text('id').primaryKey(),
@@ -808,3 +859,4 @@ export type ReviewProject = typeof reviewProjects.$inferSelect;
 export type ReviewLink = typeof reviewLinks.$inferSelect;
 export type ReviewThread = typeof reviewThreads.$inferSelect;
 export type Group = typeof groups.$inferSelect;
+export type OutboundHook = typeof outboundHooks.$inferSelect;

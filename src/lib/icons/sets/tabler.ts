@@ -82,6 +82,7 @@ import IconUpload from '@tabler/icons-svelte/icons/upload';
 import IconUser from '@tabler/icons-svelte/icons/user';
 import IconUsers from '@tabler/icons-svelte/icons/users';
 import IconVideo from '@tabler/icons-svelte/icons/video';
+import IconWebhook from '@tabler/icons-svelte/icons/webhook';
 import IconWorld from '@tabler/icons-svelte/icons/world';
 import IconX from '@tabler/icons-svelte/icons/x';
 
@@ -171,5 +172,6 @@ export default {
 	UserIcon: IconUser,
 	UsersIcon: IconUsers,
 	VideoIcon: IconVideo,
+	WebhookIcon: IconWebhook,
 	XIcon: IconX
 } as Record<string, unknown>;

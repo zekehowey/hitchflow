@@ -11,50 +11,78 @@
 
 	const site = $derived(getSite(page.params.siteId!));
 
-	const modules: {
-		title: string;
-		icon: IconName;
-		description: string;
-		phase?: string;
-		href?: string;
-	}[] = [
-		{
-			title: 'CMS',
-			icon: 'DatabaseIcon',
-			description: 'Browse every collection and item. Editing and publishing come next.',
-			href: 'cms'
-		},
-		{
-			title: 'Approvals',
-			icon: 'CheckIcon',
-			description: 'Hold client edits for review, with diffs and one-click restore.',
-			phase: 'Phase 3'
-		},
-		{
-			title: 'Review',
-			icon: 'MessageSquareIcon',
-			description: 'Pin comments on the live site from a share link.',
-			phase: 'Phase 4'
-		},
-		{
-			title: 'Pages & SEO',
-			icon: 'FileTextIcon',
-			description: 'Titles, descriptions, Open Graph and schema markup.',
-			phase: 'Phase 5'
-		},
-		{
-			title: 'Assets',
-			icon: 'ImageIcon',
-			description: 'Upload and organise images and files.',
-			phase: 'Phase 2'
-		},
-		{
-			title: 'Forms',
-			icon: 'InboxIcon',
-			description: 'Browse and export form submissions.',
-			phase: 'Phase 5'
-		}
-	];
+	type Module = { title: string; icon: IconName; description: string; href: string };
+	// The parts of the site this person can open, as in the sidebar.
+	const modules = $derived.by((): Module[] => {
+		const can = site.current?.can;
+		if (!can) return [];
+		const all: (Module & { show: boolean })[] = [
+			{
+				title: 'CMS',
+				icon: 'DatabaseIcon',
+				description: 'Edit collection items, import and export CSV files, and restore history.',
+				href: 'cms',
+				show: can.modules.cms
+			},
+			{
+				title: 'Publish',
+				icon: 'SendIcon',
+				description: 'Publish the site to its domains when changes are ready.',
+				href: 'publish',
+				show: can.publishSite
+			},
+			{
+				title: 'Pages & SEO',
+				icon: 'FileTextIcon',
+				description: 'Titles, descriptions, Open Graph and page text.',
+				href: 'pages',
+				show: can.modules.pages
+			},
+			{
+				title: 'Assets',
+				icon: 'ImageIcon',
+				description: 'Upload and organise images and files.',
+				href: 'assets',
+				show: can.modules.assets
+			},
+			{
+				title: 'Forms',
+				icon: 'InboxIcon',
+				description: 'Browse and export form submissions.',
+				href: 'forms',
+				show: can.modules.forms
+			},
+			{
+				title: 'Review',
+				icon: 'MessageSquareIcon',
+				description: 'Pin comments on the live site, designs and files, and share review links.',
+				href: 'review',
+				show: can.modules.review
+			},
+			{
+				title: 'Approvals',
+				icon: 'CheckIcon',
+				description: 'Check held edits side by side before they go live.',
+				href: 'approvals',
+				show: can.modules.cms
+			},
+			{
+				title: 'People',
+				icon: 'UsersIcon',
+				description: 'Who can work on this site, and what each person can do.',
+				href: 'people',
+				show: can.people
+			},
+			{
+				title: 'Integrations',
+				icon: 'WebhookIcon',
+				description: 'Send review activity to Slack, Discord or your own systems.',
+				href: 'integrations',
+				show: can.people && can.modules.review
+			}
+		];
+		return all.filter((m) => m.show);
+	});
 </script>
 
 <PageHeader title={site.current?.name ?? 'Site'} />
@@ -70,32 +98,27 @@
 			<span class="text-muted-foreground">Webflow site</span>
 			<code class="rounded bg-muted px-1.5 py-0.5 text-xs">{site.current.webflowSiteId}</code>
 			<Badge variant="secondary">{site.current.region.toUpperCase()}</Badge>
-			<Badge variant="outline">Your role: {site.current.role}</Badge>
+			<Badge variant="outline">Your role: {site.current.roleLabel}</Badge>
 		</div>
 	{/if}
 	<div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
 		{#each modules as m (m.title)}
-			{#snippet card()}
-				<Card.Root class={m.href ? 'h-full transition-colors group-hover:bg-muted/50' : 'h-full'}>
+			<a href="/s/{page.params.siteId}/{m.href}" class="group rounded-xl">
+				<Card.Root class="h-full transition-colors group-hover:bg-muted/50">
 					<Card.Header>
 						<Card.Title class="flex items-center gap-2">
 							<Icon name={m.icon} class="size-4" />{m.title}
 						</Card.Title>
 						<Card.Description>{m.description}</Card.Description>
 						<Card.Action>
-							{#if m.phase}
-								<Badge variant="outline">{m.phase}</Badge>
-							{:else}
-								<Icon name="ChevronRightIcon" class="size-4 text-muted-foreground" />
-							{/if}
+							<Icon name="ChevronRightIcon" class="size-4 text-muted-foreground" />
 						</Card.Action>
 					</Card.Header>
 				</Card.Root>
-			{/snippet}
-			{#if m.href}
-				<a href="/s/{page.params.siteId}/{m.href}" class="group rounded-xl">{@render card()}</a>
-			{:else}
-				{@render card()}
+			</a>
+		{:else}
+			{#if !site.ready && !site.error}
+				{#each [1, 2, 3] as i (i)}<Skeleton class="h-24 rounded-xl" />{/each}
 			{/if}
 		{/each}
 	</div>
