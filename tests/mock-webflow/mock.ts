@@ -152,6 +152,20 @@ export function createMockWebflow(options: MockOptions = {}) {
 		{ id: string; siteId: string; triggerType: string; url: string; secretKey: string }
 	>();
 	const deliveries: { url: string; triggerType: string; itemId: string }[] = [];
+	const lastPublish = new Map<string, number>();
+	const publishes: { siteId: string; customDomains: string[]; subdomain: boolean; at: number }[] =
+		[];
+	const domainsOf = (siteId: string) => {
+		const short = sites.get(siteId)?.shortName ?? 'site';
+		return [
+			{
+				id: `d1${siteId.slice(-6)}`,
+				url: `www.${short}.test`,
+				lastPublished: null as string | null
+			},
+			{ id: `d2${siteId.slice(-6)}`, url: `${short}.test`, lastPublished: null as string | null }
+		];
+	};
 
 	async function hmac(secret: string, message: string) {
 		const key = await crypto.subtle.importKey(
@@ -236,6 +250,45 @@ export function createMockWebflow(options: MockOptions = {}) {
 		grant: MockToken,
 		headers: Record<string, string>
 	): Promise<Response | null> {
+		if (template === '/sites/{site_id}/custom_domains' && request.method === 'GET') {
+			return json(200, { customDomains: domainsOf(params.site_id) }, headers);
+		}
+		if (template === '/sites/{site_id}/publish' && request.method === 'POST') {
+			const t = now();
+			const last = lastPublish.get(params.site_id) ?? 0;
+			if (t - last < 60_000) {
+				return error(429, 'too_many_requests', 'Site publishes are limited to one per minute', {
+					...headers,
+					'retry-after': String(Math.ceil((last + 60_000 - t) / 1000))
+				});
+			}
+			const body = (await request.json()) as {
+				customDomains?: string[];
+				publishToWebflowSubdomain?: boolean;
+			};
+			lastPublish.set(params.site_id, t);
+			publishes.push({
+				siteId: params.site_id,
+				customDomains: body.customDomains ?? [],
+				subdomain: !!body.publishToWebflowSubdomain,
+				at: t
+			});
+			// Items queued for the next publish go live.
+			for (const c of collections.values()) {
+				if (c.siteId !== params.site_id) continue;
+				for (const item of c.items) {
+					if (!item.isArchived && !item.isDraft) item.lastPublished = new Date(t).toISOString();
+				}
+			}
+			const domains = domainsOf(params.site_id).filter((d) =>
+				(body.customDomains ?? []).includes(d.id)
+			);
+			return json(
+				202,
+				{ customDomains: domains, publishToWebflowSubdomain: !!body.publishToWebflowSubdomain },
+				headers
+			);
+		}
 		if (template === '/sites/{site_id}/webhooks' && request.method === 'POST') {
 			if (grant.webhooks === false) {
 				return error(
@@ -579,6 +632,7 @@ export function createMockWebflow(options: MockOptions = {}) {
 		assets,
 		webhooks,
 		deliveries,
+		publishes,
 		async fetch(input: RequestInfo | URL, init?: RequestInit) {
 			const request = input instanceof Request ? input : new Request(input, init);
 			const response = await handle(request);

@@ -30,6 +30,9 @@
 	} from '#lib/remote/cms.remote.js';
 	import { clock, formatDateTime, timeAgo } from '#lib/time.js';
 	import { itemRequests } from '#lib/remote/approvals.remote.js';
+	import { cancelJob, itemSchedules, scheduleItems } from '#lib/remote/publishing.remote.js';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
 
 	const siteId = $derived(page.params.siteId!);
 	const collectionId = $derived(page.params.collectionId!);
@@ -37,6 +40,24 @@
 
 	const result = $derived(getItem({ siteId, collectionId, itemId }));
 	const pending = $derived(itemRequests({ siteId, collectionId, itemId }));
+	const schedules = $derived(itemSchedules({ siteId, collectionId, itemId }));
+	let scheduleOpen = $state(false);
+	let scheduleAt = $state('');
+	async function schedule() {
+		try {
+			await scheduleItems({
+				siteId,
+				collectionId,
+				itemIds: [itemId],
+				at: new Date(scheduleAt).toISOString()
+			});
+			toast.success('Scheduled. It publishes at that time, if it is still allowed then.');
+			scheduleOpen = false;
+			void schedules.refresh();
+		} catch (e) {
+			toast.error(errorMessage(e));
+		}
+	}
 	const data = $derived(result.current);
 	const access = $derived(
 		data?.rights ?? { edit: false, publish: false, archive: false, delete: false, why: {} }
@@ -79,8 +100,13 @@
 	const realtime = getRealtime();
 	live(
 		() => realtime.site,
-		() => [topics.collection(siteId, collectionId), topics.roles(siteId), topics.approvals(siteId)],
-		() => Promise.all([result.refresh(), pending.refresh()])
+		() => [
+			topics.collection(siteId, collectionId),
+			topics.roles(siteId),
+			topics.approvals(siteId),
+			topics.publishing(siteId)
+		],
+		() => Promise.all([result.refresh(), pending.refresh(), schedules.refresh()])
 	);
 
 	// Field presence: who else is on this item, and in which field.
@@ -325,6 +351,24 @@
 						</Card.Action>
 					</Card.Header>
 					<Card.Content class="flex flex-col gap-4">
+						{#each schedules.current ?? [] as s (s.id)}
+							<div class="flex items-center gap-2 rounded-md bg-sky-500/10 px-2 py-1.5 text-xs">
+								<Icon name="ClockIcon" class="size-3.5" />
+								<span>Publishes {formatDateTime(s.scheduledFor)}</span>
+								{#if s.canCancel}
+									<button
+										type="button"
+										class="ms-auto underline"
+										onclick={() =>
+											cancelJob({ siteId, jobId: s.id })
+												.then(() => schedules.refresh())
+												.catch((e) => toast.error(errorMessage(e)))}
+									>
+										Cancel
+									</button>
+								{/if}
+							</div>
+						{/each}
 						<dl class="grid gap-3 text-sm">
 							{#if data}
 								{#each details as d (d.label)}
@@ -357,6 +401,11 @@
 									{/snippet}
 								</DropdownMenu.Trigger>
 								<DropdownMenu.Content align="start" class="w-56">
+									{#if access.publish}
+										<DropdownMenu.Item onSelect={() => (scheduleOpen = true)}>
+											<Icon name="ClockIcon" />Schedule publish…
+										</DropdownMenu.Item>
+									{/if}
 									{#if access.publish && data.item.lastPublished}
 										<DropdownMenu.Item onSelect={() => act('unpublish')}>
 											<Icon name="EyeOffIcon" />Unpublish
@@ -432,3 +481,19 @@
 		</AlertDialog.Footer>
 	</AlertDialog.Content>
 </AlertDialog.Root>
+
+<Dialog.Root bind:open={scheduleOpen}>
+	<Dialog.Content class="sm:max-w-sm">
+		<Dialog.Header>
+			<Dialog.Title>Schedule publish</Dialog.Title>
+			<Dialog.Description>
+				Publishes this item's saved version at the time you choose. Unsaved changes aren't included.
+			</Dialog.Description>
+		</Dialog.Header>
+		<Input type="datetime-local" bind:value={scheduleAt} aria-label="When" />
+		<Dialog.Footer>
+			<Button variant="outline" onclick={() => (scheduleOpen = false)}>Cancel</Button>
+			<Button disabled={!scheduleAt} onclick={schedule}><Icon name="ClockIcon" />Schedule</Button>
+		</Dialog.Footer>
+	</Dialog.Content>
+</Dialog.Root>

@@ -37,6 +37,9 @@
 					...(current.can.modules.cms
 						? [{ title: 'CMS', href: `/s/${current.id}/cms`, icon: 'DatabaseIcon' } as NavItem]
 						: []),
+					...(current.can.publishSite
+						? [{ title: 'Publish', href: `/s/${current.id}/publish`, icon: 'SendIcon' } as NavItem]
+						: []),
 					{ title: 'Pages & SEO', icon: 'FileTextIcon', soon: 'Phase 5' },
 					{ title: 'Assets', icon: 'ImageIcon', soon: 'Phase 2' },
 					{ title: 'Forms', icon: 'InboxIcon', soon: 'Phase 5' },

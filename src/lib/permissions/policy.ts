@@ -51,8 +51,10 @@ export interface Policy {
 	roles: boolean;
 	/** Run a full sync from Webflow. */
 	sync: boolean;
-	/** Publish the whole site (phase 3). */
+	/** Publish the whole site. */
 	publishSite: boolean;
+	/** Where the site may be published: any domain, or only the webflow.io staging address. */
+	siteDomains: 'all' | 'staging';
 	cms: { default: CollectionRule; collections: Record<string, CollectionRule> };
 }
 
@@ -112,6 +114,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				roles: true,
 				sync: true,
 				publishSite: true,
+				siteDomains: 'all',
 				cms: {
 					default: rule({
 						access: 'edit',
@@ -130,6 +133,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				roles: false,
 				sync: false,
 				publishSite: true,
+				siteDomains: 'all',
 				cms: {
 					default: rule({ access: 'edit', create: true, publish: true, archive: true }),
 					collections: {}
@@ -142,6 +146,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				roles: false,
 				sync: false,
 				publishSite: false,
+				siteDomains: 'all',
 				cms: {
 					default: rule({
 						access: 'edit',
@@ -159,6 +164,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				roles: false,
 				sync: false,
 				publishSite: false,
+				siteDomains: 'all',
 				cms: { default: rule({ access: 'view' }), collections: {} }
 			};
 		case 'viewer':
@@ -168,6 +174,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				roles: false,
 				sync: false,
 				publishSite: false,
+				siteDomains: 'all',
 				cms: { default: rule({ access: 'view' }), collections: {} }
 			};
 	}
@@ -181,6 +188,7 @@ export function emptyPolicy(): Policy {
 		roles: false,
 		sync: false,
 		publishSite: false,
+		siteDomains: 'staging',
 		cms: { default: rule(), collections: {} }
 	};
 }
@@ -244,6 +252,10 @@ export function mergePolicies(policies: Policy[]): Policy {
 			roles: acc.roles || p.roles,
 			sync: acc.sync || p.sync,
 			publishSite: acc.publishSite || p.publishSite,
+			siteDomains:
+				(acc.publishSite && acc.siteDomains === 'all') || (p.publishSite && p.siteDomains === 'all')
+					? 'all'
+					: 'staging',
 			cms: { default: mergeRules(acc.cms.default, p.cms.default), collections }
 		};
 	}, emptyPolicy());
@@ -356,6 +368,7 @@ export function normalizePolicy(raw: unknown, base: Preset = 'viewer'): Policy {
 		roles: p.roles ?? fallback.roles,
 		sync: p.sync ?? fallback.sync,
 		publishSite: p.publishSite ?? fallback.publishSite,
+		siteDomains: p.siteDomains === 'staging' ? 'staging' : 'all',
 		cms: {
 			default: def,
 			collections: Object.fromEntries(
