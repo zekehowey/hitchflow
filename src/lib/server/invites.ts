@@ -1,9 +1,11 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { SiteRole } from '#lib/types.js';
+import { normalizePolicy, policyCovers, presetPolicy } from '#lib/permissions/policy.js';
 import { newId, randomToken, sha256 } from './crypto.js';
 import type { Db } from './db/index.js';
 import { runBatch, schema } from './db/index.js';
 import { auditInsert } from './audit.js';
+import { resolveSiteAccess } from './permissions.js';
 import { accessChanged, publish } from './realtime.js';
 import { topics } from '#lib/realtime/protocol.js';
 
@@ -109,30 +111,88 @@ function rank(column: ReturnType<typeof sql> | typeof schema.siteMembers.role) {
 	return sql`CASE ${column} WHEN 'manager' THEN 0 WHEN 'editor' THEN 1 WHEN 'author' THEN 2 WHEN 'reviewer' THEN 3 ELSE 4 END`;
 }
 
-/** Accepts an invite for a user: their site roles, the invite marked used, the audit entry. */
+/**
+ * Whether the person who sent an invite could still send it now: their account exists and is
+ * active, an admin invite came from an admin, and each site role is still one they may give
+ * there. An invite never gives more than its sender has at the moment it's accepted.
+ */
+export async function inviterAllows(db: Db, invite: schema.Invite): Promise<boolean> {
+	if (!invite.invitedBy) return false;
+	const inviter = await db
+		.select({ id: schema.users.id, role: schema.users.role, disabledAt: schema.users.disabledAt })
+		.from(schema.users)
+		.where(eq(schema.users.id, invite.invitedBy))
+		.get();
+	if (!inviter || inviter.disabledAt) return false;
+	const admin = inviter.role === 'owner' || inviter.role === 'admin';
+	if (invite.role === 'admin' || admin) return admin;
+	for (const site of invite.sites) {
+		const access = await resolveSiteAccess(db, inviter, site.siteId);
+		if (!access?.policy.people) return false;
+		const custom = site.roleId
+			? await db
+					.select({ base: schema.roles.base, policy: schema.roles.policy })
+					.from(schema.roles)
+					.where(and(eq(schema.roles.id, site.roleId), eq(schema.roles.siteId, site.siteId)))
+					.get()
+			: undefined;
+		const given = custom ? normalizePolicy(custom.policy, custom.base) : presetPolicy(site.role);
+		if (!policyCovers(access.policy, given)) return false;
+	}
+	return true;
+}
+
+/**
+ * Accepts an invite for a user: their site roles, the invite marked used, the audit entry.
+ * Returns false, changing nothing, when the invite can't be used any more: someone else used it
+ * first, it was revoked or expired meanwhile, or its sender may no longer give what it offers.
+ */
 export async function completeInvite(
 	db: Db,
 	invite: schema.Invite,
 	userId: string,
 	extra: Parameters<typeof runBatch>[1] = []
-) {
-	await runBatch(db, [
-		...extra,
-		...membershipStatements(db, userId, invite.sites),
-		db
-			.update(schema.invites)
-			.set({ acceptedAt: new Date(), acceptedBy: userId })
-			.where(eq(schema.invites.id, invite.id)),
-		auditInsert(db, {
-			actorUserId: userId,
-			action: 'invite.accept',
-			target: invite.id,
-			data: { email: invite.email }
-		})
-	]);
+): Promise<boolean> {
+	if (!(await inviterAllows(db, invite))) return false;
+	const t = schema.invites;
+	// Claimed in one statement first, so two acceptances racing each other can't both go through.
+	const claimed = await db
+		.update(t)
+		.set({ acceptedAt: new Date() })
+		.where(
+			and(
+				eq(t.id, invite.id),
+				isNull(t.acceptedAt),
+				isNull(t.revokedAt),
+				gt(t.expiresAt, new Date())
+			)
+		)
+		.returning({ id: t.id })
+		.get();
+	if (!claimed) return false;
+	try {
+		await runBatch(db, [
+			...extra,
+			...membershipStatements(db, userId, invite.sites),
+			db.update(t).set({ acceptedBy: userId }).where(eq(t.id, invite.id)),
+			auditInsert(db, {
+				actorUserId: userId,
+				action: 'invite.accept',
+				target: invite.id,
+				data: { email: invite.email }
+			})
+		]);
+	} catch (e) {
+		await db
+			.update(t)
+			.set({ acceptedAt: null })
+			.where(and(eq(t.id, invite.id), isNull(t.acceptedBy)));
+		throw e;
+	}
 	await Promise.all([
 		publish('deployment', [topics.users, topics.invites, topics.audit], userId),
 		...invite.sites.map((s) => publish(`site:${s.siteId}`, [topics.siteMembers(s.siteId)], userId)),
 		accessChanged(['deployment'], userId)
 	]);
+	return true;
 }

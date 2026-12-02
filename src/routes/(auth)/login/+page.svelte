@@ -29,8 +29,11 @@
 			const { challengeId, options } = await startPasskeyLogin();
 			const response = await startAuthentication({ optionsJSON: options });
 			await finishPasskeyLogin({ challengeId, response });
-			const target = page.url.searchParams.get('redirectTo') ?? '/';
-			location.assign(target.startsWith('/') && !target.startsWith('//') ? target : '/');
+			// Only back into this app: "/\evil.example" and the like resolve to another site.
+			const target = new URL(page.url.searchParams.get('redirectTo') ?? '/', location.origin);
+			location.assign(
+				target.origin === location.origin ? target.pathname + target.search + target.hash : '/'
+			);
 		} catch (e) {
 			// Cancelling the browser's prompt is not an error worth showing.
 			if ((e as Error)?.name !== 'NotAllowedError') passkeyError = errorMessage(e);

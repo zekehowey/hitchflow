@@ -39,7 +39,7 @@ export async function handleFontUpload(request: Request, env: Env): Promise<Resp
 	if (!sameOrigin(request, url)) return json(403, { message: 'Cross-origin upload refused.' });
 
 	const db = drizzle(env.DB, { schema });
-	const token = tokenFromCookieHeader(request.headers.get('Cookie'));
+	const token = tokenFromCookieHeader(request.headers.get('Cookie'), url);
 	const session = token ? await lookupSession(db, token) : null;
 	if (!session) return json(401, { message: 'Sign in first.' });
 	const user = session.row.user;
