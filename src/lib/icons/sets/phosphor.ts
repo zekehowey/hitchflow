@@ -27,6 +27,7 @@ import DatabaseIcon from 'phosphor-svelte/lib/Database';
 import DeviceMobileIcon from 'phosphor-svelte/lib/DeviceMobile';
 import DeviceTabletIcon from 'phosphor-svelte/lib/DeviceTablet';
 import DotsThreeOutlineIcon from 'phosphor-svelte/lib/DotsThreeOutline';
+import DownloadIcon from 'phosphor-svelte/lib/Download';
 import EnvelopeIcon from 'phosphor-svelte/lib/Envelope';
 import EyeIcon from 'phosphor-svelte/lib/Eye';
 import EyeSlashIcon from 'phosphor-svelte/lib/EyeSlash';
@@ -104,6 +105,7 @@ export default {
 	ClockIcon: ClockIcon,
 	CopyIcon: CopyIcon,
 	DatabaseIcon: DatabaseIcon,
+	DownloadIcon: DownloadIcon,
 	ExternalLinkIcon: ArrowSquareOutIcon,
 	EyeIcon: EyeIcon,
 	EyeOffIcon: EyeSlashIcon,

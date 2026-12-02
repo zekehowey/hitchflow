@@ -8,7 +8,8 @@
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import BrandLogo from '#lib/components/brand-logo.svelte';
 	import ReviewCanvas from '#lib/components/review/review-canvas.svelte';
-	import type { NewThread, ThreadStatus } from '#lib/review/types.js';
+	import type { CommentExtras, NewThread, ThreadPatch } from '#lib/review/types.js';
+	import { uploadAttachment, uploadScreenshot } from '#lib/review/upload.js';
 	import { errorMessage } from '#lib/errors.js';
 	import { RealtimeConnection, live } from '#lib/realtime/connection.svelte.js';
 	import { topics } from '#lib/realtime/protocol.js';
@@ -149,12 +150,27 @@
 			pagePath: input.pagePath,
 			pageTitle: input.pageTitle,
 			anchor: input.anchor,
-			body: input.body
+			body: input.body,
+			attachments: input.attachments
 		});
-	const reply = (threadId: string, body: string) =>
-		guestReply({ ...auth!, ...who(), threadId, body });
-	const setStatus = (threadId: string, status: ThreadStatus) =>
-		guestSetStatus({ ...auth!, threadId, status: status === 'resolved' ? 'resolved' : 'open' });
+	const reply = (threadId: string, body: string, _internal: boolean, extras: CommentExtras) =>
+		guestReply({ ...auth!, ...who(), threadId, body, attachments: extras.attachments });
+	const update = async (threadId: string, patch: ThreadPatch) => {
+		if (patch.status)
+			await guestSetStatus({
+				...auth!,
+				threadId,
+				status: patch.status === 'resolved' ? 'resolved' : 'open'
+			});
+	};
+	const uploadAuth = () => ({
+		projectId: opened!.project.id,
+		token,
+		canvas: opened!.canvas.token
+	});
+	const upload = (file: File) => uploadAttachment(uploadAuth(), file);
+	const uploadShot = (threadId: string, image: Blob) =>
+		uploadScreenshot(uploadAuth(), threadId, image);
 </script>
 
 <svelte:head>
@@ -184,10 +200,13 @@
 			threadsError={threads?.error}
 			team={false}
 			canComment={opened.canComment}
+			round={opened.round ?? 1}
 			bind:guest
+			{upload}
+			{uploadShot}
 			{create}
 			{reply}
-			{setStatus}
+			{update}
 		/>
 	</div>
 {:else}

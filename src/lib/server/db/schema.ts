@@ -442,6 +442,8 @@ export const reviewProjects = sqliteTable(
 		baseUrl: text('base_url').notNull(),
 		/** Hosts the proxy may fetch for this project. */
 		hosts: text('hosts', { mode: 'json' }).$type<string[]>().notNull(),
+		/** The review round new comments belong to (closing a round starts the next). */
+		round: integer('round').notNull().default(1),
 		archivedAt: integer('archived_at', { mode: 'timestamp_ms' }),
 		createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
 		...timestamps
@@ -475,8 +477,8 @@ export const reviewLinks = sqliteTable(
 	]
 );
 
-export type { ReviewAnchor } from '../../review/types';
-import type { ReviewAnchor } from '../../review/types';
+export type { ReviewAnchor, ReviewAttachment } from '../../review/types';
+import type { ReviewAnchor, ReviewAttachment } from '../../review/types';
 
 /** A pinned comment thread on a page. */
 export const reviewThreads = sqliteTable(
@@ -501,6 +503,18 @@ export const reviewThreads = sqliteTable(
 		authorUserId: text('author_user_id').references(() => users.id, { onDelete: 'set null' }),
 		guestName: text('guest_name'),
 		guestEmail: text('guest_email'),
+		/** The round it was raised in, or carried into while still open. */
+		round: integer('round').notNull().default(1),
+		assigneeUserId: text('assignee_user_id').references(() => users.id, {
+			onDelete: 'set null'
+		}),
+		priority: text('priority', { enum: ['none', 'low', 'medium', 'high', 'urgent'] })
+			.notNull()
+			.default('none'),
+		dueAt: integer('due_at', { mode: 'timestamp_ms' }),
+		labels: text('labels', { mode: 'json' }).$type<string[]>().notNull().default([]),
+		/** R2 key of the screenshot taken when it was pinned. */
+		screenshotKey: text('screenshot_key'),
 		resolvedBy: text('resolved_by'),
 		resolvedAt: integer('resolved_at', { mode: 'timestamp_ms' }),
 		...timestamps
@@ -524,10 +538,33 @@ export const reviewComments = sqliteTable(
 		guestEmail: text('guest_email'),
 		/** A team-only note inside a public thread. */
 		internal: integer('internal', { mode: 'boolean' }).notNull().default(false),
+		/** Files in R2 (review/<project>/files/…). */
+		attachments: text('attachments', { mode: 'json' })
+			.$type<ReviewAttachment[]>()
+			.notNull()
+			.default([]),
+		/** People @mentioned (user ids), for notifications. */
+		mentions: text('mentions', { mode: 'json' }).$type<string[]>().notNull().default([]),
 		createdAt: timestamps.createdAt,
 		editedAt: integer('edited_at', { mode: 'timestamp_ms' })
 	},
 	(t) => [index('review_comments_thread_idx').on(t.threadId, t.createdAt)]
+);
+
+/** A closed review round: its resolved threads stay with it, open ones move to the next. */
+export const reviewRounds = sqliteTable(
+	'review_rounds',
+	{
+		id: text('id').primaryKey(),
+		projectId: text('project_id')
+			.notNull()
+			.references(() => reviewProjects.id, { onDelete: 'cascade' }),
+		number: integer('number').notNull(),
+		name: text('name'),
+		closedBy: text('closed_by').references(() => users.id, { onDelete: 'set null' }),
+		closedAt: integer('closed_at', { mode: 'timestamp_ms' }).notNull()
+	},
+	(t) => [uniqueIndex('review_rounds_number_unique').on(t.projectId, t.number)]
 );
 
 /** WebAuthn credentials (passkeys). The id is the credential id, base64url. */

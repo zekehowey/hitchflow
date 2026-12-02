@@ -8,6 +8,9 @@ vi.mock('../../src/lib/server/secrets', () => ({
 const { signCanvasToken, verifyCanvasToken, isPrivateHost, bareHost } =
 	await import('../../src/lib/server/review/tokens');
 const { agentScript } = await import('../../src/lib/review/agent');
+const { signedFileUrl, verifyFileSignature } = await import('../../src/lib/server/review/files');
+const { csvCell, threadsToCsv, threadsToMarkdown } = await import('../../src/lib/review/export');
+import type { CanvasThread } from '../../src/lib/review/types';
 
 describe('canvas tokens', () => {
 	it('round-trips the project and the share link', async () => {
@@ -70,5 +73,111 @@ describe('agent', () => {
 		const html = agentScript({ base: '/_r/t/acme.com', host: 'acme.com' });
 		expect(html).toContain('e.source!==parent');
 		expect(html).toContain("source!=='hitchflow-app'");
+	});
+});
+
+describe('signed file URLs', () => {
+	it('verify for their key until they expire, and stay stable within a window', async () => {
+		const key = 'review/p1/files/abc/brief.pdf';
+		const url = new URL(await signedFileUrl(key), 'https://app.test');
+		expect(url.pathname).toBe('/api/review-files/review/p1/files/abc/brief.pdf');
+		const e = Number(url.searchParams.get('e'));
+		const s = url.searchParams.get('s')!;
+		expect(await verifyFileSignature(key, e, s)).toBe(true);
+		expect(await verifyFileSignature('review/p2/files/abc/brief.pdf', e, s)).toBe(false);
+		expect(await verifyFileSignature(key, e + 1, s)).toBe(false);
+		expect(await verifyFileSignature(key, e, s, (e + 1) * 1000)).toBe(false);
+		expect(await signedFileUrl(key)).toBe(await signedFileUrl(key));
+	});
+});
+
+describe('export', () => {
+	const thread = (over: Partial<CanvasThread> = {}): CanvasThread => ({
+		id: 't1',
+		number: 1,
+		pagePath: '/pricing',
+		pageTitle: 'Pricing',
+		anchor: {
+			selector: 'h1',
+			text: 'Pricing',
+			offsetX: 0.5,
+			offsetY: 0.5,
+			pageX: 10,
+			pageY: 10,
+			viewportWidth: 1280,
+			viewportHeight: 800,
+			breakpoint: 'desktop',
+			devicePixelRatio: 1,
+			userAgent: 'test'
+		},
+		status: 'open',
+		visibility: 'public',
+		author: 'Dana',
+		guest: true,
+		createdAt: '2026-12-01T10:00:00.000Z',
+		updatedAt: '2026-12-01T10:00:00.000Z',
+		round: 1,
+		assignee: { id: 'u1', name: 'Max' },
+		priority: 'high',
+		dueAt: '2026-12-05T17:00:00.000Z',
+		labels: ['copy'],
+		screenshotUrl: null,
+		comments: [
+			{
+				id: 'c1',
+				body: 'Make it "bigger", please',
+				internal: false,
+				author: 'Dana',
+				guest: true,
+				createdAt: '2026-12-01T10:00:00.000Z',
+				mentions: [],
+				attachments: []
+			},
+			{
+				id: 'c2',
+				body: 'On it',
+				internal: true,
+				author: 'Max',
+				guest: false,
+				createdAt: '2026-12-01T11:00:00.000Z',
+				mentions: [],
+				attachments: []
+			}
+		],
+		...over
+	});
+
+	it('quotes CSV cells and never lets a spreadsheet read them as formulas', () => {
+		expect(csvCell('plain')).toBe('plain');
+		expect(csvCell('a, b')).toBe('"a, b"');
+		expect(csvCell('say "hi"')).toBe('"say ""hi"""');
+		expect(csvCell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`);
+		expect(csvCell('+1')).toBe("'+1");
+		expect(csvCell('@SUM(A1)')).toBe("'@SUM(A1)");
+		expect(csvCell(null)).toBe('');
+	});
+
+	it('writes a CSV row per thread', () => {
+		const csv = threadsToCsv([thread()], (t) => `https://app.test/t/${t.id}`);
+		const [header, row] = csv.trim().split('\r\n');
+		expect(header.split(',')[0]).toBe('Number');
+		expect(row).toContain('Open,High,Max,2026-12-05,copy,/pricing,desktop,1,Shared,Dana');
+		expect(row).toContain('"Make it ""bigger"", please"');
+		expect(row).toContain('Max (team note): On it');
+		expect(row.endsWith('https://app.test/t/t1')).toBe(true);
+	});
+
+	it('writes Markdown grouped by page, with checkboxes', () => {
+		const md = threadsToMarkdown(
+			'Homepage',
+			[thread(), thread({ id: 't2', number: 2, pagePath: '/', status: 'resolved', labels: [] })],
+			(t) => `https://app.test/t/${t.id}`
+		);
+		expect(md.startsWith('# Homepage')).toBe(true);
+		expect(md.indexOf('## /\n')).toBeLessThan(md.indexOf('## /pricing'));
+		expect(md).toContain('- [x] **[#2](https://app.test/t/t2)**');
+		expect(md).toContain('- [ ] **[#1](https://app.test/t/t1)** Make it "bigger", please');
+		expect(md).toContain('High, @Max, due 2026-12-05, `copy`');
+		expect(md).toContain('  - Max (team note): On it');
 	});
 });
