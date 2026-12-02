@@ -50,6 +50,24 @@ export function isEmpty(value: unknown): boolean {
 }
 
 /** YouTube/Vimeo links as an embeddable URL, or null. */
+/**
+ * A stored address as a link target, when it's a web address (http or https). CMS values come
+ * from other people and from Webflow, so a javascript: or data: value is shown, never linked.
+ */
+export function webUrl(url: string): string | null {
+	try {
+		const u = new URL(url.trim());
+		return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null;
+	} catch {
+		return null;
+	}
+}
+
+/** A CSS color written as hex, rgb(a) or hsl(a): what a color field may hold. */
+export const isColor = (text: string) => COLOR.test(text.trim());
+const COLOR =
+	/^(#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})|(rgba?|hsla?)\([\d\s.,%/]+\))$/i;
+
 export function videoEmbed(url: string): string | null {
 	try {
 		const u = new URL(url);

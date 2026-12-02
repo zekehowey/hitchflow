@@ -6,6 +6,8 @@
 // roles on a site (directly and through groups); their effective policy is the union: anything any
 // of their roles allows is allowed. To restrict someone, give them a narrower role.
 
+import { decodeForCheck, HANDLER, scriptAddress } from '#lib/html-safety.js';
+
 export type Access = 'none' | 'view' | 'edit';
 export type FieldMode = 'hidden' | 'read' | 'edit';
 /** direct: save and publish freely; approval: changes wait for a reviewer; draft: drafts only. */
@@ -897,13 +899,29 @@ export function normalizePolicy(raw: unknown, base: Preset = 'viewer'): Policy {
 
 /** Counts tags a rich text rule forbids, to refuse new ones while keeping what was already there. */
 export function richTextViolations(html: string, rules: RichTextRules) {
-	const count = (re: RegExp) => (html.match(re) ?? []).length;
+	const count = (text: string, re: RegExp) => (text.match(re) ?? []).length;
 	return {
-		headings: rules.headings ? 0 : count(/<h[1-6][\s>]/gi),
-		images: rules.images ? 0 : count(/<figure[^>]*figure-type-image|<img[\s>]/gi),
-		embeds: rules.embeds ? 0 : count(/class="[^"]*w-embed|<iframe[\s>]|<wf-component[\s>]/gi)
+		headings: rules.headings ? 0 : count(html, HEADING),
+		images: rules.images ? 0 : count(html, IMAGE),
+		embeds: rules.embeds ? 0 : count(decodeForCheck(html), EMBED)
 	};
 }
+
+// What each rich text rule counts, however the HTML is written (any case, quotes or none, a
+// slash for a space). Embeds include anything that runs code: custom code and components,
+// frames, scripts, plugins and inline SVG, event handler attributes and script addresses.
+const HEADING = /<h[1-6][\s/>]/gi;
+const IMAGE = /<figure\b[^>]*figure-type-image|<img[\s/>]/gi;
+const EMBED = new RegExp(
+	[
+		String.raw`\bclass\s*=\s*["']?[^"'>]*\bw-embed\b`,
+		String.raw`\bdata-rt-embed-type\b`,
+		String.raw`<(?:iframe|frame|script|object|embed|applet|wf-component|svg|math|style|link|meta|base|form)[\s/>]`,
+		HANDLER,
+		scriptAddress(['javascript:', 'vbscript:', 'data:text/html'])
+	].join('|'),
+	'gi'
+);
 
 export type RequestKind =
 	'edit' | 'create' | 'publish' | 'unpublish' | 'archive' | 'unarchive' | 'delete';

@@ -222,6 +222,11 @@ export const updateSchemaMarkup = command(
 					'Schema markup must be one JSON object, e.g. { "@context": "https://schema.org", … }.'
 				);
 			}
+			// Webflow writes this into a <script> tag on the page. Text that would end it early or
+			// open an HTML comment there is refused rather than trusted to be escaped.
+			if (/<\/script|<!--/i.test(JSON.stringify(parsed))) {
+				error(400, 'Schema markup can\'t contain "</script" or "<!--".');
+			}
 			value = parsed as Record<string, unknown>;
 		}
 		try {

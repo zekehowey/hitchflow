@@ -5,7 +5,7 @@
 // files by URL.
 import { optionsOf, referencedCollection, type CmsField } from './types.js';
 import { sameValue, slugify } from './values.js';
-import { imagesOf } from './fields.js';
+import { imagesOf, isColor } from './fields.js';
 
 /** Field types an import can write. */
 export const IMPORTABLE_TYPES = new Set([
@@ -119,8 +119,6 @@ function webUrl(text: string, schemes = ['http:', 'https:']): string | null {
 	return /^[\w-]+(\.[\w-]+)+(\/|$)/.test(text) && valid(guessed) ? guessed : null;
 }
 
-const COLOR =
-	/^(#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})|(rgba?|hsla?)\([\d\s.,%/]+\))$/i;
 const TRUE = new Set(['true', 'yes', 'y', '1', 'on']);
 const FALSE = new Set(['false', 'no', 'n', '0', 'off']);
 
@@ -176,7 +174,7 @@ export function valueOf(field: CmsField, raw: string, ref: RefLookup): Parsed {
 			return url ? { ok: true, value: url } : fail('not a video link');
 		}
 		case 'Color':
-			return COLOR.test(text) ? { ok: true, value: text } : fail('not a color, like #1d4ed8');
+			return isColor(text) ? { ok: true, value: text } : fail('not a color, like #1d4ed8');
 		case 'Option': {
 			const options = optionsOf(field);
 			const lower = text.toLowerCase();

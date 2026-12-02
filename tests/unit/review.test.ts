@@ -203,6 +203,32 @@ describe('export', () => {
 		expect(md).toContain('High, @Max, due 2026-12-05, `copy`');
 		expect(md).toContain('  - Max (team note): On it');
 	});
+
+	it('writes what people typed as text, never as links, images or HTML', () => {
+		const md = threadsToMarkdown(
+			'Site [x](javascript:alert(1))',
+			[
+				thread({
+					pagePath: '/a\n# Owned',
+					labels: ['a`b'],
+					comments: [
+						{
+							...thread().comments[0],
+							body: 'See ![](https://evil.test/t.png) and [here](javascript:alert(1)) <img src=x onerror=alert(1)>'
+						}
+					]
+				})
+			],
+			(t) => `https://app.test/t/${t.id}`
+		);
+		expect(md).toContain('# Site \\[x\\](javascript:alert(1))');
+		expect(md).toContain('## /a \\# Owned');
+		expect(md).toContain(
+			'See \\!\\[\\](https://evil.test/t.png) and \\[here\\](javascript:alert(1)) \\<img'
+		);
+		expect(md).toContain("`a'b`");
+		expect(md).not.toMatch(/[^\\]!\[|[^\\]<img|\n# Owned/);
+	});
 });
 
 describe('agent escapes', () => {
@@ -270,6 +296,44 @@ describe('suggested edits', () => {
 			expect(hit.field.slug).toBe('body');
 			expect(hit.proposed).toContain('<p>We ship the editor &amp; the &lt;API&gt;.</p>');
 			expect(hit.proposed).toContain('<h2>Day one</h2>');
+		}
+	});
+
+	it('changes only text a reader sees, never tags, attributes or code', () => {
+		const body =
+			'<p class="lead">Pricing</p><a href="/pricing">See plans</a>' +
+			'<div class="w-embed"><div><script>track("Pricing")</script></div></div><p>Tail</p>';
+		const rich = { ...data, summary: 'x', body };
+		// "lead" and "/pricing" only appear inside tags: not text, so not found.
+		expect(locateText(fields, rich, modes, 'lead', 'x" onmouseover="alert(1)')).toEqual({
+			found: false,
+			reason: 'not-found'
+		});
+		expect(locateText(fields, rich, modes, '/pricing', 'javascript:alert(1)').found).toBe(false);
+		// "Pricing" is in the text once (the script's is custom code), so that one is changed.
+		const hit = locateText(fields, rich, modes, 'Pricing', 'Plans" onclick="x');
+		expect(hit.found).toBe(true);
+		if (hit.found) {
+			expect(hit.proposed).toContain('<p class="lead">Plans&quot; onclick=&quot;x</p>');
+			expect(hit.proposed).toContain('track("Pricing")');
+		}
+		// Text after the custom code is still found.
+		expect(locateText(fields, rich, modes, 'Tail', 'End').found).toBe(true);
+	});
+
+	it('finds quoted text however its quotes are stored', () => {
+		for (const stored of [
+			'<p>He said "hi" & left</p>',
+			'<p>He said &quot;hi&quot; &amp; left</p>'
+		]) {
+			const hit = locateText(
+				fields,
+				{ ...data, body: stored },
+				modes,
+				'He said "hi" & left',
+				'Bye'
+			);
+			expect(hit, stored).toMatchObject({ found: true, proposed: '<p>Bye</p>' });
 		}
 	});
 

@@ -74,15 +74,63 @@ export async function matchCmsPage(
 	};
 }
 
-const escapeHtml = (text: string) =>
+const escapeText = (text: string) =>
 	text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const escapeHtml = (text: string) =>
+	escapeText(text).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
-/** Whitespace in rendered text may differ from the stored value: match any run of it. */
-function looseRegex(text: string) {
+/**
+ * Rich text with everything but its text blanked out (same length, so positions line up):
+ * tags with their attributes, and the insides of scripts, styles, frames, custom code and
+ * components. A suggestion only ever replaces text a reader sees.
+ */
+function textOnly(html: string): string {
+	const blank = (m: string) => '\u0000'.repeat(m.length);
+	let out = html.replace(
+		/<(script|style|iframe|textarea|wf-component|svg|math)\b[\s\S]*?<\/\1\s*>/gi,
+		blank
+	);
+	// Custom code blocks are divs, possibly with divs inside: blank to the matching close.
+	const opener = /<div\b[^>]*(?:\bw-embed\b|\bdata-rt-embed-type\b)[^>]*>/gi;
+	for (let m = opener.exec(out); m; m = opener.exec(out)) {
+		const tags = /<div\b[^>]*>|<\/div\s*>/gi;
+		tags.lastIndex = m.index + m[0].length;
+		let depth = 1;
+		let end = out.length;
+		for (let t = tags.exec(out); t; t = tags.exec(out)) {
+			depth += t[0][1] === '/' ? -1 : 1;
+			if (depth === 0) {
+				end = t.index + t[0].length;
+				break;
+			}
+		}
+		out = out.slice(0, m.index) + blank(out.slice(m.index, end)) + out.slice(end);
+		opener.lastIndex = end;
+	}
+	return out.replace(/<[^>]*>?/g, blank);
+}
+
+const matches = (text: string, re: RegExp) =>
+	[...text.matchAll(re)].map((m) => ({ index: m.index, length: m[0].length }));
+
+/** A regex source for text as it may be stored: quotes raw or as references. */
+function textSource(text: string, rich: boolean) {
+	const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	if (!rich) return escaped;
+	// The needle has & escaped already; a stored raw & is also accepted.
+	return escaped
+		.replace(/&amp;/g, '(?:&amp;|&#38;|&)')
+		.replace(/"/g, '(?:"|&quot;|&#34;|&#x22;)')
+		.replace(/'/g, "(?:'|&#39;|&#x27;|&apos;)");
+}
+
+/** The text exactly, then with any run of whitespace (rendered text may differ in it). */
+const exactRegex = (text: string, rich: boolean) => new RegExp(textSource(text, rich), 'g');
+function looseRegex(text: string, rich: boolean) {
 	const words = text
 		.trim()
 		.split(/\s+/)
-		.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+		.map((w) => textSource(w, rich));
 	return new RegExp(words.join('(?:\\s|&nbsp;)+'), 'g');
 }
 
@@ -116,15 +164,20 @@ export function locateText(
 		const value = fieldData[field.slug];
 		if (typeof value !== 'string' || !value) continue;
 		const rich = field.type === 'RichText';
-		const needle = rich ? escapeHtml(before.trim()) : before.trim();
+		// In rich text, `before` is matched in the text only (never in tags or code) and `after`
+		// goes in escaped, so a suggestion can't add markup or attributes.
+		const needle = rich ? escapeText(before.trim()) : before.trim();
 		const replacement = rich ? escapeHtml(after.trim()) : after.trim();
-		let count = value.split(needle).length - 1;
-		let proposed = count === 1 ? value.replace(needle, () => replacement) : value;
-		if (count === 0) {
-			const loose = looseRegex(needle);
-			count = value.match(loose)?.length ?? 0;
-			if (count === 1) proposed = value.replace(loose, () => replacement);
-		}
+		const searched = rich ? textOnly(value) : value;
+		let found = matches(searched, exactRegex(needle, rich));
+		if (!found.length) found = matches(searched, looseRegex(needle, rich));
+		const count = found.length;
+		const proposed =
+			count === 1
+				? value.slice(0, found[0].index) +
+					replacement +
+					value.slice(found[0].index + found[0].length)
+				: value;
 		if (count > 1) return { found: false, reason: 'ambiguous' };
 		if (count === 1) hits.push({ field, value, proposed });
 	}

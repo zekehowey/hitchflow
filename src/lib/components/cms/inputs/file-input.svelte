@@ -5,6 +5,7 @@
 	import { Spinner } from '#lib/components/ui/spinner/index.js';
 	import Icon from '#lib/components/icon.svelte';
 	import { uploadFile } from '#lib/cms/upload.js';
+	import { webUrl } from '#lib/cms/fields.js';
 	import { errorMessage } from '#lib/errors.js';
 
 	type FileValue = { fileId?: string; url: string; alt?: string | null };
@@ -55,7 +56,7 @@
 <div class="flex flex-wrap items-center gap-2" onfocusin={onfocus} onfocusout={onblur} role="group">
 	{#if file}
 		<a
-			href={file.url}
+			href={webUrl(file.url)}
 			target="_blank"
 			rel="noreferrer"
 			class="inline-flex min-w-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-sm hover:bg-muted"
