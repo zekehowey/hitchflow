@@ -163,6 +163,11 @@ export function live(
 		const conn = connection();
 		const list = topicList();
 		if (!conn || list.length === 0) return;
-		return conn.subscribe(list, () => void refresh());
+		// A failed refresh shows in the query's own `error`; don't also leave a rejected promise.
+		return conn.subscribe(list, () => {
+			void Promise.resolve()
+				.then(refresh)
+				.catch(() => {});
+		});
 	});
 }

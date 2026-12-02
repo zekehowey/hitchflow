@@ -119,3 +119,33 @@ describe('Webflow client against the mock API', () => {
 		await expect(client.getSite(SITE.id)).rejects.toMatchObject({ status: 429 });
 	});
 });
+
+describe('limits of their own', () => {
+	it("doesn't let the one-publish-a-minute limit block every other request", async () => {
+		const reports: unknown[] = [];
+		const client = createWebflowClient({
+			token: 't',
+			baseUrl: 'https://mock.webflow.test/v2',
+			fetch: (async () =>
+				new Response(JSON.stringify({ code: 'too_many_requests', message: 'one per minute' }), {
+					status: 429,
+					headers: { 'retry-after': '55', 'content-type': 'application/json' }
+				})) as typeof fetch,
+			gate: {
+				acquire: () => ({ ok: true as const, retryInMs: 0 }),
+				report: (input) => void reports.push(input)
+			},
+			sleep: async () => {
+				throw new Error('should not wait');
+			}
+		});
+		await expect(
+			client.request('POST', '/sites/x/publish', {
+				body: {},
+				ownLimit: true,
+				priority: 'background'
+			})
+		).rejects.toMatchObject({ status: 429 });
+		expect(reports).toEqual([{ limit: null, remaining: null, retryAfterSec: null }]);
+	});
+});

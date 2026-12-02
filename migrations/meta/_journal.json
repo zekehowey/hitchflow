@@ -57,6 +57,20 @@
       "when": 1796168998527,
       "tag": "0007_approvals",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1796169875504,
+      "tag": "0008_publishing",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1796170567843,
+      "tag": "0009_domains_cache",
+      "breakpoints": true
     }
   ]
 }

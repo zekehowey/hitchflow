@@ -141,3 +141,13 @@ describe('approvals', () => {
 		expect(mayApprove(noSlug, 'edit', 'c1', ['slug'])).toBe(false);
 	});
 });
+
+describe('site publishing', () => {
+	it('combines where roles may publish: any role with every domain wins', () => {
+		const staging = { ...presetPolicy('editor'), siteDomains: 'staging' as const };
+		expect(mergePolicies([staging]).siteDomains).toBe('staging');
+		expect(mergePolicies([staging, presetPolicy('manager')]).siteDomains).toBe('all');
+		expect(mergePolicies([staging, presetPolicy('viewer')]).siteDomains).toBe('staging');
+		expect(normalizePolicy({ publishSite: true }, 'editor').siteDomains).toBe('all');
+	});
+});

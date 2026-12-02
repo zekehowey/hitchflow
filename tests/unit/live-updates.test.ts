@@ -105,3 +105,44 @@ describe('history', () => {
 		expect(changedFields({ name: 'A' }, { name: 'A' })).toBeNull();
 	});
 });
+
+describe('mock site publishing', () => {
+	it('allows one publish a minute and puts queued items live', async () => {
+		let clock = 1_700_000_000_000;
+		const site = '6407f0b1a6d5cba5bd2a1e83';
+		const cms = buildMockCms([site]);
+		const mock = createMockWebflow({
+			cms,
+			now: () => clock,
+			sites: [{ id: site, displayName: 'Acme', shortName: 'acme' }],
+			tokens: { t: { scopes: ['sites:read', 'sites:write'], siteIds: [site] } }
+		});
+		const call = (method: string, path: string, body?: unknown) =>
+			mock.fetch(`https://mock.webflow.test/v2${path}`, {
+				method,
+				headers: { authorization: 'Bearer t', 'content-type': 'application/json' },
+				body: body ? JSON.stringify(body) : undefined
+			});
+		const { customDomains } = (await (
+			await call('GET', `/sites/${site}/custom_domains`)
+		).json()) as {
+			customDomains: { id: string; url: string }[];
+		};
+		expect(customDomains.map((d) => d.url)).toEqual(['www.acme.test', 'acme.test']);
+		const posts = cms.find((c) => c.displayName === 'Blog Posts')!;
+		const queued = posts.items.find((i) => !i.isDraft && !i.isArchived && !i.lastPublished);
+		expect(
+			(await call('POST', `/sites/${site}/publish`, { customDomains: [customDomains[0].id] }))
+				.status
+		).toBe(202);
+		if (queued) expect(queued.lastPublished).not.toBeNull();
+		const again = await call('POST', `/sites/${site}/publish`, { publishToWebflowSubdomain: true });
+		expect(again.status).toBe(429);
+		expect(Number(again.headers.get('retry-after'))).toBeGreaterThan(0);
+		clock += 61_000;
+		expect(
+			(await call('POST', `/sites/${site}/publish`, { publishToWebflowSubdomain: true })).status
+		).toBe(202);
+		expect(mock.publishes).toHaveLength(2);
+	});
+});
