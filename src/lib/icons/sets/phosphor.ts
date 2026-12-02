@@ -68,6 +68,7 @@ import SpinnerIcon from 'phosphor-svelte/lib/Spinner';
 import SquaresFourIcon from 'phosphor-svelte/lib/SquaresFour';
 import StackIcon from 'phosphor-svelte/lib/Stack';
 import SunIcon from 'phosphor-svelte/lib/Sun';
+import TableIcon from 'phosphor-svelte/lib/Table';
 import TextAaIcon from 'phosphor-svelte/lib/TextAa';
 import TextBIcon from 'phosphor-svelte/lib/TextB';
 import TextItalicIcon from 'phosphor-svelte/lib/TextItalic';
@@ -158,6 +159,7 @@ export default {
 	SubscriptIcon: TextSubscriptIcon,
 	SunIcon: SunIcon,
 	SuperscriptIcon: TextSuperscriptIcon,
+	TableIcon: TableIcon,
 	TabletIcon: DeviceTabletIcon,
 	ToggleLeftIcon: ToggleLeftIcon,
 	Trash2Icon: TrashIcon,

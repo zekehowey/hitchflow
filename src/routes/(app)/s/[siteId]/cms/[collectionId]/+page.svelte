@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onDestroy } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import * as Table from '#lib/components/ui/table/index.js';
@@ -17,6 +18,8 @@
 	import { getRealtime, live } from '#lib/realtime/connection.svelte.js';
 	import { topics, type PresenceEntry } from '#lib/realtime/protocol.js';
 	import { itemAction, listCollections, listItems } from '#lib/remote/cms.remote.js';
+	import { exportItems } from '#lib/remote/cms-csv.remote.js';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { toast } from 'svelte-sonner';
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
@@ -97,6 +100,8 @@
 		clearTimeout(timer);
 		timer = setTimeout(() => setParams({ q: value.trim() || null, page: null }), 200);
 	}
+	// Leaving (e.g. opening an item mid-typing) must not bring the list back.
+	onDestroy(() => clearTimeout(timer));
 
 	function sortBy(column: Sort) {
 		const nextDir =
@@ -154,6 +159,36 @@
 		}
 	}
 
+	// CSV: export what the list shows (its filter and search); import from the import screen.
+	const canImport = $derived(
+		!!access && (access.create || access.edit) && access.writeMode !== 'approval'
+	);
+	let exporting = $state(false);
+	async function exportCsv() {
+		exporting = true;
+		try {
+			// A byte-order mark so Excel reads the file as UTF-8.
+			const parts: string[] = ['\ufeff'];
+			let filename = 'items.csv';
+			for (let n = 1; ; n++) {
+				const chunk = await exportItems({ siteId, collectionId, search: query, status, page: n });
+				parts.push(chunk.csv);
+				filename = chunk.filename;
+				if (chunk.done) break;
+			}
+			const url = URL.createObjectURL(new Blob(parts, { type: 'text/csv;charset=utf-8' }));
+			const a = document.createElement('a');
+			a.href = url;
+			a.download = filename;
+			a.click();
+			setTimeout(() => URL.revokeObjectURL(url), 10_000);
+		} catch (e) {
+			toast.error(errorMessage(e));
+		} finally {
+			exporting = false;
+		}
+	}
+
 	const pages = $derived(shown ? Math.max(1, Math.ceil(shown.total / shown.perPage)) : 1);
 	const initials = (name: string) =>
 		name
@@ -195,6 +230,31 @@
 	{#snippet actions()}
 		{#if collections.current?.canSync}
 			<SyncButton {siteId} sync={collections.current.sync} />
+		{/if}
+		{#if collection}
+			<DropdownMenu.Root>
+				<DropdownMenu.Trigger>
+					{#snippet child({ props })}
+						<Button {...props} size="sm" variant="ghost" disabled={exporting}>
+							{#if exporting}<Spinner />{:else}<Icon name="TableIcon" />{/if}
+							<span class="hidden sm:inline">CSV</span>
+						</Button>
+					{/snippet}
+				</DropdownMenu.Trigger>
+				<DropdownMenu.Content align="end" class="w-60">
+					<DropdownMenu.Item onSelect={exportCsv} disabled={!shown?.total}>
+						<Icon name="DownloadIcon" />
+						{status === 'all' && !query
+							? 'Export all items'
+							: `Export ${shown?.total ?? ''} ${shown?.total === 1 ? 'item' : 'items'}`}
+					</DropdownMenu.Item>
+					{#if canImport}
+						<DropdownMenu.Item onSelect={() => goto(`/s/${siteId}/cms/${collectionId}/import`)}>
+							<Icon name="UploadIcon" />Import from a CSV file…
+						</DropdownMenu.Item>
+					{/if}
+				</DropdownMenu.Content>
+			</DropdownMenu.Root>
 		{/if}
 		{#if collection?.rights.create}
 			<Button size="sm" href="/s/{siteId}/cms/{collectionId}/new">

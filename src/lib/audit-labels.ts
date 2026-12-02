@@ -27,6 +27,8 @@ export const AUDIT_LABELS: Record<string, string> = {
 	'cms.item.draft': 'Set CMS items to draft',
 	'cms.item.ready': 'Queued CMS items to publish',
 	'cms.item.delete': 'Deleted CMS items',
+	'cms.import': 'Imported CMS items from a CSV file',
+	'cms.export': 'Exported CMS items to a CSV file',
 	'user.view_as': 'Viewed the app as someone else',
 	'passkey.add': 'Added a passkey',
 	'site.publish': 'Published the site',

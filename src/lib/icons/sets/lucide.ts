@@ -72,6 +72,7 @@ import SparklesIcon from '@lucide/svelte/icons/sparkles';
 import SubscriptIcon from '@lucide/svelte/icons/subscript';
 import SunIcon from '@lucide/svelte/icons/sun';
 import SuperscriptIcon from '@lucide/svelte/icons/superscript';
+import TableIcon from '@lucide/svelte/icons/table';
 import TabletIcon from '@lucide/svelte/icons/tablet';
 import ToggleLeftIcon from '@lucide/svelte/icons/toggle-left';
 import Trash2Icon from '@lucide/svelte/icons/trash-2';
@@ -159,6 +160,7 @@ export default {
 	SubscriptIcon: SubscriptIcon,
 	SunIcon: SunIcon,
 	SuperscriptIcon: SuperscriptIcon,
+	TableIcon: TableIcon,
 	TabletIcon: TabletIcon,
 	ToggleLeftIcon: ToggleLeftIcon,
 	Trash2Icon: Trash2Icon,

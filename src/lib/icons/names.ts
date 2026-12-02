@@ -73,6 +73,7 @@ export type IconName =
 	| 'SubscriptIcon'
 	| 'SunIcon'
 	| 'SuperscriptIcon'
+	| 'TableIcon'
 	| 'TabletIcon'
 	| 'ToggleLeftIcon'
 	| 'Trash2Icon'

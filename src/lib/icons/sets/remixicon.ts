@@ -76,6 +76,7 @@ import RiSubscript from 'remixicon-svelte/icons/subscript';
 import RiSubtractLine from 'remixicon-svelte/icons/subtract-line';
 import RiSunLine from 'remixicon-svelte/icons/sun-line';
 import RiSuperscript from 'remixicon-svelte/icons/superscript';
+import RiTableLine from 'remixicon-svelte/icons/table-line';
 import RiTabletLine from 'remixicon-svelte/icons/tablet-line';
 import RiTimeLine from 'remixicon-svelte/icons/time-line';
 import RiToggleLine from 'remixicon-svelte/icons/toggle-line';
@@ -157,6 +158,7 @@ export default {
 	SubscriptIcon: RiSubscript,
 	SunIcon: RiSunLine,
 	SuperscriptIcon: RiSuperscript,
+	TableIcon: RiTableLine,
 	TabletIcon: RiTabletLine,
 	ToggleLeftIcon: RiToggleLine,
 	Trash2Icon: RiDeleteBinLine,
