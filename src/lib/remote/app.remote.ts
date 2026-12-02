@@ -3,7 +3,8 @@ import { clientForSite } from '#lib/server/webflow/access.js';
 import { query, getRequestEvent } from '$app/server';
 import * as v from 'valibot';
 import { requireSite, requireUser } from '#lib/server/guard.js';
-import { sitesForUser } from '#lib/server/sites.js';
+import { shopSummary, sitesForUser } from '#lib/server/sites.js';
+import { siteShop } from '#lib/server/ecommerce/webflow.js';
 import type { SiteSummary } from '#lib/types.js';
 
 /** Sites in the switcher: every site for admins, assigned sites for everyone else. */
@@ -20,6 +21,11 @@ export const getSite = query(v.string(), async (siteId): Promise<SiteSummary> =>
 		: await siteLocales(getRequestEvent().locals.db, site, () => clientForSite(site)).catch(
 				() => []
 			);
+	// Whether the site has a shop: read once for sites connected before, then every few hours,
+	// so switching Ecommerce on in Webflow shows up without a sync.
+	const shop = await siteShop(getRequestEvent().locals.db, site, () => clientForSite(site)).catch(
+		() => site.shopCache
+	);
 	return {
 		id: site.id,
 		webflowSiteId: site.webflowSiteId,
@@ -30,6 +36,7 @@ export const getSite = query(v.string(), async (siteId): Promise<SiteSummary> =>
 		role,
 		roleLabel: resolved.label,
 		languages: secondaryLocales(locales).length,
+		shop: shopSummary(shop, policy),
 		can: {
 			people: policy.people,
 			roles: policy.roles,

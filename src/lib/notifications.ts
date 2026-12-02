@@ -5,6 +5,7 @@ export type NotificationKind =
 	| 'approval_requested'
 	| 'approval_decided'
 	| 'form_submission'
+	| 'new_order'
 	| 'sync_failed';
 
 export type EmailMode = 'off' | 'instant' | 'digest';
@@ -40,6 +41,11 @@ export const NOTIFICATION_KINDS: Record<
 	form_submission: {
 		label: 'Form submissions',
 		description: 'A site you can see receives a form submission.',
+		defaults: { inApp: true, email: 'off' }
+	},
+	new_order: {
+		label: 'New orders',
+		description: 'A shop whose orders you can see receives an order.',
 		defaults: { inApp: true, email: 'off' }
 	},
 	sync_failed: {

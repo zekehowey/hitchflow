@@ -64,6 +64,24 @@
 					...(current.can.modules.forms
 						? [{ title: 'Forms', href: `/s/${current.id}/forms`, icon: 'InboxIcon' } as NavItem]
 						: []),
+					...(current.shop && current.shop.products !== 'none'
+						? [
+								{
+									title: 'Products',
+									href: `/s/${current.id}/products`,
+									icon: 'PackageIcon'
+								} as NavItem
+							]
+						: []),
+					...(current.shop && current.shop.orders !== 'none'
+						? [
+								{
+									title: 'Orders',
+									href: `/s/${current.id}/orders`,
+									icon: 'ReceiptTextIcon'
+								} as NavItem
+							]
+						: []),
 					...(current.can.modules.review
 						? [
 								{

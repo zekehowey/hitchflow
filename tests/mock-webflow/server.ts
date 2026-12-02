@@ -32,7 +32,9 @@ const mock = createMockWebflow({
 			id: '6407f0b1a6d5cba5bd2a1e84',
 			displayName: 'Globex Blog',
 			shortName: 'globex-blog',
-			workspaceId: 'ws1'
+			workspaceId: 'ws1',
+			// The shop lives here, so Acme's CMS fixtures stay as they are. MOCK_SHOP=0 turns it off.
+			shop: process.env.MOCK_SHOP === '0' ? null : { currency: 'USD' }
 		}
 	],
 	tokens: {
@@ -53,7 +55,9 @@ const mock = createMockWebflow({
 				'custom_code:read',
 				'custom_code:write',
 				'comments:read',
-				'comments:write'
+				'comments:write',
+				'ecommerce:read',
+				'ecommerce:write'
 			],
 			siteIds: ['6407f0b1a6d5cba5bd2a1e83', '6407f0b1a6d5cba5bd2a1e84'],
 			rateLimit: 120

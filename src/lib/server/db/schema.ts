@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import type { CmsField } from '../../cms/types';
 import type { SiteLocale } from '../../locales';
+import type { SiteShop } from '../../ecommerce';
 import type { Policy, Preset } from '../../permissions/policy';
 import {
 	index,
@@ -105,6 +106,9 @@ export const sites = sqliteTable(
 		/** The site's languages (Webflow Localization), cached: primary first. Null until read. */
 		localesCache: text('locales_cache', { mode: 'json' }).$type<SiteLocale[]>(),
 		localesAt: integer('locales_at', { mode: 'timestamp_ms' }),
+		/** Whether the site has Webflow Ecommerce, and its currency, cached. Null until read. */
+		shopCache: text('shop_cache', { mode: 'json' }).$type<SiteShop>(),
+		shopAt: integer('shop_at', { mode: 'timestamp_ms' }),
 		/** When the asset mirror was last refreshed from Webflow. */
 		assetsSyncedAt: integer('assets_synced_at', { mode: 'timestamp_ms' }),
 		/** When forms and their submissions were last copied from Webflow. */

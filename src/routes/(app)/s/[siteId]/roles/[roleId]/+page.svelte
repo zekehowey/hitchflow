@@ -25,7 +25,8 @@
 		type CollectionRule,
 		type Module,
 		type Policy,
-		type WriteMode
+		type WriteMode,
+		seesShop
 	} from '#lib/permissions/policy.js';
 
 	const siteId = $derived(page.params.siteId!);
@@ -306,6 +307,80 @@
 								With no language ticked, this role can't change any content.
 							</p>
 						{/if}
+					{/if}
+				</Card.Content>
+			</Card.Root>
+		{/if}
+
+		{#if data.shop || seesShop(policy)}
+			<Card.Root>
+				<Card.Header>
+					<Card.Title>Shop</Card.Title>
+					<Card.Description>
+						The site's Webflow Ecommerce products and orders.{data.shop
+							? ''
+							: ' This site has no shop at the moment, so these rights do nothing yet.'}
+					</Card.Description>
+				</Card.Header>
+				<Card.Content class="grid gap-4 sm:grid-cols-2">
+					<div class="grid gap-1.5">
+						<Label for="shop-products">Products</Label>
+						<NativeSelect.Root
+							id="shop-products"
+							size="sm"
+							bind:value={
+								() => policy?.ecommerce.products ?? 'none',
+								(v) => {
+									if (!policy) return;
+									policy.ecommerce.products = v;
+									if (v === 'none') policy.ecommerce.stock = false;
+								}
+							}
+						>
+							<NativeSelect.Option value="none">Hidden</NativeSelect.Option>
+							<NativeSelect.Option value="view">See products</NativeSelect.Option>
+							<NativeSelect.Option value="edit">Edit products and prices</NativeSelect.Option>
+						</NativeSelect.Root>
+					</div>
+					<div class="flex items-center gap-2 sm:self-end sm:pb-1.5">
+						<Switch
+							id="shop-stock"
+							disabled={policy.ecommerce.products === 'none'}
+							bind:checked={policy.ecommerce.stock}
+						/>
+						<Label for="shop-stock" class="font-normal">Change stock levels</Label>
+					</div>
+					<div class="grid gap-1.5">
+						<Label for="shop-orders">Orders</Label>
+						<NativeSelect.Root
+							id="shop-orders"
+							size="sm"
+							bind:value={
+								() => policy?.ecommerce.orders ?? 'none',
+								(v) => {
+									if (!policy) return;
+									policy.ecommerce.orders = v;
+									if (v === 'none') policy.ecommerce.refunds = false;
+								}
+							}
+						>
+							<NativeSelect.Option value="none">Hidden</NativeSelect.Option>
+							<NativeSelect.Option value="view">See orders and customers</NativeSelect.Option>
+							<NativeSelect.Option value="edit">Add tracking and fulfil orders</NativeSelect.Option>
+						</NativeSelect.Root>
+					</div>
+					<div class="flex items-center gap-2 sm:self-end sm:pb-1.5">
+						<Switch
+							id="shop-refunds"
+							disabled={policy.ecommerce.orders === 'none'}
+							bind:checked={policy.ecommerce.refunds}
+						/>
+						<Label for="shop-refunds" class="font-normal">Refund orders</Label>
+					</div>
+					{#if policy.ecommerce.orders !== 'none'}
+						<p class="text-sm text-muted-foreground sm:col-span-2">
+							Orders include customers' names, emails and addresses.
+						</p>
 					{/if}
 				</Card.Content>
 			</Card.Root>
