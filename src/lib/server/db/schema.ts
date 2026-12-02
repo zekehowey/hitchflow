@@ -698,6 +698,43 @@ export const formUploads = sqliteTable(
 	(t) => [index('form_uploads_site_idx').on(t.siteId, t.status, t.createdAt)]
 );
 
+/** In-app notifications (and the record of what was emailed). */
+export const notifications = sqliteTable(
+	'notifications',
+	{
+		id: text('id').primaryKey(),
+		userId: text('user_id')
+			.notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
+		siteId: text('site_id').references(() => sites.id, { onDelete: 'cascade' }),
+		kind: text('kind').notNull(),
+		title: text('title').notNull(),
+		body: text('body'),
+		/** A path in the app, e.g. /s/<site>/approvals/<id>. */
+		href: text('href'),
+		/** Shown in the bell (false when the person only wants email for this kind). */
+		inApp: integer('in_app', { mode: 'boolean' }).notNull().default(true),
+		createdAt: timestamps.createdAt,
+		readAt: integer('read_at', { mode: 'timestamp_ms' }),
+		emailedAt: integer('emailed_at', { mode: 'timestamp_ms' })
+	},
+	(t) => [index('notifications_user_idx').on(t.userId, t.readAt, t.createdAt)]
+);
+
+/** Each person's notification choices; missing kinds use the defaults. */
+export const notificationPrefs = sqliteTable('notification_prefs', {
+	userId: text('user_id')
+		.primaryKey()
+		.references(() => users.id, { onDelete: 'cascade' }),
+	prefs: text('prefs', { mode: 'json' })
+		.$type<Record<string, { inApp?: boolean; email?: 'off' | 'instant' | 'digest' }>>()
+		.notNull()
+		.default({}),
+	/** UTC hour the daily digest goes out (0–23). */
+	digestHour: integer('digest_hour').notNull().default(8),
+	lastDigestAt: integer('last_digest_at', { mode: 'timestamp_ms' })
+});
+
 /** WebAuthn credentials (passkeys). The id is the credential id, base64url. */
 export const passkeys = sqliteTable(
 	'passkeys',

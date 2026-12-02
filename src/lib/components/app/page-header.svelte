@@ -4,6 +4,7 @@
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import PresenceAvatars from './presence-avatars.svelte';
+	import NotificationsBell from './notifications-bell.svelte';
 
 	let {
 		title,
@@ -41,6 +42,7 @@
 	{/if}
 	<div class="ms-auto flex items-center gap-2">
 		<PresenceAvatars />
+		<NotificationsBell />
 		{#if actions}{@render actions()}{/if}
 	</div>
 </header>

@@ -46,6 +46,7 @@ import { MinusSignIcon } from '@hugeicons/core-free-icons';
 import { MoonIcon } from '@hugeicons/core-free-icons';
 import { MoreHorizontalCircle01Icon } from '@hugeicons/core-free-icons';
 import { MultiplicationSignCircleIcon } from '@hugeicons/core-free-icons';
+import { NotificationIcon } from '@hugeicons/core-free-icons';
 import { PackageIcon } from '@hugeicons/core-free-icons';
 import { PaintBoardIcon } from '@hugeicons/core-free-icons';
 import { PauseIcon } from '@hugeicons/core-free-icons';
@@ -90,6 +91,7 @@ export default {
 	ArrowLeftIcon: ArrowLeft01Icon,
 	ArrowUpDownIcon: ArrowUpDownIcon,
 	ArrowUpIcon: ArrowUp02Icon,
+	BellIcon: NotificationIcon,
 	BoldIcon: TextBoldIcon,
 	BoxIcon: PackageIcon,
 	CalendarIcon: CalendarIcon,

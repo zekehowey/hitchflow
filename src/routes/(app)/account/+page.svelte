@@ -81,7 +81,13 @@
 	}
 </script>
 
-<PageHeader title="Account" />
+<PageHeader title="Account">
+	{#snippet actions()}
+		<Button size="sm" variant="outline" href="/account/notifications">
+			<Icon name="BellIcon" />Notifications
+		</Button>
+	{/snippet}
+</PageHeader>
 <div class="flex max-w-xl flex-col gap-6 p-4 md:p-6">
 	<Card.Root>
 		<Card.Header>

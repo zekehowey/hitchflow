@@ -154,6 +154,8 @@ export async function refreshForms(db: Db, client: WebflowClient, site: schema.S
 export interface FormDelivery {
 	id: string;
 	formId: string;
+	/** The form's name, when Webflow sends it. */
+	name: string | null;
 	submittedAt: string | null;
 	data: Record<string, unknown>;
 }
@@ -172,6 +174,7 @@ export function parseFormDelivery(body: string): FormDelivery | null {
 	return {
 		id: p.id,
 		formId: p.formId,
+		name: typeof p.name === 'string' ? p.name : null,
 		submittedAt: typeof p.submittedAt === 'string' ? p.submittedAt : null,
 		data: p.data && typeof p.data === 'object' ? (p.data as Record<string, unknown>) : {}
 	};
