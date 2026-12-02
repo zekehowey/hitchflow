@@ -3,7 +3,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import Icon from '#lib/components/icon.svelte';
 	import RichText from './rich-text.svelte';
-	import { imagesOf, isEmpty, videoEmbed } from '#lib/cms/fields.js';
+	import { imagesOf, isColor, isEmpty, videoEmbed, webUrl } from '#lib/cms/fields.js';
 	import { optionsOf, referencedCollection, type CmsField } from '#lib/cms/types.js';
 	import { formatDate, formatDateTime } from '#lib/time.js';
 
@@ -36,6 +36,8 @@
 			? value.url
 			: text
 	);
+	const fileHref = $derived(webUrl(fileUrl));
+	const textHref = $derived(webUrl(text));
 	const isDateOnly = $derived(/T00:00:00(\.000)?Z$/.test(text));
 </script>
 
@@ -47,7 +49,7 @@
 	<div class="flex flex-wrap gap-2">
 		{#each imagesOf(value) as image, i (image.fileId ?? i)}
 			<a
-				href={image.url}
+				href={webUrl(image.url)}
 				target="_blank"
 				rel="noreferrer"
 				class="block overflow-hidden rounded-md border bg-muted"
@@ -73,23 +75,31 @@
 			loading="lazy"
 		></iframe>
 	{/if}
-	<a
-		href={text}
-		target="_blank"
-		rel="noreferrer"
-		class="text-sm break-all underline-offset-4 hover:underline"
-	>
-		{text}
-	</a>
+	{#if textHref}
+		<a
+			href={textHref}
+			target="_blank"
+			rel="noreferrer"
+			class="text-sm break-all underline-offset-4 hover:underline"
+		>
+			{text}
+		</a>
+	{:else}
+		<span class="text-sm break-all">{text}</span>
+	{/if}
 {:else if field.type === 'Link' || field.type === 'File'}
-	<a
-		href={fileUrl}
-		target="_blank"
-		rel="noreferrer"
-		class="inline-flex items-center gap-1 text-sm break-all underline-offset-4 hover:underline"
-	>
-		{fileUrl}<Icon name="ExternalLinkIcon" class="size-3.5 shrink-0" />
-	</a>
+	{#if fileHref}
+		<a
+			href={fileHref}
+			target="_blank"
+			rel="noreferrer"
+			class="inline-flex items-center gap-1 text-sm break-all underline-offset-4 hover:underline"
+		>
+			{fileUrl}<Icon name="ExternalLinkIcon" class="size-3.5 shrink-0" />
+		</a>
+	{:else}
+		<span class="text-sm break-all">{fileUrl}</span>
+	{/if}
 {:else if field.type === 'Email'}
 	<a href="mailto:{text}" class="text-sm underline-offset-4 hover:underline">{text}</a>
 {:else if field.type === 'Phone'}
@@ -100,7 +110,9 @@
 	<Badge variant={value ? 'secondary' : 'outline'}>{value ? 'On' : 'Off'}</Badge>
 {:else if field.type === 'Color'}
 	<span class="inline-flex items-center gap-2 text-sm">
-		<span class="size-5 rounded border" style="background:{text}"></span>
+		{#if isColor(text)}
+			<span class="size-5 rounded border" style:background={text.trim()}></span>
+		{/if}
 		<code class="text-xs">{text}</code>
 	</span>
 {:else if field.type === 'Option'}

@@ -10,7 +10,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import * as schema from '../lib/server/db/schema';
 import { newId, sha256 } from '../lib/server/crypto';
-import { hit, limited } from '../lib/server/throttle';
+import { hit } from '../lib/server/throttle';
 import { readCapped, readCappedText } from '../lib/server/body';
 import { publish } from '../lib/server/realtime';
 import { topics } from '../lib/realtime/protocol';
@@ -166,17 +166,20 @@ export async function handleFormUploads(request: Request, env: Env): Promise<Res
 		if (input.size <= 0 || input.size > limits.maxBytes) {
 			return json(413, { message: `Files can be up to ${limits.maxMb} MB.` }, cors);
 		}
-		// Per visitor and per site, so one visitor (or a bot) can't fill the bucket.
+		// Per visitor and per site, so one visitor (or a bot) can't fill the bucket. Counted before
+		// checking, so uploads signed at the same moment can't all slip under the limit; a visitor
+		// over their own limit doesn't use up the site's.
 		const perVisitor = `form-upload:${site.id}:${ipHash ?? 'unknown'}`;
 		const perSite = `form-upload:${site.id}`;
-		if ((await limited(db, perVisitor, 30)) || (await limited(db, perSite, 500))) {
+		if (
+			(await hit(db, perVisitor, 10 * 60_000)).count > 30 ||
+			(await hit(db, perSite, 60 * 60_000)).count > 500
+		) {
 			return json(429, { message: 'Too many uploads. Try again later.' }, cors);
 		}
 		if (!(await verifyTurnstile(env, input.turnstile, ip))) {
 			return json(403, { message: 'Verification failed. Reload the page and try again.' }, cors);
 		}
-		await hit(db, perVisitor, 10 * 60_000);
-		await hit(db, perSite, 60 * 60_000);
 		const fileId = newId();
 		const name = safeFileName(input.name);
 		await db.insert(schema.formUploads).values({

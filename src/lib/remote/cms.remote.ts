@@ -499,7 +499,7 @@ async function saveFields(
 			input.collectionId,
 			input.publish ? 'publish' : 'edit',
 			{ tag },
-			{ itemIds: [input.itemId], fieldData: input.fieldData, base: input.base }
+			{ itemIds: [input.itemId], fieldData: input.fieldData }
 		);
 		if (cmsLocaleId) {
 			// Only text differs between languages; everything else follows the primary.

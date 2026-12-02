@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { page } from '$app/state';
+
 	let { value, compact = false }: { value: unknown; compact?: boolean } = $props();
 	const text = $derived(
 		value == null ? '' : typeof value === 'string' ? value : JSON.stringify(value)
@@ -10,10 +12,18 @@
 			.filter(Boolean)
 			.map((t) => ({ t, link: /^https?:\/\//.test(t) }))
 	);
+	/**
+	 * Visitors write submissions, so a link's text never hides where it goes: only Hitchflow's own
+	 * upload links are shortened to a file name. Others show their host.
+	 */
 	const label = (url: string) => {
 		try {
 			const u = new URL(url);
-			return decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() ?? u.host);
+			const file = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() ?? '');
+			if (u.origin === page.url.origin && u.pathname.startsWith('/api/form-uploads/')) {
+				return file || url;
+			}
+			return compact ? (file ? `${u.host} · ${file}` : u.host) : url;
 		} catch {
 			return url;
 		}
@@ -27,5 +37,5 @@
 			class="text-primary underline underline-offset-2"
 			onclick={(e) => e.stopPropagation()}
 		>
-			{compact || part.t.includes('/api/form-uploads/') ? label(part.t) : part.t}
+			{label(part.t)}
 		</a>{:else}{part.t}{/if}{/each}

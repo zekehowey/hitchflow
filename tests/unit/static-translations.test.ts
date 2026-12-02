@@ -161,6 +161,32 @@ describe('static content strings', () => {
 		expect(unsafeHtml('<a href="data:text/html,x">x</a>')).toMatch(/data/);
 		expect(unsafeHtml('Plain words, nothing else')).toBeNull();
 	});
+
+	it('reads translated text as a browser would before checking it', () => {
+		// Inline SVG and MathML can run code without a script tag.
+		expect(unsafeHtml('<svg/onload=alert(1)>')).toMatch(/scripts/);
+		expect(unsafeHtml('<math><mi>x</mi></math>')).toMatch(/scripts/);
+		// Handlers after a slash or a closing quote, not only after a space.
+		expect(unsafeHtml('<img/src=x/onerror=alert(1)>')).toMatch(/event handlers/);
+		expect(unsafeHtml('<img src="x"onerror=alert(1)>')).toMatch(/event handlers/);
+		// Encoded, split or namespaced script addresses.
+		expect(unsafeHtml('<a href="java&#115;cript:alert(1)">x</a>')).toMatch(/javascript/);
+		expect(unsafeHtml('<a href="&#x6A;avascript&colon;alert(1)">x</a>')).toMatch(/javascript/);
+		expect(unsafeHtml('<a href="java\tscript:alert(1)">x</a>')).toMatch(/javascript/);
+		expect(unsafeHtml('<a xlink:href="javascript:alert(1)">x</a>')).toMatch(/javascript/);
+		// Styles that load things.
+		expect(unsafeHtml('<span style="background:url(https://x.test/p.png)">x</span>')).toMatch(
+			/Styles/
+		);
+		expect(unsafeHtml('<span style="width:expression(alert(1))">x</span>')).toMatch(/Styles/);
+		// Ordinary formatting still passes, including words that look like the patterns.
+		expect(
+			unsafeHtml(
+				'<p style="color:red">Online <strong>javascript: a guide</strong> &amp; <em>svg</em> tips</p>'
+			)
+		).toBeNull();
+		expect(unsafeHtml('<a href="https://x.test/?q=on&amp;onload=1">x</a>')).toBeNull();
+	});
 });
 
 function localizedSite() {

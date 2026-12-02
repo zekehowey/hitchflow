@@ -3,6 +3,8 @@
 // strings in them. Each string has a stable key, so a locale's version pairs up with the primary's
 // and a save can say exactly which strings it changes.
 
+import { decodeForCheck, HANDLER, scriptAddress } from '#lib/html-safety.js';
+
 /** A node from GET /pages/{id}/dom or /sites/{id}/components/{id}/dom. */
 export interface DomNode {
 	id: string;
@@ -273,24 +275,32 @@ export const htmlText = (html: string) =>
 
 /**
  * Why a translated string can't be saved, or null. Text is HTML that goes onto the live site, so
- * it may carry formatting and links but not scripts, frames, styles or event handlers.
+ * it may carry formatting and links but not scripts, frames, styles or event handlers. Checked as
+ * a browser reads it: character references decoded, any case, quotes or none.
  */
 export function unsafeHtml(value: string): string | null {
-	if (/<\s*(script|style|iframe|frame|object|embed|link|meta|base|form)\b/i.test(value)) {
+	const html = decodeForCheck(value);
+	if (CODE_TAG.test(html)) {
 		return 'Text can only contain formatting and links, not scripts, frames or styles.';
 	}
-	if (/<[^>]*\son[a-z]+\s*=/i.test(value)) {
+	if (new RegExp(HANDLER, 'i').test(html)) {
 		return "Text can't contain event handlers (on… attributes).";
 	}
-	if (
-		/<[^>]*\s(?:href|src|action|formaction)\s*=\s*["']?\s*(?:javascript|vbscript|data):/i.test(
-			value
-		)
-	) {
+	if (SCRIPT_ADDRESS.test(html)) {
 		return 'Links must be web addresses, not javascript: or data: ones.';
+	}
+	if (STYLE_CODE.test(html)) {
+		return "Styles can't load addresses or code.";
 	}
 	return null;
 }
+
+const CODE_TAG =
+	/<\s*(?:script|style|iframe|frame|frameset|object|embed|applet|link|meta|base|form|svg|math|template|noscript|wf-component)[\s/>]/i;
+const SCRIPT_ADDRESS = new RegExp(scriptAddress(['javascript:', 'vbscript:', 'data:']), 'i');
+/** A style attribute that loads something or runs legacy CSS code. */
+const STYLE_CODE =
+	/<[^>]*[\s/"']style\s*=[^>]*(?:url\s*\(|expression\s*\(|@import|behavior\s*:|-moz-binding)/i;
 
 const TAG_LABELS: Record<string, string> = {
 	h1: 'Heading',

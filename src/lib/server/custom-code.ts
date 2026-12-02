@@ -2,6 +2,7 @@
 // and the lists of them applied to the site and to its pages (a PUT replaces a whole list).
 import type { AppliedScript, RegisteredScript } from '#lib/custom-code.js';
 import type { WebflowClient } from './webflow/client';
+import { bodyUpTo, fetchPublic } from './public-fetch';
 
 interface RawScript {
 	id: string;
@@ -172,26 +173,22 @@ export async function integrityOf(
 	address: string,
 	allowLocal: boolean
 ): Promise<{ hash: string; bytes: number } | { error: string }> {
-	let url: URL;
-	try {
-		url = new URL(address);
-	} catch {
-		return { error: 'That is not a web address.' };
+	const fetched = await fetchPublic(address, { allowLocal, timeoutMs: 10_000 });
+	if (!fetched.ok) {
+		return {
+			error:
+				fetched.error === 'Use an https:// address.'
+					? 'Use an https:// address, so visitors’ browsers load it safely.'
+					: fetched.error
+		};
 	}
-	const local = /^(localhost|127\.|\[::1\])/.test(url.hostname);
-	if (url.protocol !== 'https:' && !(allowLocal && local && url.protocol === 'http:')) {
-		return { error: 'Use an https:// address, so visitors’ browsers load it safely.' };
+	const res = fetched.response;
+	if (!res.ok) {
+		await res.body?.cancel().catch(() => {});
+		return { error: `The address answered ${res.status}, not the script.` };
 	}
-	if (local && !allowLocal) return { error: 'That address is only reachable on this computer.' };
-	let res: Response;
-	try {
-		res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(10_000) });
-	} catch {
-		return { error: 'Could not download the script from that address.' };
-	}
-	if (!res.ok) return { error: `The address answered ${res.status}, not the script.` };
-	const body = new Uint8Array(await res.arrayBuffer());
-	if (body.byteLength > 2 * 1024 * 1024) return { error: 'The script is larger than 2 MB.' };
+	const body = await bodyUpTo(res, 2 * 1024 * 1024);
+	if (!body) return { error: 'The script is larger than 2 MB.' };
 	if (!body.byteLength) return { error: 'The address returned an empty file.' };
 	const digest = new Uint8Array(await crypto.subtle.digest('SHA-384', body));
 	let binary = '';

@@ -369,10 +369,6 @@ export const approveRequest = command(
 		// The approver makes the change, so one of their roles must allow all of it directly: the
 		// action (and publishing, to publish now), the item, the fields, their formatting, and the
 		// request's language.
-		const before =
-			req.kind === 'edit'
-				? ((await currentItem(req.collectionId, req.itemId, req.localeId))?.fieldData ?? {})
-				: {};
 		const need = requestRight(req.kind);
 		const { client, way, collection } = await writer(
 			siteId,
@@ -381,7 +377,7 @@ export const approveRequest = command(
 			req.localeId ? { cmsLocaleId: req.localeId } : {},
 			{
 				itemIds: req.itemId ? [req.itemId] : [],
-				...(req.kind === 'edit' || req.kind === 'create' ? { fieldData, base: before } : {}),
+				...(req.kind === 'edit' || req.kind === 'create' ? { fieldData } : {}),
 				live: true,
 				// The item counts as the requester's, so the approver's own limit doesn't apply.
 				limits: false
