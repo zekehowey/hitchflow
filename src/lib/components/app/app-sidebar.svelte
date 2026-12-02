@@ -37,7 +37,7 @@
 					...(current.can.modules.cms
 						? [{ title: 'CMS', href: `/s/${current.id}/cms`, icon: 'DatabaseIcon' } as NavItem]
 						: []),
-					...(current.can.modules.cms && (current.languages ?? 0) > 0
+					...((current.can.modules.cms || current.can.modules.pages) && (current.languages ?? 0) > 0
 						? [
 								{
 									title: 'Translations',

@@ -83,7 +83,11 @@ function setup() {
 					'assets:read',
 					'assets:write',
 					'forms:read',
-					'forms:write'
+					'forms:write',
+					'pages:read',
+					'pages:write',
+					'components:read',
+					'components:write'
 				],
 				siteIds: [WF_SITE],
 				rateLimit: 10_000

@@ -63,3 +63,17 @@ export async function requireLocale(
 	}
 	return locale;
 }
+
+/** Whether the person may change content in a locale (see requireLocale), without refusing. */
+export async function mayChangeLocale(
+	access: Pick<SiteAccess, 'policy' | 'site'>,
+	ref: LocaleRef = {}
+): Promise<boolean> {
+	if (access.policy.locales === 'all') return true;
+	try {
+		await requireLocale(access, ref);
+		return true;
+	} catch {
+		return false;
+	}
+}
