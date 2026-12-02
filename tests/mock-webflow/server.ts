@@ -82,7 +82,12 @@ const mock = createMockWebflow({
 				'ecommerce:write',
 				'recommendations:read',
 				'site_config:read',
-				'site_config:write'
+				'site_config:write',
+				'site_activity:read',
+				'site_access:read',
+				'site_access:write',
+				'workspace_members:read',
+				'workspace_activity:read'
 			],
 			siteIds: ['6407f0b1a6d5cba5bd2a1e83', '6407f0b1a6d5cba5bd2a1e84'],
 			rateLimit: 120

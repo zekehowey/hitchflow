@@ -63,6 +63,7 @@ import PencilIcon from 'phosphor-svelte/lib/Pencil';
 import PhoneIcon from 'phosphor-svelte/lib/Phone';
 import PlayIcon from 'phosphor-svelte/lib/Play';
 import PlusIcon from 'phosphor-svelte/lib/Plus';
+import PulseIcon from 'phosphor-svelte/lib/Pulse';
 import QuotesIcon from 'phosphor-svelte/lib/Quotes';
 import RadioButtonIcon from 'phosphor-svelte/lib/RadioButton';
 import ReceiptIcon from 'phosphor-svelte/lib/Receipt';
@@ -99,6 +100,7 @@ import XCircleIcon from 'phosphor-svelte/lib/XCircle';
 import XIcon from 'phosphor-svelte/lib/X';
 
 export default {
+	ActivityIcon: PulseIcon,
 	ArchiveIcon: ArchiveIcon,
 	ArchiveRestoreIcon: ArrowCounterClockwiseIcon,
 	ArrowDownIcon: ArrowDownIcon,

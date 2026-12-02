@@ -69,6 +69,7 @@ import RiPencilLine from 'remixicon-svelte/icons/pencil-line';
 import RiPhoneLine from 'remixicon-svelte/icons/phone-line';
 import RiPlayLine from 'remixicon-svelte/icons/play-line';
 import RiPlug2Line from 'remixicon-svelte/icons/plug-2-line';
+import RiPulseLine from 'remixicon-svelte/icons/pulse-line';
 import RiRadioButtonLine from 'remixicon-svelte/icons/radio-button-line';
 import RiRefreshLine from 'remixicon-svelte/icons/refresh-line';
 import RiSaveLine from 'remixicon-svelte/icons/save-line';
@@ -97,6 +98,7 @@ import RiUserLine from 'remixicon-svelte/icons/user-line';
 import RiVideoLine from 'remixicon-svelte/icons/video-line';
 
 export default {
+	ActivityIcon: RiPulseLine,
 	ArchiveIcon: RiArchiveLine,
 	ArchiveRestoreIcon: RiInboxUnarchiveLine,
 	ArrowDownIcon: RiArrowDownLine,

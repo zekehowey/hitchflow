@@ -110,7 +110,7 @@
 				icon: 'FileSearchIcon',
 				description: 'Redirects, robots.txt, llms.txt, the sitemap and well-known files.',
 				href: 'seo',
-				show: !!enterprise
+				show: !!enterprise && (enterprise.redirects !== 'none' || enterprise.indexing !== 'none')
 			},
 			{
 				title: 'Review',
@@ -132,6 +132,18 @@
 				description: 'Who can work on this site, and what each person can do.',
 				href: 'people',
 				show: can.people
+			},
+			{
+				title: 'Webflow team',
+				icon: 'ActivityIcon',
+				description:
+					'What changed in Webflow and who made it, and who has access to the site there.',
+				href: 'team',
+				show:
+					!!enterprise &&
+					(!!enterprise.activity ||
+						(enterprise.members ?? 'none') !== 'none' ||
+						!!enterprise.auditLog)
 			},
 			{
 				title: 'Integrations',

@@ -49,6 +49,22 @@ export const SCOPE_GROUPS = [
 		scope: 'site_config:write',
 		unlocks:
 			'Enterprise: changing redirects, robots.txt, llms.txt, the sitemap and well-known files'
+	},
+	{
+		scope: 'site_activity:read',
+		unlocks: 'Enterprise: the site’s activity log in Webflow'
+	},
+	{
+		scope: 'site_access:read',
+		unlocks: 'Enterprise: who has access to the site in Webflow'
+	},
+	{
+		scope: 'site_access:write',
+		unlocks: 'Enterprise: giving, changing and removing access in Webflow'
+	},
+	{
+		scope: 'workspace_members:read',
+		unlocks: 'Enterprise: choosing workspace members to give access'
 	}
 ] as const;
 
@@ -105,7 +121,7 @@ export async function sitesForUser(db: Db, user: SessionUser): Promise<SiteSumma
 			languages: secondaryLocales(localesCache ?? []).length,
 			shop: shopSummary(shopCache, access.policy),
 			analytics: analyticsSummary(analyticsCache, access.policy),
-			enterprise: enterpriseSummary(enterpriseCache, access.policy),
+			enterprise: enterpriseSummary(enterpriseCache, access.policy, isAdmin(user)),
 			role: access.preset,
 			roleLabel: access.label,
 			can: {
@@ -145,10 +161,19 @@ export function analyticsSummary(
 /** The Enterprise configuration to show: none off Enterprise, or without rights to any of it. */
 export function enterpriseSummary(
 	e: SiteEnterprise | null,
-	policy: Policy
+	policy: Policy,
+	admin = false
 ): SiteSummary['enterprise'] {
-	if (!e?.enterprise || !seesEnterprise(policy)) return null;
-	return { redirects: policy.enterprise.redirects, indexing: policy.enterprise.indexing };
+	if (!e?.enterprise) return null;
+	const auditLog = admin && !!e.auditLog;
+	if (!seesEnterprise(policy) && !auditLog) return null;
+	return {
+		redirects: policy.enterprise.redirects,
+		indexing: policy.enterprise.indexing,
+		activity: policy.enterprise.activity,
+		members: policy.enterprise.members,
+		auditLog
+	};
 }
 
 export { clientForSite, clientForToken, gateFor } from './webflow/access';

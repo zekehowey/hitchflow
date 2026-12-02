@@ -428,6 +428,40 @@
 					{/if}
 				</Card.Content>
 			</Card.Root>
+
+			<Card.Root>
+				<Card.Header>
+					<Card.Title>Webflow team</Card.Title>
+					<Card.Description>
+						What people change in Webflow, and who can work on the site there. Webflow access is
+						separate from access here.
+					</Card.Description>
+				</Card.Header>
+				<Card.Content class="grid gap-4 sm:grid-cols-2">
+					<div class="flex items-center gap-2 sm:self-end sm:pb-1.5">
+						<Switch id="team-activity" bind:checked={policy.enterprise.activity} />
+						<Label for="team-activity" class="font-normal">
+							See the site's activity in Webflow
+						</Label>
+					</div>
+					<div class="grid gap-1.5">
+						<Label for="team-members">Members in Webflow</Label>
+						<NativeSelect.Root id="team-members" size="sm" bind:value={policy.enterprise.members}>
+							<NativeSelect.Option value="none">Hidden</NativeSelect.Option>
+							<NativeSelect.Option value="view">
+								See who has access and their role
+							</NativeSelect.Option>
+							<NativeSelect.Option value="edit">Give, change and remove access</NativeSelect.Option>
+						</NativeSelect.Root>
+					</div>
+					{#if policy.enterprise.members === 'edit'}
+						<p class="text-sm text-muted-foreground sm:col-span-2">
+							People with this right can make anyone in the Webflow workspace a site manager of this
+							site, with full control of it in Webflow.
+						</p>
+					{/if}
+				</Card.Content>
+			</Card.Root>
 		{/if}
 
 		<Card.Root class={policy.modules.cms ? '' : 'opacity-60'}>

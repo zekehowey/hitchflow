@@ -6,6 +6,7 @@ import { requireSite, requireUser } from '#lib/server/guard.js';
 import {
 	analyticsSummary,
 	enterpriseSummary,
+	isAdmin,
 	shopSummary,
 	sitesForUser
 } from '#lib/server/sites.js';
@@ -23,6 +24,7 @@ export const getMySites = query(async (): Promise<SiteSummary[]> => {
 
 export const getSite = query(v.string(), async (siteId): Promise<SiteSummary> => {
 	const { site, role, resolved, policy } = await requireSite(siteId);
+	const user = requireUser();
 	// Sites connected before languages were read: read them once, so Translations shows up.
 	const locales = site.localesAt
 		? (site.localesCache ?? [])
@@ -41,12 +43,14 @@ export const getSite = query(v.string(), async (siteId): Promise<SiteSummary> =>
 				() => site.analyticsCache
 			)
 		: site.analyticsCache;
-	// Whether it's on Enterprise (redirects, robots.txt…), for roles that may see any of that.
-	const enterprise = seesEnterprise(policy)
-		? await siteEnterprise(getRequestEvent().locals.db, site, () => clientForSite(site)).catch(
-				() => site.enterpriseCache
-			)
-		: site.enterpriseCache;
+	// Whether it's on Enterprise (redirects, robots.txt, the Webflow team…), for roles that may see
+	// any of that and for admins (the workspace audit log).
+	const enterprise =
+		seesEnterprise(policy) || isAdmin(user)
+			? await siteEnterprise(getRequestEvent().locals.db, site, () => clientForSite(site)).catch(
+					() => site.enterpriseCache
+				)
+			: site.enterpriseCache;
 	return {
 		id: site.id,
 		webflowSiteId: site.webflowSiteId,
@@ -59,7 +63,7 @@ export const getSite = query(v.string(), async (siteId): Promise<SiteSummary> =>
 		languages: secondaryLocales(locales).length,
 		shop: shopSummary(shop, policy),
 		analytics: analyticsSummary(analytics, policy),
-		enterprise: enterpriseSummary(enterprise, policy),
+		enterprise: enterpriseSummary(enterprise, policy, isAdmin(user)),
 		can: {
 			people: policy.people,
 			roles: policy.roles,
