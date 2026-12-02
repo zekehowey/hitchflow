@@ -597,6 +597,7 @@
 					onclick={() => startTag()}
 					disabled={!tags.current ||
 						!!tags.current.problem ||
+						!tags.current.canEdit ||
 						tags.current.tags.length >= tags.current.max}
 				>
 					<Icon name="PlusIcon" />Add tag
@@ -617,9 +618,11 @@
 							Floodlight (DC-…).
 						</Empty.Description>
 					</Empty.Header>
-					<Empty.Content>
-						<Button size="sm" onclick={() => startTag()}><Icon name="PlusIcon" />Add tag</Button>
-					</Empty.Content>
+					{#if tags.current.canEdit}
+						<Empty.Content>
+							<Button size="sm" onclick={() => startTag()}><Icon name="PlusIcon" />Add tag</Button>
+						</Empty.Content>
+					{/if}
 				</Empty.Root>
 			{:else}
 				<Card.Root class="py-0">
@@ -638,14 +641,16 @@
 									<Table.Cell>{tag.displayName}</Table.Cell>
 									<Table.Cell>
 										<div class="flex justify-end gap-1">
-											<Button
-												size="icon-sm"
-												variant="ghost"
-												aria-label="Rename {tag.tagId}"
-												onclick={() => startTag(tag)}
-											>
-												<Icon name="PencilIcon" />
-											</Button>
+											{#if tags.current.canEdit}
+												<Button
+													size="icon-sm"
+													variant="ghost"
+													aria-label="Rename {tag.tagId}"
+													onclick={() => startTag(tag)}
+												>
+													<Icon name="PencilIcon" />
+												</Button>
+											{/if}
 											<Button
 												size="icon-sm"
 												variant="ghost"
@@ -664,6 +669,9 @@
 				</Card.Root>
 				<p class="text-xs text-muted-foreground">
 					{tags.current.tags.length} of {tags.current.max} tags. Changes go live when the site is published.
+					{#if !tags.current.canEdit}
+						Adding tags needs the custom code right, since a tag adds Google's script to every page.
+					{/if}
 				</p>
 			{/if}
 		</Tabs.Content>

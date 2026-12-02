@@ -6,11 +6,18 @@ import {
 	isAdminRole,
 	assignableDeploymentRoles,
 	canChangeDeploymentRole,
-	canManageSitePeople,
 	canManageUser
 } from '#lib/access.js';
 import { runBatch, schema } from '#lib/server/db/index.js';
-import { requireAdmin, requireSite, requireSiteManager, requireUser } from '#lib/server/guard.js';
+import {
+	requireAdmin,
+	requireSite,
+	requireSiteManager,
+	requireUser,
+	requireWithin,
+	type SiteAccess
+} from '#lib/server/guard.js';
+import { normalizePolicy, presetPolicy } from '#lib/permissions/policy.js';
 import { audit, auditInsert } from '#lib/server/audit.js';
 import { accessChanged, publish } from '#lib/server/realtime.js';
 import { destroyUserSessions } from '#lib/server/auth/session.js';
@@ -30,15 +37,43 @@ const SiteRoleSchema = v.picklist(['manager', 'editor', 'author', 'reviewer', 'v
 
 /** A preset role, or a custom role of the site (whose preset base is stored alongside). */
 async function roleChoice(siteId: string, role: SiteRole, roleId?: string | null) {
-	if (!roleId) return { role, roleId: null };
-	const custom = await db()
-		.select({ id: schema.roles.id, base: schema.roles.base })
-		.from(schema.roles)
-		.where(and(eq(schema.roles.id, roleId), eq(schema.roles.siteId, siteId)))
-		.get();
-	if (!custom) error(400, 'That role does not exist on this site.');
-	return { role: custom.base, roleId: custom.id };
+	return roleOf(siteId, role, roleId, 'That role does not exist on this site.');
 }
+
+/**
+ * A role as stored on a membership, with what it allows. A custom role that is gone (or a
+ * missing one, with `missing`) counts as its preset.
+ */
+async function roleOf(siteId: string, role: SiteRole, roleId?: string | null, missing?: string) {
+	const custom = roleId
+		? await db()
+				.select({ id: schema.roles.id, base: schema.roles.base, policy: schema.roles.policy })
+				.from(schema.roles)
+				.where(and(eq(schema.roles.id, roleId), eq(schema.roles.siteId, siteId)))
+				.get()
+		: undefined;
+	if (roleId && !custom && missing) error(400, missing);
+	return custom
+		? { role: custom.base, roleId: custom.id, policy: normalizePolicy(custom.policy, custom.base) }
+		: { role, roleId: null, policy: presetPolicy(role) };
+}
+
+/**
+ * Site managers who aren't admins act only on people whose role is within their own (so they
+ * can't change or remove someone above them), and never on their own membership.
+ */
+async function requireOver(
+	access: SiteAccess,
+	member: { userId: string; role: SiteRole; roleId: string | null }
+) {
+	if (access.resolved.admin) return;
+	if (member.userId === access.user.id) {
+		error(403, 'You can’t change your own role on a site. Ask another site manager or an admin.');
+	}
+	const { policy } = await roleOf(access.site.id, member.role, member.roleId);
+	requireWithin(access, policy, 'This person’s role');
+}
+
 const Email = v.pipe(
 	v.string(),
 	v.trim(),
@@ -321,8 +356,8 @@ async function loadInviteForManagement(inviteId: string) {
 			error(403, 'Only admins can manage this invite.');
 		for (const s of invite.sites) {
 			const access = await requireSite(s.siteId);
-			if (!canManageSitePeople(actor.role, access.role))
-				error(403, 'Only admins can manage this invite.');
+			if (!access.policy.people) error(403, 'Only admins can manage this invite.');
+			requireWithin(access, (await roleOf(s.siteId, s.role, s.roleId)).policy, 'This invite');
 		}
 	}
 	return { actor, invite };
@@ -427,11 +462,14 @@ export const listSiteMembers = query(Id, async (siteId) => {
 export const addSitePerson = command(
 	v.object({ siteId: Id, email: Email, role: SiteRoleSchema, roleId: v.optional(v.nullable(Id)) }),
 	async ({ siteId, email, role, roleId }) => {
-		const { user } = await requireSiteManager(siteId);
+		const access = await requireSiteManager(siteId);
+		const { user } = access;
+		const choice = await roleChoice(siteId, role, roleId);
+		requireWithin(access, choice.policy);
 		const result = await addOrInvite({
 			email,
 			role: 'member',
-			sites: [{ siteId, ...(await roleChoice(siteId, role, roleId)) }],
+			sites: [{ siteId, role: choice.role, roleId: choice.roleId }],
 			actorId: user.id
 		});
 		await notifyPeople([siteId], user.id);
@@ -444,11 +482,14 @@ export const addSitePerson = command(
 export const changeSiteRole = command(
 	v.object({ siteId: Id, userId: Id, role: SiteRoleSchema, roleId: v.optional(v.nullable(Id)) }),
 	async ({ siteId, userId, role: preset, roleId: custom }) => {
-		const { user } = await requireSiteManager(siteId);
+		const access = await requireSiteManager(siteId);
+		const { user } = access;
 		const where = and(eq(schema.siteMembers.siteId, siteId), eq(schema.siteMembers.userId, userId));
 		const current = await db().select().from(schema.siteMembers).where(where).get();
 		if (!current) error(404, 'That person is not on this site.');
-		const { role, roleId } = await roleChoice(siteId, preset, custom);
+		await requireOver(access, current);
+		const { role, roleId, policy } = await roleChoice(siteId, preset, custom);
+		requireWithin(access, policy);
 		await db().batch([
 			db().update(schema.siteMembers).set({ role, roleId }).where(where),
 			auditInsert(db(), {
@@ -468,10 +509,13 @@ export const changeSiteRole = command(
 export const removeSitePerson = command(
 	v.object({ siteId: Id, userId: Id }),
 	async ({ siteId, userId }) => {
-		const { user } = await requireSiteManager(siteId);
+		const access = await requireSiteManager(siteId);
+		const { user } = access;
 		const where = and(eq(schema.siteMembers.siteId, siteId), eq(schema.siteMembers.userId, userId));
 		const current = await db().select().from(schema.siteMembers).where(where).get();
 		if (!current) error(404, 'That person is not on this site.');
+		// Leaving a site yourself is fine; removing someone else needs a role over theirs.
+		if (userId !== user.id) await requireOver(access, current);
 		await db().batch([
 			db().delete(schema.siteMembers).where(where),
 			auditInsert(db(), {

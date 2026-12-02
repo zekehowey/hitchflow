@@ -3,6 +3,7 @@ import {
 	decryptString,
 	deriveAesKey,
 	encryptString,
+	fromBase64Url,
 	newId,
 	safeEqual
 } from '../../src/lib/server/crypto';
@@ -25,11 +26,18 @@ describe('crypto helpers', () => {
 		expect(await verifyPassword('correct horse battery', 'other-pepper', hash)).toBe(false);
 	});
 
-	it('compares secrets and makes sortable ids', async () => {
+	it('compares secrets and makes ids that start with the time', async () => {
 		expect(await safeEqual('abc', 'abc')).toBe(true);
 		expect(await safeEqual('abc', 'abd')).toBe(false);
+		const time = (id: string) =>
+			fromBase64Url(id)
+				.slice(0, 6)
+				.reduce((n, b) => n * 256 + b, 0);
 		const a = newId();
 		await new Promise((r) => setTimeout(r, 2));
-		expect(newId() > a).toBe(true);
+		const b = newId();
+		expect(time(b)).toBeGreaterThan(time(a));
+		expect(Math.abs(time(b) - Date.now())).toBeLessThan(1000);
+		expect(b).toMatch(/^[A-Za-z0-9_-]{22}$/);
 	});
 });

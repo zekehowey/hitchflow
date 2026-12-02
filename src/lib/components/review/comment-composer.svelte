@@ -49,7 +49,7 @@
 					.filter(
 						(p) =>
 							p.name.toLowerCase().includes(query!.toLowerCase()) ||
-							p.email.toLowerCase().startsWith(query!.toLowerCase())
+							(!!p.email && p.email.toLowerCase().startsWith(query!.toLowerCase()))
 					)
 					.slice(0, 6)
 	);
@@ -154,7 +154,9 @@
 						}}
 					>
 						<span>{person.name}</span>
-						<span class="text-xs text-muted-foreground">{person.email}</span>
+						{#if person.email}
+							<span class="text-xs text-muted-foreground">{person.email}</span>
+						{/if}
 					</button>
 				</li>
 			{/each}

@@ -108,6 +108,7 @@ const changed = (siteId: string, by: string, branchId?: string | null) =>
 
 interface RawPage {
 	id: string;
+	siteId?: string;
 	title?: string;
 	slug?: string;
 	publishedPath?: string | null;
@@ -274,6 +275,8 @@ export const createBranch = command(
 		const page = await client
 			.request<RawPage>('GET', `/pages/${encodeURIComponent(pageId)}`)
 			.catch(() => null);
+		// A token can reach several sites: only branch this site's pages.
+		if (page && page.siteId !== wf) error(404, 'That page is not on this site.');
 		try {
 			const { taskId } = await startCreate(client, wf, pageId);
 			await audit(db(), {

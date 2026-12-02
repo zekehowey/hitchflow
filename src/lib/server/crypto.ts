@@ -21,7 +21,10 @@ export function randomToken(bytes = 32): string {
 	return toBase64Url(crypto.getRandomValues(new Uint8Array(bytes)));
 }
 
-/** Sortable, URL-safe id: 6 bytes of time plus 10 random bytes. */
+/**
+ * URL-safe id: 6 bytes of time plus 10 random bytes. The bytes sort by time; the text doesn't
+ * (base64url's alphabet isn't in ASCII order), so nothing should order rows by id.
+ */
 export function newId(): string {
 	const bytes = new Uint8Array(16);
 	const now = Date.now();

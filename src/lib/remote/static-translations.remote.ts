@@ -184,8 +184,8 @@ export const pageTranslation = query(
 		let primary, local, primaryNodes, localNodes;
 		try {
 			[primary, local, primaryNodes, localNodes] = await Promise.all([
-				fetchPage(client, pageId),
-				fetchPage(client, pageId, locale.id),
+				fetchPage(client, site.webflowSiteId, pageId),
+				fetchPage(client, site.webflowSiteId, pageId, locale.id),
 				readPageNodes(client, pageId),
 				readPageNodes(client, pageId, locale.id)
 			]);
@@ -240,6 +240,8 @@ export const savePageTranslation = command(
 		const { access, locale } = await requireTranslator(input.siteId, input.locale);
 		refuseUnsafe(input.strings);
 		const client = await clientForSite(access.site);
+		const wf = access.site.webflowSiteId;
+		await fetchPage(client, wf, input.pageId);
 		const force = new Set(input.force);
 
 		// Check the text first, so a conflict there leaves everything as it was.
@@ -260,7 +262,14 @@ export const savePageTranslation = command(
 			const base = Object.fromEntries(
 				Object.entries(input.settingsBase).filter(([k]) => !force.has(k))
 			);
-			const result = await applyPageChanges(client, input.pageId, input.settings, base, locale.id);
+			const result = await applyPageChanges(
+				client,
+				wf,
+				input.pageId,
+				input.settings,
+				base,
+				locale.id
+			);
 			if (!result.ok) {
 				return {
 					ok: false as const,
