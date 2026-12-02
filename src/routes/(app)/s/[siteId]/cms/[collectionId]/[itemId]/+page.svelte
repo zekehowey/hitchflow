@@ -29,12 +29,14 @@
 		saveItem
 	} from '#lib/remote/cms.remote.js';
 	import { clock, formatDateTime, timeAgo } from '#lib/time.js';
+	import { itemRequests } from '#lib/remote/approvals.remote.js';
 
 	const siteId = $derived(page.params.siteId!);
 	const collectionId = $derived(page.params.collectionId!);
 	const itemId = $derived(page.params.itemId!);
 
 	const result = $derived(getItem({ siteId, collectionId, itemId }));
+	const pending = $derived(itemRequests({ siteId, collectionId, itemId }));
 	const data = $derived(result.current);
 	const access = $derived(
 		data?.rights ?? { edit: false, publish: false, archive: false, delete: false, why: {} }
@@ -77,8 +79,8 @@
 	const realtime = getRealtime();
 	live(
 		() => realtime.site,
-		() => [topics.collection(siteId, collectionId), topics.roles(siteId)],
-		() => result.refresh()
+		() => [topics.collection(siteId, collectionId), topics.roles(siteId), topics.approvals(siteId)],
+		() => Promise.all([result.refresh(), pending.refresh()])
 	);
 
 	// Field presence: who else is on this item, and in which field.
@@ -122,7 +124,11 @@
 				isDraft: mode === 'draft' ? true : mode === 'save' ? false : undefined,
 				publish: mode === 'publish'
 			});
-			if (res.ok) {
+			if (res.ok && 'pending' in res) {
+				editor.failed();
+				editor.discard();
+				toast.success('Sent for approval. You will see it here until it is decided.');
+			} else if (res.ok) {
 				editor.saved(changes.fieldData);
 				toast.success(
 					mode === 'publish' ? 'Published.' : mode === 'draft' ? 'Saved as a draft.' : 'Saved.'
@@ -148,8 +154,14 @@
 	async function act(action: 'unpublish' | 'archive' | 'unarchive' | 'draft' | 'ready' | 'delete') {
 		acting = true;
 		try {
-			const { errors } = await itemAction({ siteId, collectionId, itemIds: [itemId], action });
+			const { errors, requested } = await itemAction({
+				siteId,
+				collectionId,
+				itemIds: [itemId],
+				action
+			});
 			if (errors.length) toast.error(errors.join(' '));
+			else if (requested) toast.success('Sent for approval.');
 			else if (action === 'delete') {
 				toast.success('Deleted.');
 				await goto(`/s/${siteId}/cms/${collectionId}`, { replace: true });
@@ -226,6 +238,7 @@
 					canSave={editor.dirty}
 					canPublish={access.publish && !data.item.isArchived}
 					canQueue={access.publish}
+					approval={data.rights.writeMode === 'approval'}
 				/>
 			{:else}
 				<Badge variant="outline" class="gap-1">
@@ -237,6 +250,28 @@
 </PageHeader>
 
 <div class="p-4 md:p-6">
+	{#if pending.current?.length}
+		<div class="mb-4 grid gap-2">
+			{#each pending.current as req (req.id)}
+				<div
+					class="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-sm"
+					role="status"
+				>
+					<Icon name="ClockIcon" class="size-4 text-amber-600" />
+					<span>
+						{req.mine ? 'Your' : `${req.requester}'s`}
+						{req.kind === 'edit'
+							? `changes to ${req.fields.length} ${req.fields.length === 1 ? 'field' : 'fields'}`
+							: req.kind}
+						{req.mine ? 'are' : 'is'} waiting for approval.
+					</span>
+					<Button size="sm" variant="ghost" class="ms-auto" href="/s/{siteId}/approvals/{req.id}">
+						{req.canDecide ? 'Review' : 'View'}
+					</Button>
+				</div>
+			{/each}
+		</div>
+	{/if}
 	{#if result.error}
 		<Empty.Root class="border">
 			<Empty.Header>
