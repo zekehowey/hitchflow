@@ -241,6 +241,14 @@
 						<Label for="mod-{m}" class="font-normal">{MODULE_LABELS[m]}</Label>
 					</div>
 				{/each}
+				{#if policy.modules.pages}
+					<div class="flex items-center gap-2">
+						<Switch id="site-editPages" bind:checked={policy.editPages} />
+						<Label for="site-editPages" class="font-normal">
+							Change pages: titles, addresses, SEO and page translations
+						</Label>
+					</div>
+				{/if}
 				{#each SITE_SWITCHES as [key, label] (key)}
 					<div class="flex items-center gap-2">
 						<Switch id="site-{key}" bind:checked={policy[key]} />

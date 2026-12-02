@@ -1,11 +1,16 @@
 // Refuses changes in a language the person's role doesn't cover (Webflow Localization).
 import { getRequestEvent } from '$app/server';
 import { error } from '@sveltejs/kit';
-import { canWriteLocale } from '#lib/permissions/policy.js';
+import { canWriteLocale, type Policy } from '#lib/permissions/policy.js';
 import type { SiteLocale } from '#lib/locales.js';
 import type { SiteAccess } from '#lib/server/guard.js';
 import { siteLocales } from '#lib/server/locales.js';
 import { clientForSite } from '#lib/server/webflow/access.js';
+
+/** Why a policy may not change content in a language: the languages it may change, in words. */
+export function localeRefusal(policy: Pick<Policy, 'locales'>, locales: SiteLocale[]) {
+	return limitedTo(policy.locales === 'all' ? [] : policy.locales, locales);
+}
 
 /** The languages a policy limited to some may change, in words. */
 function limitedTo(tags: string[], locales: SiteLocale[]) {
@@ -59,7 +64,7 @@ export async function requireLocale(
 	if (policy.locales === 'all' && !ref.tag && !ref.cmsLocaleId && !ref.localeId) return null;
 	const { locales, locale } = await findLocale(site, ref);
 	if (!canWriteLocale(policy, locale?.tag ?? null)) {
-		error(403, limitedTo(policy.locales === 'all' ? [] : policy.locales, locales));
+		error(403, localeRefusal(policy, locales));
 	}
 	return locale;
 }

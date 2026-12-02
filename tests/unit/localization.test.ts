@@ -13,6 +13,7 @@ import {
 } from '../../src/lib/locales';
 import {
 	canWriteLocale,
+	cmsPolicy,
 	emptyPolicy,
 	mergePolicies,
 	normalizePolicy,
@@ -110,7 +111,10 @@ describe('the language permission', () => {
 		const fr = { ...presetPolicy('editor'), locales: ['fr'] };
 		const de = { ...presetPolicy('editor'), locales: ['de'] };
 		expect(mergePolicies([fr, de]).locales).toEqual(expect.arrayContaining(['fr', 'de']));
-		expect(mergePolicies([fr, presetPolicy('viewer')]).locales).toBe('all');
+		// Viewers change nothing, so they add no language: the translator still writes French only.
+		const both = mergePolicies([fr, presetPolicy('viewer')]);
+		expect(both.locales).toEqual(['fr']);
+		expect(cmsPolicy(both, 'c1').locales).toEqual(['fr']);
 	});
 
 	it('keeps stored languages, and treats roles saved before languages existed as all', () => {

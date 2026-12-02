@@ -4,6 +4,7 @@ import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { DrizzleD1Database } from 'drizzle-orm/d1';
 import * as schema from './db/schema';
 import {
+	editScope,
 	mergePolicies,
 	normalizePolicy,
 	presetPolicy,
@@ -110,10 +111,15 @@ export async function resolveSiteAccess(
 }
 
 /** SQL for the items a rule lets someone see, on the wf_items table. */
-export function itemScopeSql(r: CollectionRule, userId: string): SQL | undefined {
-	if (r.items.some((s) => s.kind === 'all')) return undefined;
+export function itemScopeSql(
+	r: CollectionRule,
+	userId: string,
+	purpose: 'view' | 'edit' = 'view'
+): SQL | undefined {
+	const scopes = purpose === 'edit' ? editScope(r) : r.items;
+	if (scopes.some((s) => s.kind === 'all')) return undefined;
 	const t = schema.wfItems;
-	const clauses = r.items.map((s) => {
+	const clauses = scopes.map((s) => {
 		if (s.kind === 'own') return sql`${t.createdBy} = ${userId}`;
 		if (s.kind === 'match' && /^[A-Za-z0-9_-]{1,100}$/.test(s.field)) {
 			// Matches a single value (text, option, reference) or one entry of a multi-reference.

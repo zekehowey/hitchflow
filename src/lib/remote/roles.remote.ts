@@ -58,7 +58,8 @@ const PolicySchema = v.object({
 	publishSite: v.boolean(),
 	// Optional: roles saved from a tab opened before this setting existed.
 	settings: v.optional(v.boolean(), false),
-	// Optional: a tab opened before custom code existed keeps what the role had.
+	// Optional: a tab opened before these settings existed keeps what the role had.
+	editPages: v.optional(v.boolean()),
 	customCode: v.optional(v.picklist(['none', 'view', 'edit'])),
 	siteDomains: v.optional(v.picklist(['all', 'staging']), 'all'),
 	// Locale tags, or every language. Optional like `settings`.
@@ -253,6 +254,7 @@ export const updateRole = command(
 					...policy.modules,
 					analytics: policy.modules.analytics ?? before.modules.analytics
 				},
+				editPages: policy.editPages ?? before.editPages,
 				customCode: policy.customCode ?? before.customCode,
 				ecommerce: policy.ecommerce ?? before.ecommerce,
 				enterprise: {

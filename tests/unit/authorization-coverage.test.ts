@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 const DIR = path.resolve(import.meta.dirname, '../../src/lib/remote');
 const GUARDS =
-	/\b(requireUser|requireAdmin|requireSite|requireSiteManager|requireRoleManager|writer|loadInviteForManagement|allowAnonymous|requireRequest|requireReview|requireComments|requirePages|requirePageWriter|requireShop|requireAnalytics|requireAssets|requireForms|requireUploads|requireImport|requireIntegrations|requireSettings|requireSeo|requireSitemap|requireTeam|requireBranches|requireCustomCode)\(/;
+	/\b(requireUser|requireAdmin|requireSite|requireSiteManager|requireRoleManager|writer|loadInviteForManagement|allowAnonymous|requireRequest|requireReview|requireComments|requirePages|requirePageWriter|requireTranslator|requireShop|requireAnalytics|requireAssets|requireForms|requireUploads|requireImport|requireIntegrations|requireSettings|requireSeo|requireSitemap|requireTeam|requireBranches|requireCustomCode)\(/;
 
 function exportedFunctions(source: string) {
 	const starts = [...source.matchAll(/^export const (\w+) = (query|command|form)\(/gm)];
