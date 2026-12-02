@@ -73,6 +73,7 @@ import IconStack2 from '@tabler/icons-svelte/icons/stack-2';
 import IconSubscript from '@tabler/icons-svelte/icons/subscript';
 import IconSun from '@tabler/icons-svelte/icons/sun';
 import IconSuperscript from '@tabler/icons-svelte/icons/superscript';
+import IconTable from '@tabler/icons-svelte/icons/table';
 import IconToggleLeft from '@tabler/icons-svelte/icons/toggle-left';
 import IconTrash from '@tabler/icons-svelte/icons/trash';
 import IconTypography from '@tabler/icons-svelte/icons/typography';
@@ -158,6 +159,7 @@ export default {
 	SubscriptIcon: IconSubscript,
 	SunIcon: IconSun,
 	SuperscriptIcon: IconSuperscript,
+	TableIcon: IconTable,
 	TabletIcon: IconDeviceTablet,
 	ToggleLeftIcon: IconToggleLeft,
 	Trash2Icon: IconTrash,

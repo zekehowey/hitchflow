@@ -154,6 +154,76 @@ export async function createItem(
 	return item;
 }
 
+/** Creates up to 100 items in one request (Webflow's limit), in the order given. */
+export async function createItems(
+	db: Db,
+	client: WebflowClient,
+	input: {
+		siteId: string;
+		collectionId: string;
+		entries: Record<string, unknown>[];
+		isDraft: boolean;
+		createdBy?: string;
+	}
+): Promise<WebflowItem[]> {
+	const response = await client.request<{ items: WebflowItem[] } | WebflowItem>(
+		'POST',
+		`${itemsPath(input.collectionId)}/insert`,
+		{
+			body: {
+				items: input.entries.map((fieldData) => ({ fieldData, isDraft: input.isDraft }))
+			}
+		}
+	);
+	const items = 'items' in response ? response.items : [response];
+	await store(db, input.siteId, input.collectionId, items);
+	if (input.createdBy && items.length) {
+		await db
+			.update(schema.wfItems)
+			.set({ createdBy: input.createdBy })
+			.where(
+				and(
+					eq(schema.wfItems.collectionId, input.collectionId),
+					sql`${schema.wfItems.id} in (select value from json_each(${JSON.stringify(items.map((i) => i.id))}))`
+				)
+			);
+	}
+	await recount(db, input.collectionId);
+	return items;
+}
+
+/**
+ * Writes fields to up to 100 items in one request. No conflict check: an import overwrites the
+ * fields it maps on purpose, and leaves the others alone.
+ */
+export async function updateItems(
+	db: Db,
+	client: WebflowClient,
+	input: {
+		siteId: string;
+		collectionId: string;
+		changes: { id: string; fieldData: Record<string, unknown> }[];
+		isDraft?: boolean;
+	}
+): Promise<WebflowItem[]> {
+	const response = await client.request<WebflowItem | { items: WebflowItem[] }>(
+		'PATCH',
+		itemsPath(input.collectionId),
+		{
+			body: {
+				items: input.changes.map((c) => ({
+					id: c.id,
+					fieldData: c.fieldData,
+					...(input.isDraft === undefined ? {} : { isDraft: input.isDraft })
+				}))
+			}
+		}
+	);
+	const items = 'items' in response ? response.items : [response];
+	await store(db, input.siteId, input.collectionId, items);
+	return items;
+}
+
 export type ItemAction =
 	'publish' | 'unpublish' | 'archive' | 'unarchive' | 'draft' | 'ready' | 'delete';
 
