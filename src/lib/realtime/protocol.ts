@@ -40,6 +40,8 @@ export const topics = {
 	roles: (siteId: string) => `site:${siteId}:roles`,
 	approvals: (siteId: string) => `site:${siteId}:approvals`,
 	publishing: (siteId: string) => `site:${siteId}:publishing`,
+	/** Static pages' titles, slugs, SEO and schema markup. */
+	pages: (siteId: string) => `site:${siteId}:pages`,
 	/** A review project's threads (published to its `review:<id>` hub). */
 	reviewThreads: (projectId: string) => `review:${projectId}:threads`,
 	groups: 'groups',

@@ -5,6 +5,7 @@
 // per-token rate limits with Webflow's headers and 429 + Retry-After, and holds real state for
 // the endpoints Hitchflow depends on. Tests pass `mock.fetch` to the Webflow client;
 // tests/mock-webflow/server.ts serves it over HTTP for local development.
+import { buildMockPages, pageJson, type MockPage } from './pages.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -153,6 +154,15 @@ export function createMockWebflow(options: MockOptions = {}) {
 	>();
 	const deliveries: { url: string; triggerType: string; itemId: string }[] = [];
 	const lastPublish = new Map<string, number>();
+	const pages = buildMockPages(
+		(options.sites ?? []).map((s) => ({
+			id: s.id,
+			shortName: s.shortName ?? 'site',
+			displayName: s.displayName ?? 'Site'
+		})),
+		options.cms ?? [],
+		now
+	);
 	/** Webflow's own comment threads (left in the Designer), per site. */
 	type MockComment = {
 		id: string;
@@ -315,6 +325,53 @@ export function createMockWebflow(options: MockOptions = {}) {
 		grant: MockToken,
 		headers: Record<string, string>
 	): Promise<Response | null> {
+		if (template === '/sites/{site_id}/pages' && request.method === 'GET') {
+			const list = [...pages.values()].filter((p) => p.siteId === params.site_id).map(pageJson);
+			const offset = Number(url.searchParams.get('offset') ?? 0);
+			const limit = Number(url.searchParams.get('limit') ?? 100);
+			return json(
+				200,
+				{
+					pages: list.slice(offset, offset + limit),
+					pagination: { limit, offset, total: list.length }
+				},
+				headers
+			);
+		}
+		if (template.startsWith('/pages/{page_id}')) {
+			const page = pages.get(params.page_id);
+			if (!page || !grant.siteIds.includes(page.siteId)) {
+				return error(404, 'resource_not_found', 'Page not found', headers);
+			}
+			if (template === '/pages/{page_id}' && request.method === 'PUT') {
+				const body = (await request.json()) as Partial<MockPage>;
+				if (typeof body.title === 'string') page.title = body.title;
+				if (typeof body.slug === 'string' && page.publishedPath !== '/' && !page.collectionId) {
+					page.slug = body.slug;
+					page.publishedPath = page.publishedPath.replace(/[^/]*$/, body.slug);
+				}
+				if (body.seo) page.seo = { ...page.seo, ...body.seo };
+				if (body.openGraph) page.openGraph = { ...page.openGraph, ...body.openGraph };
+				page.lastUpdated = new Date(now()).toISOString();
+				return json(200, pageJson(page), headers);
+			}
+			if (template === '/pages/{page_id}/dom' && request.method === 'GET') {
+				return json(
+					200,
+					{
+						pageId: page.id,
+						branchId: null,
+						nodes: page.nodes,
+						pagination: { limit: 100, offset: 0, total: page.nodes.length },
+						lastUpdated: page.lastUpdated
+					},
+					headers
+				);
+			}
+			if (template === '/pages/{page_id}' && request.method === 'GET') {
+				return json(200, pageJson(page), headers);
+			}
+		}
 		if (template.startsWith('/sites/{site_id}/comments')) {
 			const forSite = [...commentThreads.values()].filter((t) => t.siteId === params.site_id);
 			if (template === '/sites/{site_id}/comments' && request.method === 'GET') {
@@ -678,6 +735,56 @@ export function createMockWebflow(options: MockOptions = {}) {
 				...rateHeaders,
 				'retry-after': String(retry)
 			});
+		}
+
+		// Beta endpoints (not in the v2 spec): JSON-LD schema markup on pages.
+		const beta = url.pathname.match(/^\/beta\/pages\/([^/]+)\/schema-markup$/);
+		if (beta) {
+			const page = pages.get(decodeURIComponent(beta[1]));
+			if (!page || !grant.siteIds.includes(page.siteId)) {
+				return error(404, 'resource_not_found', 'Page not found', rateHeaders);
+			}
+			const scopes = grant.scopes.map((s) => s.toLowerCase());
+			if (request.method === 'PUT') {
+				if (!scopes.includes('pages:write')) {
+					return error(
+						403,
+						'missing_scopes',
+						'OAuthForbidden: missing scope pages:write',
+						rateHeaders
+					);
+				}
+				const body = (await request.json()) as { jsonLdSchema?: unknown };
+				let value: unknown = body.jsonLdSchema ?? null;
+				if (typeof value === 'string') {
+					try {
+						value = JSON.parse(value.replace(/^\s*<script[^>]*>|<\/script>\s*$/g, '')) as unknown;
+					} catch {
+						return error(400, 'validation_error', 'jsonLdSchema is not valid JSON', rateHeaders);
+					}
+				}
+				if (value !== null && (typeof value !== 'object' || Array.isArray(value))) {
+					return error(400, 'validation_error', 'jsonLdSchema must be an object', rateHeaders);
+				}
+				page.jsonLdSchema = value as Record<string, unknown> | null;
+			} else if (request.method !== 'GET') {
+				return error(405, 'method_not_allowed', 'Method not allowed', rateHeaders);
+			}
+			return json(
+				200,
+				{
+					id: page.id,
+					siteId: page.siteId,
+					localeId: null,
+					effectiveLocaleId: page.jsonLdSchema ? 'primary' : null,
+					publishedPath: page.publishedPath,
+					lastUpdated: page.lastUpdated,
+					jsonLdSchema: page.jsonLdSchema,
+					rawJsonLdSchema: page.jsonLdSchema ? JSON.stringify(page.jsonLdSchema) : null,
+					isInherited: false
+				},
+				rateHeaders
+			);
 		}
 
 		const route = routes.find((r) => r.method === request.method && r.pattern.test(path));

@@ -59,5 +59,8 @@ export const AUDIT_LABELS: Record<string, string> = {
 	'review.round.close': 'Closed a review round',
 	'webflow.comment.reply': 'Replied to a Webflow comment',
 	'webflow.comment.resolve': 'Resolved a Webflow comment',
-	'webflow.comment.reopen': 'Reopened a Webflow comment'
+	'webflow.comment.reopen': 'Reopened a Webflow comment',
+	'page.update': 'Edited a page',
+	'page.bulk_update': 'Edited SEO for several pages',
+	'page.schema': "Changed a page's schema markup"
 };
