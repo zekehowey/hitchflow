@@ -76,7 +76,8 @@ async function respond(req: http.IncomingMessage, res: http.ServerResponse) {
 				? null
 				: sampleSite(
 						new URL(req.url ?? '/', 'http://localhost').pathname,
-						mock.collections.values()
+						mock.collections.values(),
+						new URL(req.url ?? '/', 'http://localhost').searchParams
 					)) ??
 			(await mock.fetch(`http://localhost:${port}${req.url}`, {
 				method: req.method,

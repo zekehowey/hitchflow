@@ -9,6 +9,8 @@ import { startSync } from '../lib/server/cms/start';
 import { handleAssetUpload } from './assets-route';
 import { handleWebhook } from './webhook-route';
 import { handleReviewProxy } from './review-proxy';
+import { handleFormUploads } from './form-uploads-route';
+import { cleanUpFormUploads } from '../lib/server/forms/uploads-cleanup';
 import { handleRealtime } from './realtime-route';
 
 export { WebflowGate } from './webflow-gate';
@@ -24,6 +26,7 @@ export default {
 		if (pathname === '/api/assets') return handleAssetUpload(request, env);
 		if (pathname.startsWith('/api/webhooks/webflow/')) return handleWebhook(request, env);
 		if (pathname.startsWith('/_r/')) return handleReviewProxy(request, env);
+		if (pathname.startsWith('/api/form-uploads/')) return handleFormUploads(request, env);
 		return new Response('Not found', { status: 404 });
 	},
 	/** Cron trigger: re-syncs every site's CMS, catching changes made directly in Webflow. */
@@ -39,6 +42,14 @@ export default {
 				);
 			}
 		}
-		console.log(JSON.stringify({ event: 'cron', cron: controller.cron, sites: sites.length }));
+		let uploads: unknown = null;
+		try {
+			uploads = await cleanUpFormUploads(db, env.FILES);
+		} catch (error) {
+			console.error(JSON.stringify({ event: 'cron_uploads_cleanup_failed', error: String(error) }));
+		}
+		console.log(
+			JSON.stringify({ event: 'cron', cron: controller.cron, sites: sites.length, uploads })
+		);
 	}
 } satisfies ExportedHandler<Env>;
