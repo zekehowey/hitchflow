@@ -38,6 +38,7 @@ export const topics = {
 	audit: 'audit',
 	siteMembers: (siteId: string) => `site:${siteId}:members`,
 	roles: (siteId: string) => `site:${siteId}:roles`,
+	approvals: (siteId: string) => `site:${siteId}:approvals`,
 	groups: 'groups',
 	/** The site's collections, their item counts and the sync status. */
 	cms: (siteId: string) => `site:${siteId}:cms`,

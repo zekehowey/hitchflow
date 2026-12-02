@@ -8,6 +8,9 @@
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import { isAdminRole, type DeploymentRole } from '#lib/access.js';
 	import { getMySites } from '#lib/remote/app.remote.js';
+	import { approvalsSummary } from '#lib/remote/approvals.remote.js';
+	import { getRealtime, live } from '#lib/realtime/connection.svelte.js';
+	import { topics } from '#lib/realtime/protocol.js';
 	import SiteSwitcher from './site-switcher.svelte';
 	import NavUser from './nav-user.svelte';
 
@@ -19,7 +22,14 @@
 	const current = $derived(sites.find((s) => s.id === page.params.siteId) ?? null);
 	const canManagePeople = $derived(!!current?.can.people);
 
-	type NavItem = { title: string; href?: string; icon: IconName; soon?: string };
+	type NavItem = { title: string; href?: string; icon: IconName; soon?: string; badge?: number };
+	const approvals = $derived(current?.can.modules.cms ? approvalsSummary(current.id) : null);
+	const realtime = getRealtime();
+	live(
+		() => realtime.site,
+		() => (current ? [topics.approvals(current.id)] : []),
+		() => approvals?.refresh()
+	);
 	const siteNav = $derived<NavItem[]>(
 		current
 			? [
@@ -31,6 +41,18 @@
 					{ title: 'Assets', icon: 'ImageIcon', soon: 'Phase 2' },
 					{ title: 'Forms', icon: 'InboxIcon', soon: 'Phase 5' },
 					{ title: 'Review', icon: 'MessageSquareIcon', soon: 'Phase 4' },
+					...(current.can.modules.cms
+						? [
+								{
+									title: 'Approvals',
+									href: `/s/${current.id}/approvals`,
+									icon: 'CheckIcon',
+									badge: approvals?.current
+										? approvals.current.toDecide + approvals.current.mine
+										: 0
+								} as NavItem
+							]
+						: []),
 					...(canManagePeople
 						? [{ title: 'People', href: `/s/${current.id}/people`, icon: 'UsersIcon' } as NavItem]
 						: []),
@@ -65,6 +87,9 @@
 								</a>
 							{/snippet}
 						</Sidebar.MenuButton>
+						{#if item.badge}
+							<Sidebar.MenuBadge>{item.badge}</Sidebar.MenuBadge>
+						{/if}
 					{:else}
 						<Sidebar.MenuButton
 							aria-disabled="true"

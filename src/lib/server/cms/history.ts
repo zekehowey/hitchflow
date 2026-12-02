@@ -45,6 +45,8 @@ export async function recordRevision(
 		kind: RevisionKind;
 		before?: Record<string, unknown>;
 		after?: Record<string, unknown>;
+		/** The approved change request this came from. */
+		requestId?: string;
 	}
 ) {
 	await db.insert(schema.itemRevisions).values({
@@ -55,6 +57,7 @@ export async function recordRevision(
 		actorUserId: entry.actorUserId,
 		kind: entry.kind,
 		before: entry.before ?? {},
-		after: entry.after ?? {}
+		after: entry.after ?? {},
+		requestId: entry.requestId ?? null
 	});
 }

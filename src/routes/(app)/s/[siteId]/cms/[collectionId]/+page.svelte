@@ -123,7 +123,19 @@
 		bulkBusy = true;
 		const ids = [...selected];
 		try {
-			const { errors } = await itemAction({ siteId, collectionId, itemIds: ids, action });
+			const { errors, requested } = await itemAction({
+				siteId,
+				collectionId,
+				itemIds: ids,
+				action
+			});
+			if (requested) {
+				toast.success(
+					`Sent ${requested} ${requested === 1 ? 'request' : 'requests'} for approval.`
+				);
+				selected.clear();
+				return;
+			}
 			const done = {
 				publish: 'Published',
 				unpublish: 'Unpublished',

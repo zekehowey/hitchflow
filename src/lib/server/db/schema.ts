@@ -351,9 +351,48 @@ export const itemRevisions = sqliteTable(
 		/** Values of the changed fields before and after. */
 		before: text('before', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
 		after: text('after', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+		/** The approved change request this came from, if any. */
+		requestId: text('request_id'),
 		createdAt: timestamps.createdAt
 	},
 	(t) => [index('item_revisions_item_idx').on(t.collectionId, t.itemId, t.createdAt)]
+);
+
+/**
+ * Changes waiting for approval: made by someone whose role says their changes go live "after
+ * approval". Applied with the approver's rights when approved.
+ */
+export const changeRequests = sqliteTable(
+	'change_requests',
+	{
+		id: text('id').primaryKey(),
+		siteId: text('site_id')
+			.notNull()
+			.references(() => sites.id, { onDelete: 'cascade' }),
+		collectionId: text('collection_id').notNull(),
+		/** The item; null for a request to create one (until it is approved). */
+		itemId: text('item_id'),
+		itemName: text('item_name').notNull(),
+		kind: text('kind', {
+			enum: ['edit', 'create', 'publish', 'unpublish', 'archive', 'unarchive', 'delete']
+		}).notNull(),
+		/** Proposed values of the changed fields (edit, create). */
+		fieldData: text('field_data', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+		/** Those fields' values when the request was made, to spot changes since. */
+		base: text('base', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+		status: text('status', { enum: ['pending', 'approved', 'rejected', 'withdrawn'] })
+			.notNull()
+			.default('pending'),
+		requestedBy: text('requested_by').references(() => users.id, { onDelete: 'set null' }),
+		decidedBy: text('decided_by').references(() => users.id, { onDelete: 'set null' }),
+		note: text('note'),
+		createdAt: timestamps.createdAt,
+		decidedAt: integer('decided_at', { mode: 'timestamp_ms' })
+	},
+	(t) => [
+		index('change_requests_site_idx').on(t.siteId, t.status, t.createdAt),
+		index('change_requests_item_idx').on(t.collectionId, t.itemId)
+	]
 );
 
 /** WebAuthn credentials (passkeys). The id is the credential id, base64url. */
@@ -395,4 +434,5 @@ export type Invite = typeof invites.$inferSelect;
 export type Site = typeof sites.$inferSelect;
 export type SiteMember = typeof siteMembers.$inferSelect;
 export type Role = typeof roles.$inferSelect;
+export type ChangeRequest = typeof changeRequests.$inferSelect;
 export type Group = typeof groups.$inferSelect;

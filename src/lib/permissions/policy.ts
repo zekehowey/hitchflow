@@ -293,7 +293,7 @@ export function canCms(
 	if (r.access !== 'edit') return deny(' (read-only)');
 	if (action === 'edit') return { ok: true, reason: '' };
 	if (action === 'publish' && r.writeMode !== 'direct') {
-		return deny(r.writeMode === 'draft' ? ' (drafts only)' : ' (changes need approval)');
+		return deny(r.writeMode === 'draft' ? ' (drafts only)' : ' directly (changes need approval)');
 	}
 	return r[action] ? { ok: true, reason: '' } : deny('');
 }
@@ -373,4 +373,41 @@ export function richTextViolations(html: string, rules: RichTextRules) {
 		images: rules.images ? 0 : count(/<figure[^>]*figure-type-image|<img[\s>]/gi),
 		embeds: rules.embeds ? 0 : count(/class="[^"]*w-embed|<iframe[\s>]|<wf-component[\s>]/gi)
 	};
+}
+
+export type RequestKind =
+	'edit' | 'create' | 'publish' | 'unpublish' | 'archive' | 'unarchive' | 'delete';
+
+const RIGHT_FOR: Record<RequestKind, 'edit' | 'create' | 'publish' | 'archive' | 'delete'> = {
+	edit: 'edit',
+	create: 'create',
+	publish: 'publish',
+	unpublish: 'publish',
+	archive: 'archive',
+	unarchive: 'archive',
+	delete: 'delete'
+};
+
+/** Whether someone whose changes need approval may ask for this change. */
+export function mayRequest(policy: Policy, kind: RequestKind, collectionId: string): boolean {
+	if (!policy.modules.cms) return false;
+	const r = collectionRule(policy, collectionId);
+	if (r.access !== 'edit' || r.writeMode !== 'approval') return false;
+	const right = RIGHT_FOR[kind];
+	return right === 'edit' || r[right];
+}
+
+/** Whether someone may approve a change: they could make it themselves, directly. */
+export function mayApprove(
+	policy: Policy,
+	kind: RequestKind,
+	collectionId: string,
+	fieldSlugs: string[] = []
+): boolean {
+	if (!policy.modules.cms) return false;
+	const r = collectionRule(policy, collectionId);
+	if (r.access !== 'edit' || r.writeMode !== 'direct') return false;
+	const right = RIGHT_FOR[kind];
+	if (right !== 'edit' && !r[right]) return false;
+	return fieldSlugs.every((slug) => fieldMode(r, slug) === 'edit');
 }

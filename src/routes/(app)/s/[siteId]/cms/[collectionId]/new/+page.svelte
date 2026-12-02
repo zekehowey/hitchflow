@@ -63,7 +63,7 @@
 			const fieldData = Object.fromEntries(
 				Object.entries(editor.changes().fieldData).filter(([, v]) => v !== null && v !== '')
 			);
-			const { id } = await createItem({
+			const { id, requestId } = await createItem({
 				siteId,
 				collectionId,
 				fieldData,
@@ -71,6 +71,11 @@
 				publish: mode === 'publish'
 			});
 			created = true;
+			if (requestId) {
+				toast.success('Sent for approval.');
+				await goto(`/s/${siteId}/approvals/${requestId}`, { replace: true });
+				return;
+			}
 			toast.success(mode === 'publish' ? 'Created and published.' : 'Created.');
 			await goto(`/s/${siteId}/cms/${collectionId}/${id}`, { replace: true });
 		} catch (e) {
@@ -107,6 +112,7 @@
 				canSave={!!editor}
 				canPublish={data.rights.publish}
 				canQueue={data.rights.publish}
+				approval={data.rights.writeMode === 'approval'}
 				publishLabel="Create and publish"
 			/>
 		{/if}
