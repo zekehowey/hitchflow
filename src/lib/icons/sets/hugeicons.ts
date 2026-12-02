@@ -19,6 +19,7 @@ import { CircleIcon } from '@hugeicons/core-free-icons';
 import { Clock01Icon } from '@hugeicons/core-free-icons';
 import { ComputerIcon } from '@hugeicons/core-free-icons';
 import { Copy01Icon } from '@hugeicons/core-free-icons';
+import { CursorPointer01Icon } from '@hugeicons/core-free-icons';
 import { DashboardSquare01Icon } from '@hugeicons/core-free-icons';
 import { DatabaseIcon } from '@hugeicons/core-free-icons';
 import { Delete02Icon } from '@hugeicons/core-free-icons';
@@ -46,6 +47,8 @@ import { MoreHorizontalCircle01Icon } from '@hugeicons/core-free-icons';
 import { MultiplicationSignCircleIcon } from '@hugeicons/core-free-icons';
 import { PackageIcon } from '@hugeicons/core-free-icons';
 import { PaintBoardIcon } from '@hugeicons/core-free-icons';
+import { PauseIcon } from '@hugeicons/core-free-icons';
+import { PlayIcon } from '@hugeicons/core-free-icons';
 import { PlusSignIcon } from '@hugeicons/core-free-icons';
 import { QuoteDownIcon } from '@hugeicons/core-free-icons';
 import { RadioButtonIcon } from '@hugeicons/core-free-icons';
@@ -58,11 +61,13 @@ import { Settings01Icon } from '@hugeicons/core-free-icons';
 import { ShieldIcon } from '@hugeicons/core-free-icons';
 import { ShuffleIcon } from '@hugeicons/core-free-icons';
 import { SidebarLeftIcon } from '@hugeicons/core-free-icons';
+import { SmartPhone01Icon } from '@hugeicons/core-free-icons';
 import { SparklesIcon } from '@hugeicons/core-free-icons';
 import { SquareLock02Icon } from '@hugeicons/core-free-icons';
 import { SubscriptIcon } from '@hugeicons/core-free-icons';
 import { SunIcon } from '@hugeicons/core-free-icons';
 import { SuperscriptIcon } from '@hugeicons/core-free-icons';
+import { Tablet01Icon } from '@hugeicons/core-free-icons';
 import { TextBoldIcon } from '@hugeicons/core-free-icons';
 import { TextFontIcon } from '@hugeicons/core-free-icons';
 import { TextItalicIcon } from '@hugeicons/core-free-icons';
@@ -124,12 +129,15 @@ export default {
 	MonitorIcon: ComputerIcon,
 	MoonIcon: MoonIcon,
 	MoreHorizontalIcon: MoreHorizontalCircle01Icon,
+	MousePointerClickIcon: CursorPointer01Icon,
 	OctagonXIcon: MultiplicationSignCircleIcon,
 	PaletteIcon: PaintBoardIcon,
 	PanelLeftIcon: SidebarLeftIcon,
 	PaperclipIcon: AttachmentIcon,
+	PauseIcon: PauseIcon,
 	PencilIcon: EditIcon,
 	PhoneIcon: CallIcon,
+	PlayIcon: PlayIcon,
 	PlusIcon: PlusSignIcon,
 	QuoteIcon: QuoteDownIcon,
 	Redo2Icon: RedoIcon,
@@ -141,10 +149,12 @@ export default {
 	SettingsIcon: Settings01Icon,
 	ShieldIcon: ShieldIcon,
 	ShuffleIcon: ShuffleIcon,
+	SmartphoneIcon: SmartPhone01Icon,
 	SparklesIcon: SparklesIcon,
 	SubscriptIcon: SubscriptIcon,
 	SunIcon: SunIcon,
 	SuperscriptIcon: SuperscriptIcon,
+	TabletIcon: Tablet01Icon,
 	ToggleLeftIcon: ToggleOffIcon,
 	Trash2Icon: Delete02Icon,
 	TriangleAlertIcon: Alert02Icon,

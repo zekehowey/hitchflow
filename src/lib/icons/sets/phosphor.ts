@@ -22,7 +22,10 @@ import CircleIcon from 'phosphor-svelte/lib/Circle';
 import ClockIcon from 'phosphor-svelte/lib/Clock';
 import CopyIcon from 'phosphor-svelte/lib/Copy';
 import CubeIcon from 'phosphor-svelte/lib/Cube';
+import CursorClickIcon from 'phosphor-svelte/lib/CursorClick';
 import DatabaseIcon from 'phosphor-svelte/lib/Database';
+import DeviceMobileIcon from 'phosphor-svelte/lib/DeviceMobile';
+import DeviceTabletIcon from 'phosphor-svelte/lib/DeviceTablet';
 import DotsThreeOutlineIcon from 'phosphor-svelte/lib/DotsThreeOutline';
 import EnvelopeIcon from 'phosphor-svelte/lib/Envelope';
 import EyeIcon from 'phosphor-svelte/lib/Eye';
@@ -47,8 +50,10 @@ import MoonIcon from 'phosphor-svelte/lib/Moon';
 import PaletteIcon from 'phosphor-svelte/lib/Palette';
 import PaperPlaneTiltIcon from 'phosphor-svelte/lib/PaperPlaneTilt';
 import PaperclipIcon from 'phosphor-svelte/lib/Paperclip';
+import PauseIcon from 'phosphor-svelte/lib/Pause';
 import PencilIcon from 'phosphor-svelte/lib/Pencil';
 import PhoneIcon from 'phosphor-svelte/lib/Phone';
+import PlayIcon from 'phosphor-svelte/lib/Play';
 import PlusIcon from 'phosphor-svelte/lib/Plus';
 import QuotesIcon from 'phosphor-svelte/lib/Quotes';
 import RadioButtonIcon from 'phosphor-svelte/lib/RadioButton';
@@ -124,12 +129,15 @@ export default {
 	MonitorIcon: MonitorIcon,
 	MoonIcon: MoonIcon,
 	MoreHorizontalIcon: DotsThreeOutlineIcon,
+	MousePointerClickIcon: CursorClickIcon,
 	OctagonXIcon: XCircleIcon,
 	PaletteIcon: PaletteIcon,
 	PanelLeftIcon: SidebarIcon,
 	PaperclipIcon: PaperclipIcon,
+	PauseIcon: PauseIcon,
 	PencilIcon: PencilIcon,
 	PhoneIcon: PhoneIcon,
+	PlayIcon: PlayIcon,
 	PlusIcon: PlusIcon,
 	QuoteIcon: QuotesIcon,
 	Redo2Icon: ArrowUUpRightIcon,
@@ -141,10 +149,12 @@ export default {
 	SettingsIcon: GearIcon,
 	ShieldIcon: ShieldIcon,
 	ShuffleIcon: ShuffleIcon,
+	SmartphoneIcon: DeviceMobileIcon,
 	SparklesIcon: SparkleIcon,
 	SubscriptIcon: TextSubscriptIcon,
 	SunIcon: SunIcon,
 	SuperscriptIcon: TextSuperscriptIcon,
+	TabletIcon: DeviceTabletIcon,
 	ToggleLeftIcon: ToggleLeftIcon,
 	Trash2Icon: TrashIcon,
 	TriangleAlertIcon: WarningIcon,

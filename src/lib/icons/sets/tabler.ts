@@ -20,11 +20,14 @@ import IconChevronUp from '@tabler/icons-svelte/icons/chevron-up';
 import IconCircle from '@tabler/icons-svelte/icons/circle';
 import IconCircleCheck from '@tabler/icons-svelte/icons/circle-check';
 import IconCircleDot from '@tabler/icons-svelte/icons/circle-dot';
+import IconClick from '@tabler/icons-svelte/icons/click';
 import IconClock from '@tabler/icons-svelte/icons/clock';
 import IconCopy from '@tabler/icons-svelte/icons/copy';
 import IconDatabase from '@tabler/icons-svelte/icons/database';
 import IconDeviceDesktop from '@tabler/icons-svelte/icons/device-desktop';
 import IconDeviceFloppy from '@tabler/icons-svelte/icons/device-floppy';
+import IconDeviceMobile from '@tabler/icons-svelte/icons/device-mobile';
+import IconDeviceTablet from '@tabler/icons-svelte/icons/device-tablet';
 import IconDots from '@tabler/icons-svelte/icons/dots';
 import IconExternalLink from '@tabler/icons-svelte/icons/external-link';
 import IconEye from '@tabler/icons-svelte/icons/eye';
@@ -52,6 +55,8 @@ import IconPaperclip from '@tabler/icons-svelte/icons/paperclip';
 import IconPencil from '@tabler/icons-svelte/icons/pencil';
 import IconPhone from '@tabler/icons-svelte/icons/phone';
 import IconPhoto from '@tabler/icons-svelte/icons/photo';
+import IconPlayerPause from '@tabler/icons-svelte/icons/player-pause';
+import IconPlayerPlay from '@tabler/icons-svelte/icons/player-play';
 import IconPlus from '@tabler/icons-svelte/icons/plus';
 import IconQuote from '@tabler/icons-svelte/icons/quote';
 import IconRefresh from '@tabler/icons-svelte/icons/refresh';
@@ -124,12 +129,15 @@ export default {
 	MonitorIcon: IconDeviceDesktop,
 	MoonIcon: IconMoon,
 	MoreHorizontalIcon: IconDots,
+	MousePointerClickIcon: IconClick,
 	OctagonXIcon: IconAlertOctagon,
 	PaletteIcon: IconPalette,
 	PanelLeftIcon: IconLayoutSidebar,
 	PaperclipIcon: IconPaperclip,
+	PauseIcon: IconPlayerPause,
 	PencilIcon: IconPencil,
 	PhoneIcon: IconPhone,
+	PlayIcon: IconPlayerPlay,
 	PlusIcon: IconPlus,
 	QuoteIcon: IconQuote,
 	Redo2Icon: IconArrowForwardUp,
@@ -141,10 +149,12 @@ export default {
 	SettingsIcon: IconSettings,
 	ShieldIcon: IconShield,
 	ShuffleIcon: IconArrowsShuffle,
+	SmartphoneIcon: IconDeviceMobile,
 	SparklesIcon: IconSparkles,
 	SubscriptIcon: IconSubscript,
 	SunIcon: IconSun,
 	SuperscriptIcon: IconSuperscript,
+	TabletIcon: IconDeviceTablet,
 	ToggleLeftIcon: IconToggleLeft,
 	Trash2Icon: IconTrash,
 	TriangleAlertIcon: IconAlertTriangle,

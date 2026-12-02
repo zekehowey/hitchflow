@@ -429,6 +429,107 @@ export const publishJobs = sqliteTable(
 	(t) => [index('publish_jobs_site_idx').on(t.siteId, t.createdAt)]
 );
 
+/** A review project: a site's staging or live address, shown in the review canvas. */
+export const reviewProjects = sqliteTable(
+	'review_projects',
+	{
+		id: text('id').primaryKey(),
+		siteId: text('site_id')
+			.notNull()
+			.references(() => sites.id, { onDelete: 'cascade' }),
+		name: text('name').notNull(),
+		/** Where the canvas starts, e.g. https://acme.webflow.io/ */
+		baseUrl: text('base_url').notNull(),
+		/** Hosts the proxy may fetch for this project. */
+		hosts: text('hosts', { mode: 'json' }).$type<string[]>().notNull(),
+		archivedAt: integer('archived_at', { mode: 'timestamp_ms' }),
+		createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+		...timestamps
+	},
+	(t) => [index('review_projects_site_idx').on(t.siteId)]
+);
+
+/** Share links for guests: a secret token, optional password and expiry, commenting on or off. */
+export const reviewLinks = sqliteTable(
+	'review_links',
+	{
+		id: text('id').primaryKey(),
+		projectId: text('project_id')
+			.notNull()
+			.references(() => reviewProjects.id, { onDelete: 'cascade' }),
+		tokenHash: text('token_hash').notNull(),
+		label: text('label').notNull(),
+		passwordHash: text('password_hash'),
+		expiresAt: integer('expires_at', { mode: 'timestamp_ms' }),
+		/** Guests may comment (otherwise view only). */
+		canComment: integer('can_comment', { mode: 'boolean' }).notNull().default(true),
+		/** Commenting paused for everyone using this link. */
+		paused: integer('paused', { mode: 'boolean' }).notNull().default(false),
+		createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+		createdAt: timestamps.createdAt,
+		revokedAt: integer('revoked_at', { mode: 'timestamp_ms' })
+	},
+	(t) => [
+		uniqueIndex('review_links_token_unique').on(t.tokenHash),
+		index('review_links_project_idx').on(t.projectId)
+	]
+);
+
+export type { ReviewAnchor } from '../../review/types';
+import type { ReviewAnchor } from '../../review/types';
+
+/** A pinned comment thread on a page. */
+export const reviewThreads = sqliteTable(
+	'review_threads',
+	{
+		id: text('id').primaryKey(),
+		projectId: text('project_id')
+			.notNull()
+			.references(() => reviewProjects.id, { onDelete: 'cascade' }),
+		/** Per-project number shown on the pin (1, 2, 3…). */
+		number: integer('number').notNull(),
+		pagePath: text('page_path').notNull(),
+		pageTitle: text('page_title'),
+		anchor: text('anchor', { mode: 'json' }).$type<ReviewAnchor>().notNull(),
+		status: text('status', { enum: ['open', 'in_progress', 'resolved'] })
+			.notNull()
+			.default('open'),
+		/** internal: only the team sees it, never guests. */
+		visibility: text('visibility', { enum: ['public', 'internal'] })
+			.notNull()
+			.default('public'),
+		authorUserId: text('author_user_id').references(() => users.id, { onDelete: 'set null' }),
+		guestName: text('guest_name'),
+		guestEmail: text('guest_email'),
+		resolvedBy: text('resolved_by'),
+		resolvedAt: integer('resolved_at', { mode: 'timestamp_ms' }),
+		...timestamps
+	},
+	(t) => [
+		index('review_threads_project_idx').on(t.projectId, t.pagePath),
+		uniqueIndex('review_threads_number_unique').on(t.projectId, t.number)
+	]
+);
+
+export const reviewComments = sqliteTable(
+	'review_comments',
+	{
+		id: text('id').primaryKey(),
+		threadId: text('thread_id')
+			.notNull()
+			.references(() => reviewThreads.id, { onDelete: 'cascade' }),
+		body: text('body').notNull(),
+		authorUserId: text('author_user_id').references(() => users.id, { onDelete: 'set null' }),
+		guestName: text('guest_name'),
+		guestEmail: text('guest_email'),
+		/** A team-only note inside a public thread. */
+		internal: integer('internal', { mode: 'boolean' }).notNull().default(false),
+		createdAt: timestamps.createdAt,
+		editedAt: integer('edited_at', { mode: 'timestamp_ms' })
+	},
+	(t) => [index('review_comments_thread_idx').on(t.threadId, t.createdAt)]
+);
+
 /** WebAuthn credentials (passkeys). The id is the credential id, base64url. */
 export const passkeys = sqliteTable(
 	'passkeys',
@@ -470,4 +571,7 @@ export type SiteMember = typeof siteMembers.$inferSelect;
 export type Role = typeof roles.$inferSelect;
 export type ChangeRequest = typeof changeRequests.$inferSelect;
 export type PublishJob = typeof publishJobs.$inferSelect;
+export type ReviewProject = typeof reviewProjects.$inferSelect;
+export type ReviewLink = typeof reviewLinks.$inferSelect;
+export type ReviewThread = typeof reviewThreads.$inferSelect;
 export type Group = typeof groups.$inferSelect;

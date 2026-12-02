@@ -45,7 +45,7 @@ export const listGroups = query(async () => {
 			id: schema.groups.id,
 			name: schema.groups.name,
 			createdAt: schema.groups.createdAt,
-			sites: sql<number>`(select count(*) from ${schema.siteGroups} where ${schema.siteGroups.groupId} = ${schema.groups.id})`
+			sites: sql<number>`(select count(*) from ${schema.siteGroups} where ${schema.siteGroups.groupId} = "groups"."id")`
 		})
 		.from(schema.groups)
 		.orderBy(asc(schema.groups.name));

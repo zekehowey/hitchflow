@@ -65,6 +65,17 @@ async function deriveBytes(secret: string, label: string, length = 32): Promise<
 	);
 }
 
+/** An HMAC-SHA-256 key derived from the app secret, for signed tokens. */
+export async function deriveHmacKey(secret: string, label: string): Promise<CryptoKey> {
+	return crypto.subtle.importKey(
+		'raw',
+		await deriveBytes(secret, label),
+		{ name: 'HMAC', hash: 'SHA-256' },
+		false,
+		['sign', 'verify']
+	);
+}
+
 export async function deriveAesKey(secret: string, label: string): Promise<CryptoKey> {
 	return crypto.subtle.importKey('raw', await deriveBytes(secret, label), 'AES-GCM', false, [
 		'encrypt',

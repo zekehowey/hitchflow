@@ -43,7 +43,15 @@
 					{ title: 'Pages & SEO', icon: 'FileTextIcon', soon: 'Phase 5' },
 					{ title: 'Assets', icon: 'ImageIcon', soon: 'Phase 2' },
 					{ title: 'Forms', icon: 'InboxIcon', soon: 'Phase 5' },
-					{ title: 'Review', icon: 'MessageSquareIcon', soon: 'Phase 4' },
+					...(current.can.modules.review
+						? [
+								{
+									title: 'Review',
+									href: `/s/${current.id}/review`,
+									icon: 'MessageSquareIcon'
+								} as NavItem
+							]
+						: []),
 					...(current.can.modules.cms
 						? [
 								{

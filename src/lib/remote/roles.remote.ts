@@ -94,8 +94,8 @@ export const listRoles = query(Id, async (siteId) => {
 			description: schema.roles.description,
 			base: schema.roles.base,
 			updatedAt: schema.roles.updatedAt,
-			people: sql<number>`(select count(*) from ${schema.siteMembers} where ${schema.siteMembers.roleId} = ${schema.roles.id})`,
-			groups: sql<number>`(select count(*) from ${schema.siteGroups} where ${schema.siteGroups.roleId} = ${schema.roles.id})`
+			people: sql<number>`(select count(*) from ${schema.siteMembers} where ${schema.siteMembers.roleId} = "roles"."id")`,
+			groups: sql<number>`(select count(*) from ${schema.siteGroups} where ${schema.siteGroups.roleId} = "roles"."id")`
 		})
 		.from(schema.roles)
 		.where(eq(schema.roles.siteId, siteId))
