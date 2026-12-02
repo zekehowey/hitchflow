@@ -41,6 +41,11 @@ export interface SiteSummary {
 		/** Page branches, when the site has them (or the token can't tell yet). */
 		branches?: 'none' | 'view' | 'edit';
 	} | null;
+	/**
+	 * The site's custom code (scripts added through the Webflow app), when the app is connected to
+	 * the site and the person's role includes it.
+	 */
+	customCode?: 'none' | 'view' | 'edit';
 	/** What the sidebar needs to know. */
 	can: {
 		people: boolean;

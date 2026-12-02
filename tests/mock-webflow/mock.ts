@@ -26,6 +26,7 @@ import { analyticsOps, type MockAnalytics } from './analytics.ts';
 import { shopOps } from './shop.ts';
 import { enterpriseOps, type MockEnterprise } from './enterprise.ts';
 import { branchOps } from './branches.ts';
+import { customCodeOps, type MockApp } from './custom-code.ts';
 import { teamOps } from './team.ts';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -142,10 +143,16 @@ export interface MockToken {
 	siteIds: string[];
 	/** Requests per minute, as reported in X-RateLimit-Limit. */
 	rateLimit?: number;
+	/** Set for tokens issued to a Webflow app (OAuth), which alone may manage custom code. */
+	app?: { id: string; clientId: string; displayName: string };
+	/** The Webflow user who authorized the app. */
+	user?: { id: string; email: string; firstName: string; lastName: string };
 }
 
 export interface MockOptions {
 	tokens?: Record<string, MockToken>;
+	/** Webflow apps people can authorize at /oauth/authorize (custom code). */
+	apps?: MockApp[];
 	sites?: MockSite[];
 	/** CMS state, e.g. from buildMockCms(). Collections belong to a site by `siteId`. */
 	cms?: MockCollection[];
@@ -467,6 +474,13 @@ export function createMockWebflow(options: MockOptions = {}) {
 	);
 	const enterprise = enterpriseOps(json, error, options.sites ?? [], pages, collections);
 	const team = teamOps(json, error, options.sites ?? []);
+	const customCode = customCodeOps(json, error, {
+		apps: options.apps ?? [],
+		sites: options.sites ?? [],
+		pages,
+		tokens,
+		now
+	});
 	const branches = branchOps(
 		json,
 		error,
@@ -1202,6 +1216,9 @@ export function createMockWebflow(options: MockOptions = {}) {
 				? new Response(null, { status: 303, headers: { location: back } })
 				: json(200, { ok: true, id: sub.id });
 		}
+		// Webflow's OAuth screens and token exchange (no bearer token).
+		const oauth = await customCode.oauth(request, url);
+		if (oauth) return oauth;
 		const path = url.pathname.replace(/^\/v2/, '');
 		const token = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
 		const grant = tokens[token];
@@ -1275,6 +1292,9 @@ export function createMockWebflow(options: MockOptions = {}) {
 			);
 		}
 
+		// Custom code and who authorized the app: OAuth app tokens only.
+		const scripts = await customCode.handle(request, url, token, grant, rateHeaders);
+		if (scripts) return scripts;
 		// Beta: page branches.
 		const branching = await branches.beta(request, url, grant, rateHeaders);
 		if (branching) return branching;
@@ -1322,11 +1342,21 @@ export function createMockWebflow(options: MockOptions = {}) {
 						id: 'auth_' + token.slice(0, 6),
 						createdOn: '2026-01-01T00:00:00.000Z',
 						lastUsed: new Date(t).toISOString(),
-						grantType: 'client_credentials',
+						grantType: grant.app ? 'authorization_code' : 'client_credentials',
 						rateLimit: limit,
 						scope: grant.scopes.join(','),
 						authorizedTo: { siteIds: grant.siteIds, workspaceIds: [], userIds: [] }
-					}
+					},
+					...(grant.app
+						? {
+								application: {
+									id: grant.app.id,
+									displayName: grant.app.displayName,
+									description: 'A Webflow app for the mock',
+									homepage: 'https://example.com'
+								}
+							}
+						: {})
 				},
 				rateHeaders
 			);
@@ -1392,6 +1422,7 @@ export function createMockWebflow(options: MockOptions = {}) {
 		enterprise,
 		team,
 		branches,
+		customCode,
 		collections,
 		assets,
 		webhooks,

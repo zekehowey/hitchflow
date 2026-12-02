@@ -9,6 +9,7 @@ import { audit } from '#lib/server/audit.js';
 import { publish } from '#lib/server/realtime.js';
 import { connectSites as connect, inspectToken, SCOPE_GROUPS } from '#lib/server/sites.js';
 import { WebflowApiError } from '#lib/server/webflow/client.js';
+import { linkAppGrants } from '#lib/server/webflow-app.js';
 import {
 	disableLiveUpdates,
 	enableLiveUpdates,
@@ -88,6 +89,8 @@ export const connectSites = command(
 			.from(schema.sites)
 			.where(inArray(schema.sites.webflowSiteId, webflowIds));
 		for (const site of connected) await startSync(db, site.id, 'connect');
+		// A Webflow app authorization that already reaches a new site serves it straight away.
+		await linkAppGrants(db);
 		await publish('deployment', [topics.sites], user.id);
 		void listConnectedSites().refresh();
 		void getMySites().refresh();

@@ -22,7 +22,8 @@
 			fresh.languages === listed.languages &&
 			JSON.stringify(fresh.shop ?? null) === JSON.stringify(listed.shop ?? null) &&
 			JSON.stringify(fresh.analytics ?? null) === JSON.stringify(listed.analytics ?? null) &&
-			JSON.stringify(fresh.enterprise ?? null) === JSON.stringify(listed.enterprise ?? null);
+			JSON.stringify(fresh.enterprise ?? null) === JSON.stringify(listed.enterprise ?? null) &&
+			(fresh.customCode ?? 'none') === (listed.customCode ?? 'none');
 		if (!same) void mySites.refresh();
 	});
 
@@ -118,6 +119,13 @@
 				description: 'Page branches being designed in Webflow: previews, updates and merging.',
 				href: 'branches',
 				show: !!enterprise && (enterprise.branches ?? 'none') !== 'none'
+			},
+			{
+				title: 'Custom code',
+				icon: 'CodeIcon',
+				description: 'Scripts on every page or single pages, added through the Webflow app.',
+				href: 'custom-code',
+				show: (site.current?.customCode ?? 'none') !== 'none'
 			},
 			{
 				title: 'Review',

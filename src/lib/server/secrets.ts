@@ -16,6 +16,7 @@ export function requireAppSecret(): string {
 let tokenKey: Promise<CryptoKey> | undefined;
 let pepper: Promise<string> | undefined;
 let hookKey: Promise<CryptoKey> | undefined;
+let appKey: Promise<CryptoKey> | undefined;
 
 /** Key for encrypting Webflow API tokens at rest. */
 export function webflowTokenKey(): Promise<CryptoKey> {
@@ -29,4 +30,9 @@ export function passwordPepper(): Promise<string> {
 /** Key for encrypting outbound webhook signing secrets at rest. */
 export function hookSecretKey(): Promise<CryptoKey> {
 	return (hookKey ??= deriveAesKey(requireAppSecret(), 'outbound-hook-secret/v1'));
+}
+
+/** Key for encrypting the Webflow app's client secret at rest. */
+export function webflowAppSecretKey(): Promise<CryptoKey> {
+	return (appKey ??= deriveAesKey(requireAppSecret(), 'webflow-app-secret/v1'));
 }

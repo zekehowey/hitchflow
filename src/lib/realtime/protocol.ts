@@ -64,6 +64,8 @@ export const topics = {
 	/** Page branches made, updated, merged, published or deleted; `…:<branchId>` for one of them. */
 	branches: (siteId: string) => `site:${siteId}:branches`,
 	branch: (siteId: string, branchId: string) => `site:${siteId}:branches:${branchId}`,
+	/** Scripts added to the site and its pages through the Webflow app. */
+	customCode: (siteId: string) => `site:${siteId}:custom-code`,
 	/** Site settings: fonts, Google tags and Webflow webhooks. */
 	settings: (siteId: string) => `site:${siteId}:settings`,
 	/** The site's collections, their item counts and the sync status. */
