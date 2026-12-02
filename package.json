@@ -1,6 +1,9 @@
 {
 	"name": "hitchflow",
 	"version": "0.1.0",
+	"hitchflow": {
+		"upstream": "zekehowey/webflow-editor"
+	},
 	"description": "White-label client portal for Webflow: granular CMS editing, approvals and website review, self-hosted on Cloudflare.",
 	"private": true,
 	"type": "module",
@@ -85,7 +88,7 @@
 		"eslint-plugin-svelte": "^3.24.1",
 		"globals": "^17.14.0",
 		"happy-dom": "^21.0.4",
-		"jsonc-parser": "^3.3.1",
+		"jsonc-parser": "3.3.1",
 		"mode-watcher": "^1.1.0",
 		"openapi-typescript": "^7.13.0",
 		"paneforge": "^1.0.2",

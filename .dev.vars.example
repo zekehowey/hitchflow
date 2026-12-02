@@ -9,3 +9,5 @@ APP_SECRET=generate-with-openssl-rand-hex-32
 # RESEND_API_KEY=
 # EMAIL_FROM=Hitchflow <notifications@example.com>
 # APP_URL=
+# Optional: "off" stops the app from checking GitHub for new Hitchflow releases.
+# UPDATE_CHECK=off

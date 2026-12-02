@@ -4,12 +4,18 @@ import adapter from '@sveltejs/adapter-cloudflare';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { APP_CONFIG, PERSIST_DIR, writeDevConfigs } from './scripts/dev.mjs';
 import routes from './src/worker/routes.json' with { type: 'json' };
+import pkg from './package.json' with { type: 'json' };
 
 export default defineConfig(({ command, mode }) => {
 	const dev = command === 'serve' && mode !== 'test';
 	if (dev) writeDevConfigs();
 
 	return {
+		// Which release this build is, and where releases come from (for the update notice).
+		define: {
+			__HITCHFLOW_VERSION__: JSON.stringify(pkg.version),
+			__HITCHFLOW_UPSTREAM__: JSON.stringify(pkg.hitchflow.upstream)
+		},
 		plugins: [
 			tailwindcss(),
 			sveltekit({
