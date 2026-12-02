@@ -27,5 +27,5 @@
 			class="text-primary underline underline-offset-2"
 			onclick={(e) => e.stopPropagation()}
 		>
-			{compact ? label(part.t) : part.t}
+			{compact || part.t.includes('/api/form-uploads/') ? label(part.t) : part.t}
 		</a>{:else}{part.t}{/if}{/each}

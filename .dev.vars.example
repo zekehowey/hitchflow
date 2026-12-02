@@ -1,3 +1,6 @@
 APP_SECRET=generate-with-openssl-rand-hex-32
 # Development only: let reviews open localhost sites (e.g. the mock server's /site/).
 # REVIEW_ALLOW_PRIVATE=true
+# Optional: Cloudflare Turnstile for form file uploads (both keys, or neither).
+# TURNSTILE_SITE_KEY=
+# TURNSTILE_SECRET_KEY=

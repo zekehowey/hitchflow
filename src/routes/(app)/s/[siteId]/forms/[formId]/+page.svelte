@@ -14,6 +14,7 @@
 	import Icon from '#lib/components/icon.svelte';
 	import PageHeader from '#lib/components/app/page-header.svelte';
 	import FormValue from '#lib/components/forms/form-value.svelte';
+	import SubmissionFiles from '#lib/components/forms/submission-files.svelte';
 	import { errorMessage } from '#lib/errors.js';
 	import { formatDateTime, timeAgo } from '#lib/time.js';
 	import { csvCell, download } from '#lib/review/export.js';
@@ -283,6 +284,7 @@
 					</div>
 				{/each}
 			</dl>
+			<SubmissionFiles {siteId} values={Object.values(open.data)} />
 			{#if Object.keys(hiddenValues).length}
 				<form onsubmit={saveHidden} class="flex flex-col gap-3 border-t pt-3">
 					<p class="flex items-center gap-2 text-xs text-muted-foreground">

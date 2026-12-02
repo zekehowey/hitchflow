@@ -67,5 +67,7 @@ export const AUDIT_LABELS: Record<string, string> = {
 	'asset.delete': 'Deleted assets',
 	'asset.folder.create': 'Created an asset folder',
 	'form.submission.update': 'Changed hidden fields on a form submission',
-	'form.submission.delete': 'Deleted form submissions'
+	'form.submission.delete': 'Deleted form submissions',
+	'form.uploads.settings': 'Changed form upload settings',
+	'form.uploads.delete': 'Deleted an uploaded file'
 };
