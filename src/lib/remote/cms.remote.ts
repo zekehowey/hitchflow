@@ -24,7 +24,14 @@ import { startSync } from '#lib/server/cms/start.js';
 import { refreshItems } from '#lib/server/cms/sync.js';
 import { changedFields, recordRevision } from '#lib/server/cms/history.js';
 import { newId } from '#lib/server/crypto.js';
-import { applyItemAction, createItem as create, saveItem as save } from '#lib/server/cms/write.js';
+import {
+	applyItemAction,
+	createItem as create,
+	publishLocale,
+	saveItem as save
+} from '#lib/server/cms/write.js';
+import { isTranslatable } from '#lib/locales.js';
+import { findLocale } from '#lib/server/locale-guard.js';
 import { topics } from '#lib/realtime/protocol.js';
 import { notify } from '#lib/server/notifications.js';
 import { siteUsers } from '#lib/server/site-users.js';
@@ -382,14 +389,21 @@ async function requestChange(entry: {
 	kind: RequestKind;
 	fieldData?: Record<string, unknown>;
 	userId: string;
+	/** A translation's `cmsLocaleId` (edits only). */
+	localeId?: string;
 }) {
 	const { db } = getRequestEvent().locals;
+	const localeId = entry.localeId ?? '';
 	const current = entry.itemId
 		? await db
 				.select({ name: t.name, fieldData: t.fieldData })
 				.from(t)
 				.where(
-					and(eq(t.collectionId, entry.collectionId), eq(t.id, entry.itemId), eq(t.localeId, ''))
+					and(
+						eq(t.collectionId, entry.collectionId),
+						eq(t.id, entry.itemId),
+						eq(t.localeId, localeId)
+					)
 				)
 				.get()
 		: null;
@@ -405,6 +419,7 @@ async function requestChange(entry: {
 		kind: entry.kind,
 		fieldData,
 		base: Object.fromEntries(Object.keys(fieldData).map((k) => [k, current?.fieldData[k] ?? null])),
+		localeId,
 		requestedBy: entry.userId
 	});
 	await audit(db, {
@@ -453,7 +468,9 @@ export const saveItem = command(
 		/** true: hold the changes back as a draft; false: queue them for the next publish. */
 		isDraft: v.optional(v.boolean()),
 		/** Publish the item right after saving. */
-		publish: v.optional(v.boolean())
+		publish: v.optional(v.boolean()),
+		/** A secondary locale's tag, to save that language's version (a translation). */
+		locale: v.optional(v.pipe(v.string(), v.regex(/^[A-Za-z0-9-]{1,35}$/)))
 	}),
 	async (input) => saveFields(input, 'edit')
 );
@@ -468,17 +485,30 @@ async function saveFields(
 		force?: string[];
 		isDraft?: boolean;
 		publish?: boolean;
+		locale?: string;
 	},
 	kind: 'edit' | 'restore'
 ) {
 	{
-		const { user, site, collection, client, rule, modes } = await writer(
+		const { locale: tag, ...fields } = input;
+		const { user, site, collection, client, rule, modes, locale, cmsLocaleId } = await writer(
 			input.siteId,
 			input.collectionId,
-			input.publish ? 'publish' : 'edit'
+			input.publish ? 'publish' : 'edit',
+			{ tag }
 		);
 		await requireInScope(rule, user.id, input.collectionId, [input.itemId]);
 		checkFields(collection.fields, modes, input.fieldData);
+		if (cmsLocaleId) {
+			// Only text differs between languages; everything else follows the primary.
+			const same = collection.fields.filter((f) => f.slug in input.fieldData && !isTranslatable(f));
+			if (same.length) {
+				error(
+					400,
+					`${same.map((f) => f.displayName).join(', ')} ${same.length > 1 ? 'are' : 'is'} the same in every language.`
+				);
+			}
+		}
 		checkRichText(collection.fields, rule, input.fieldData, input.base);
 		if (rule.writeMode === 'approval') {
 			const requestId = await requestChange({
@@ -487,7 +517,8 @@ async function saveFields(
 				itemId: input.itemId,
 				kind: 'edit',
 				fieldData: input.fieldData,
-				userId: user.id
+				userId: user.id,
+				localeId: cmsLocaleId
 			});
 			return { ok: true as const, pending: true as const, requestId };
 		}
@@ -498,15 +529,24 @@ async function saveFields(
 		try {
 			result =
 				Object.keys(input.fieldData).length || input.isDraft !== undefined
-					? await save(db, client, { ...input, siteId: site.id })
+					? await save(db, client, { ...fields, siteId: site.id, cmsLocaleId })
 					: ({ ok: true } as const);
 			if (result.ok && input.publish) {
-				await applyItemAction(db, client, {
-					siteId: site.id,
-					collectionId: input.collectionId,
-					itemIds: [input.itemId],
-					action: 'publish'
-				});
+				if (cmsLocaleId) {
+					await publishLocale(db, client, {
+						siteId: site.id,
+						collectionId: input.collectionId,
+						itemIds: [input.itemId],
+						cmsLocaleId
+					});
+				} else {
+					await applyItemAction(db, client, {
+						siteId: site.id,
+						collectionId: input.collectionId,
+						itemIds: [input.itemId],
+						action: 'publish'
+					});
+				}
 			}
 		} catch (e) {
 			explain(e);
@@ -528,6 +568,7 @@ async function saveFields(
 						itemId: input.itemId,
 						actorUserId: user.id,
 						kind,
+						...(cmsLocaleId ? { localeId: cmsLocaleId } : {}),
 						...diff
 					});
 				}
@@ -538,15 +579,26 @@ async function saveFields(
 					collectionId: input.collectionId,
 					itemId: input.itemId,
 					actorUserId: user.id,
-					kind: 'publish'
+					kind: 'publish',
+					...(cmsLocaleId ? { localeId: cmsLocaleId } : {})
 				});
 			}
 			await audit(db, {
 				actorUserId: user.id,
-				action: input.publish ? 'cms.item.publish' : 'cms.item.update',
+				action: cmsLocaleId
+					? input.publish
+						? 'cms.translation.publish'
+						: 'cms.translation.update'
+					: input.publish
+						? 'cms.item.publish'
+						: 'cms.item.update',
 				siteId: site.id,
 				target: input.itemId,
-				data: { collection: collection.displayName, fields: Object.keys(input.fieldData) }
+				data: {
+					collection: collection.displayName,
+					fields: Object.keys(input.fieldData),
+					...(cmsLocaleId && locale ? { language: locale.tag } : {})
+				}
 			});
 		}
 		await announce(
@@ -554,13 +606,16 @@ async function saveFields(
 			input.collectionId,
 			[input.itemId],
 			user.id,
-			!result.ok && result.reason === 'deleted'
+			// Translations change the Translations page's counts.
+			(!result.ok && result.reason === 'deleted') || !!cmsLocaleId
 		);
-		void getItem({
-			siteId: site.id,
-			collectionId: input.collectionId,
-			itemId: input.itemId
-		}).refresh();
+		if (!cmsLocaleId) {
+			void getItem({
+				siteId: site.id,
+				collectionId: input.collectionId,
+				itemId: input.itemId
+			}).refresh();
+		}
 		if (result.ok) return { ok: true as const };
 		if (result.reason === 'deleted') return { ok: false as const, reason: 'deleted' as const };
 		return { ok: false as const, reason: 'conflict' as const, conflicts: result.conflicts };
@@ -608,7 +663,9 @@ export const createItem = command(
 			const mine = await db
 				.select({ n: sql<number>`count(*)` })
 				.from(t)
-				.where(and(eq(t.collectionId, input.collectionId), eq(t.createdBy, user.id)))
+				.where(
+					and(eq(t.collectionId, input.collectionId), eq(t.localeId, ''), eq(t.createdBy, user.id))
+				)
 				.get();
 			if ((mine?.n ?? 0) >= rule.maxItems) {
 				error(
@@ -769,9 +826,17 @@ export const freshenItem = command(
 
 /** An item's history, newest first, without fields the person may not see. */
 export const getItemHistory = query(
-	v.object({ siteId: Id, collectionId: Id, itemId: Id }),
-	async ({ siteId, collectionId, itemId }) => {
-		const { user, policy } = await requireSite(siteId);
+	v.object({
+		siteId: Id,
+		collectionId: Id,
+		itemId: Id,
+		/** A secondary locale's tag: that translation's history instead of the primary's. */
+		locale: v.optional(v.pipe(v.string(), v.regex(/^[A-Za-z0-9-]{1,35}$/)))
+	}),
+	async ({ siteId, collectionId, itemId, locale: tag }) => {
+		const { user, policy, site } = await requireSite(siteId);
+		const found = tag ? (await findLocale(site, { tag })).locale : null;
+		const cmsLocaleId = found && !found.primary ? found.cmsLocaleId : '';
 		const { modes, rule } = await visibleCollection(policy, siteId, collectionId);
 		const scope = itemScopeSql(rule, user.id);
 		if (scope) {
@@ -794,7 +859,9 @@ export const getItemHistory = query(
 			})
 			.from(r)
 			.leftJoin(schema.users, eq(schema.users.id, r.actorUserId))
-			.where(and(eq(r.collectionId, collectionId), eq(r.itemId, itemId)))
+			.where(
+				and(eq(r.collectionId, collectionId), eq(r.itemId, itemId), eq(r.localeId, cmsLocaleId))
+			)
 			.orderBy(desc(r.createdAt))
 			.limit(100);
 		return rows.map((row) => ({
@@ -816,7 +883,7 @@ export const restoreRevision = command(
 		side: v.picklist(['before', 'after'])
 	}),
 	async ({ siteId, collectionId, itemId, revisionId, side }) => {
-		const { user } = await requireSite(siteId);
+		const { user, site } = await requireSite(siteId);
 		const revision = await db()
 			.select()
 			.from(schema.itemRevisions)
@@ -834,15 +901,21 @@ export const restoreRevision = command(
 		const current = await db()
 			.select({ fieldData: t.fieldData })
 			.from(t)
-			.where(and(eq(t.collectionId, collectionId), eq(t.id, itemId), eq(t.localeId, '')))
+			.where(
+				and(eq(t.collectionId, collectionId), eq(t.id, itemId), eq(t.localeId, revision.localeId))
+			)
 			.get();
 		if (!current) error(404, 'Item not found.');
+		// A translation's revision goes back into that language.
+		const locale = revision.localeId
+			? (await findLocale(site, { cmsLocaleId: revision.localeId })).locale?.tag
+			: undefined;
 		const base = Object.fromEntries(
 			Object.keys(fieldData).map((k) => [k, current.fieldData[k] ?? null])
 		);
 		void user;
 		return saveFields(
-			{ siteId, collectionId, itemId, fieldData, base, force: Object.keys(fieldData) },
+			{ siteId, collectionId, itemId, fieldData, base, force: Object.keys(fieldData), locale },
 			'restore'
 		);
 	}

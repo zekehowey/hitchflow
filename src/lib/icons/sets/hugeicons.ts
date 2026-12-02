@@ -34,6 +34,7 @@ import { HashtagIcon } from '@hugeicons/core-free-icons';
 import { ImageIcon } from '@hugeicons/core-free-icons';
 import { InboxIcon } from '@hugeicons/core-free-icons';
 import { Key01Icon } from '@hugeicons/core-free-icons';
+import { LanguageCircleIcon } from '@hugeicons/core-free-icons';
 import { Layers01Icon } from '@hugeicons/core-free-icons';
 import { LeftToRightListNumberIcon } from '@hugeicons/core-free-icons';
 import { LinkIcon } from '@hugeicons/core-free-icons';
@@ -121,6 +122,7 @@ export default {
 	InfoIcon: AlertCircleIcon,
 	ItalicIcon: TextItalicIcon,
 	KeyIcon: Key01Icon,
+	LanguagesIcon: LanguageCircleIcon,
 	LayersIcon: Layers01Icon,
 	LayoutDashboardIcon: DashboardSquare01Icon,
 	LinkIcon: LinkIcon,

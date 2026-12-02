@@ -100,7 +100,7 @@
 									{KIND_LABELS[req.kind] ?? req.kind}: {req.itemName}
 								</a>
 								<p class="text-xs text-muted-foreground">
-									{req.collection}{req.fields
+									{req.collection}{req.translation ? ' · Translation' : ''}{req.fields
 										? ` · ${req.fields} ${req.fields === 1 ? 'field' : 'fields'}`
 										: ''}
 								</p>

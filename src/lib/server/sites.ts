@@ -1,3 +1,4 @@
+import { secondaryLocales } from './locales';
 import { error } from '@sveltejs/kit';
 import { asc, eq, inArray, or } from 'drizzle-orm';
 import { encryptString, newId, sha256 } from './crypto';
@@ -45,7 +46,8 @@ export async function sitesForUser(db: Db, user: SessionUser): Promise<SiteSumma
 		name: schema.sites.name,
 		shortName: schema.sites.shortName,
 		previewUrl: schema.sites.previewUrl,
-		region: schema.sites.region
+		region: schema.sites.region,
+		localesCache: schema.sites.localesCache
 	};
 	let rows;
 	if (isAdmin(user)) {
@@ -68,11 +70,12 @@ export async function sitesForUser(db: Db, user: SessionUser): Promise<SiteSumma
 			.orderBy(asc(schema.sites.name));
 	}
 	const out: SiteSummary[] = [];
-	for (const row of rows) {
+	for (const { localesCache, ...row } of rows) {
 		const access = await resolveSiteAccess(db, user, row.id);
 		if (!access) continue;
 		out.push({
 			...row,
+			languages: secondaryLocales(localesCache ?? []).length,
 			role: access.preset,
 			roleLabel: access.label,
 			can: {

@@ -12,6 +12,7 @@ import type {
 } from '../webflow/types';
 import type { CmsField } from '../../cms/types';
 import { changedFields, recordRevision } from './history';
+import { translationCounts } from '../../locales';
 
 type Db = DrizzleD1Database<typeof schema>;
 
@@ -31,15 +32,25 @@ export function toCmsField(f: WebflowCollection['fields'][number]): CmsField {
 }
 
 /**
- * A D1 row for an item read without `cmsLocaleId`, which Webflow answers in the primary locale.
- * Webflow still sends the primary locale's id on each item, so it is not used as the key: the
- * primary locale is always stored as ''.
+ * A D1 row for an item. Read without `cmsLocaleId`, Webflow answers in the primary locale and
+ * still sends the primary locale's id on each item, so it is not used as the key: the primary
+ * locale is always stored as ''. A secondary locale's variant is stored under its `cmsLocaleId`,
+ * with how much of it is translated.
  */
-export function toItemRow(siteId: string, collectionId: string, item: WebflowItem, syncedAt: Date) {
+export function toItemRow(
+	siteId: string,
+	collectionId: string,
+	item: WebflowItem,
+	syncedAt: Date,
+	locale: {
+		cmsLocaleId: string;
+		counts: { translatable: number; translated: number };
+	} | null = null
+) {
 	return {
 		collectionId,
 		id: item.id,
-		localeId: '',
+		localeId: locale?.cmsLocaleId ?? '',
 		siteId,
 		name: String(item.fieldData?.name ?? ''),
 		slug: String(item.fieldData?.slug ?? ''),
@@ -49,7 +60,9 @@ export function toItemRow(siteId: string, collectionId: string, item: WebflowIte
 		lastPublished: item.lastPublished ?? null,
 		lastUpdated: item.lastUpdated ?? null,
 		createdOn: item.createdOn ?? null,
-		syncedAt
+		syncedAt,
+		translatableFields: locale?.counts.translatable ?? null,
+		translatedFields: locale?.counts.translated ?? null
 	};
 }
 
@@ -98,18 +111,59 @@ export async function syncCollections(
 	return ids;
 }
 
+/**
+ * Stores items read from Webflow. With `cmsLocaleId`, they are that secondary locale's variants:
+ * each is compared with the stored primary version to count its translated fields.
+ */
 export async function upsertItems(
 	db: Db,
 	siteId: string,
 	collectionId: string,
 	items: WebflowItem[],
-	syncedAt: Date
+	syncedAt: Date,
+	cmsLocaleId = ''
 ) {
-	// D1 limits bound parameters per statement; 14 columns x 6 rows stays well under it.
-	for (let i = 0; i < items.length; i += 6) {
+	let counts: ((item: WebflowItem) => { translatable: number; translated: number }) | null = null;
+	if (cmsLocaleId && items.length) {
+		const collection = await db
+			.select({ fields: schema.wfCollections.fields })
+			.from(schema.wfCollections)
+			.where(eq(schema.wfCollections.id, collectionId))
+			.get();
+		const primaries = new Map<string, Record<string, unknown>>();
+		for (let i = 0; i < items.length; i += 90) {
+			const rows = await db
+				.select({ id: schema.wfItems.id, fieldData: schema.wfItems.fieldData })
+				.from(schema.wfItems)
+				.where(
+					and(
+						eq(schema.wfItems.collectionId, collectionId),
+						eq(schema.wfItems.localeId, ''),
+						inArray(
+							schema.wfItems.id,
+							items.slice(i, i + 90).map((item) => item.id)
+						)
+					)
+				);
+			for (const row of rows) primaries.set(row.id, row.fieldData);
+		}
+		const fields = collection?.fields ?? [];
+		counts = (item) =>
+			translationCounts(fields, primaries.get(item.id) ?? {}, item.fieldData ?? {});
+	}
+	// D1 limits bound parameters per statement (100); 16 columns x 5 rows stays under it.
+	for (let i = 0; i < items.length; i += 5) {
 		const rows = items
-			.slice(i, i + 6)
-			.map((item) => toItemRow(siteId, collectionId, item, syncedAt));
+			.slice(i, i + 5)
+			.map((item) =>
+				toItemRow(
+					siteId,
+					collectionId,
+					item,
+					syncedAt,
+					counts ? { cmsLocaleId, counts: counts(item) } : null
+				)
+			);
 		await db
 			.insert(schema.wfItems)
 			.values(rows)
@@ -124,14 +178,16 @@ export async function upsertItems(
 					lastPublished: sql`excluded.last_published`,
 					lastUpdated: sql`excluded.last_updated`,
 					createdOn: sql`excluded.created_on`,
-					syncedAt: sql`excluded.synced_at`
+					syncedAt: sql`excluded.synced_at`,
+					translatableFields: sql`excluded.translatable_fields`,
+					translatedFields: sql`excluded.translated_fields`
 				}
 			});
 	}
 }
 
 /**
- * Copies one page of a collection's (staged) items. Returns the next offset (null at the end),
+ * Copies one page of a collection's (staged) items, in the primary locale or a secondary one. Returns the next offset (null at the end),
  * how many items the page held, and the collection's total.
  */
 export async function syncItemsPage(
@@ -140,17 +196,19 @@ export async function syncItemsPage(
 	siteId: string,
 	collectionId: string,
 	offset: number,
-	runStartedAt: Date
+	runStartedAt: Date,
+	/** A secondary locale to copy; omitted for the primary. */
+	cmsLocaleId = ''
 ): Promise<{ next: number | null; count: number; total: number }> {
 	const page = await client.request<WebflowItemList>(
 		'GET',
 		`/collections/${encodeURIComponent(collectionId)}/items`,
 		{
-			query: { offset, limit: ITEMS_PAGE },
+			query: { offset, limit: ITEMS_PAGE, ...(cmsLocaleId ? { cmsLocaleId } : {}) },
 			priority: 'background'
 		}
 	);
-	await upsertItems(db, siteId, collectionId, page.items ?? [], runStartedAt);
+	await upsertItems(db, siteId, collectionId, page.items ?? [], runStartedAt, cmsLocaleId);
 	const total = page.pagination?.total ?? 0;
 	const count = page.items?.length ?? 0;
 	const next = offset + count;
@@ -190,12 +248,24 @@ export async function claimSync(db: Db, siteId: string, now = new Date()): Promi
 	return claimed.length > 0;
 }
 
-/** Removes items deleted in Webflow (not seen by this run) and stores the item count. */
-export async function finishCollection(db: Db, collectionId: string, runStartedAt: Date) {
+/**
+ * Ends a collection's sync: drops what Webflow no longer has (items not seen this run), and
+ * recounts. `keepTranslations` keeps secondary locales' rows, for a run that couldn't read them.
+ */
+export async function finishCollection(
+	db: Db,
+	collectionId: string,
+	runStartedAt: Date,
+	{ keepTranslations = false } = {}
+) {
 	await db
 		.delete(schema.wfItems)
 		.where(
-			and(eq(schema.wfItems.collectionId, collectionId), lt(schema.wfItems.syncedAt, runStartedAt))
+			and(
+				eq(schema.wfItems.collectionId, collectionId),
+				lt(schema.wfItems.syncedAt, runStartedAt),
+				keepTranslations ? eq(schema.wfItems.localeId, '') : undefined
+			)
 		);
 	const row = await db
 		.select({ n: sql<number>`count(*)` })
@@ -210,14 +280,16 @@ export async function finishCollection(db: Db, collectionId: string, runStartedA
 
 /**
  * Re-reads specific items after a write or webhook, without a full sync. Changes made in Webflow
- * since the copy was taken go into the item's history.
+ * since the copy was taken go into the item's history. With `cmsLocaleId`, re-reads that
+ * secondary locale's variants instead; an item gone from the locale only leaves that locale.
  */
 export async function refreshItems(
 	db: Db,
 	client: WebflowClient,
 	siteId: string,
 	collectionId: string,
-	itemIds: string[]
+	itemIds: string[],
+	cmsLocaleId = ''
 ) {
 	const now = new Date();
 	const found: WebflowItem[] = [];
@@ -227,7 +299,8 @@ export async function refreshItems(
 			found.push(
 				await client.request<WebflowItem>(
 					'GET',
-					`/collections/${encodeURIComponent(collectionId)}/items/${encodeURIComponent(id)}`
+					`/collections/${encodeURIComponent(collectionId)}/items/${encodeURIComponent(id)}`,
+					cmsLocaleId ? { query: { cmsLocaleId } } : {}
 				)
 			);
 		} catch (e) {
@@ -242,7 +315,7 @@ export async function refreshItems(
 				.where(
 					and(
 						eq(schema.wfItems.collectionId, collectionId),
-						eq(schema.wfItems.localeId, ''),
+						eq(schema.wfItems.localeId, cmsLocaleId),
 						inArray(
 							schema.wfItems.id,
 							found.map((i) => i.id)
@@ -260,15 +333,21 @@ export async function refreshItems(
 				itemId: item.id,
 				actorUserId: null,
 				kind: 'webflow',
+				...(cmsLocaleId ? { localeId: cmsLocaleId } : {}),
 				...diff
 			});
 		}
 	}
-	await upsertItems(db, siteId, collectionId, found, now);
+	await upsertItems(db, siteId, collectionId, found, now, cmsLocaleId);
 	if (gone.length) {
-		await db
-			.delete(schema.wfItems)
-			.where(and(eq(schema.wfItems.collectionId, collectionId), inArray(schema.wfItems.id, gone)));
+		await db.delete(schema.wfItems).where(
+			and(
+				eq(schema.wfItems.collectionId, collectionId),
+				inArray(schema.wfItems.id, gone),
+				// Gone from the primary locale means gone everywhere.
+				...(cmsLocaleId ? [eq(schema.wfItems.localeId, cmsLocaleId)] : [])
+			)
+		);
 	}
 	return { found: found.length, gone: gone.length };
 }

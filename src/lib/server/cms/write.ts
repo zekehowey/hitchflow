@@ -32,11 +32,17 @@ export { sameValue };
 const itemsPath = (collectionId: string) =>
 	`/collections/${encodeURIComponent(collectionId)}/items`;
 
-async function readItem(client: WebflowClient, collectionId: string, itemId: string) {
+export async function readItem(
+	client: WebflowClient,
+	collectionId: string,
+	itemId: string,
+	cmsLocaleId = ''
+) {
 	try {
 		return await client.request<WebflowItem>(
 			'GET',
-			`${itemsPath(collectionId)}/${encodeURIComponent(itemId)}`
+			`${itemsPath(collectionId)}/${encodeURIComponent(itemId)}`,
+			cmsLocaleId ? { query: { cmsLocaleId } } : {}
 		);
 	} catch (e) {
 		if (e instanceof WebflowApiError && e.status === 404) return null;
@@ -44,8 +50,14 @@ async function readItem(client: WebflowClient, collectionId: string, itemId: str
 	}
 }
 
-async function store(db: Db, siteId: string, collectionId: string, items: WebflowItem[]) {
-	await upsertItems(db, siteId, collectionId, items, new Date());
+async function store(
+	db: Db,
+	siteId: string,
+	collectionId: string,
+	items: WebflowItem[],
+	cmsLocaleId = ''
+) {
+	await upsertItems(db, siteId, collectionId, items, new Date(), cmsLocaleId);
 }
 
 async function recount(db: Db, collectionId: string) {
@@ -62,7 +74,8 @@ const single = (response: WebflowItem | { items: WebflowItem[] }) =>
 
 /**
  * Saves changed fields. `base` holds each changed field's value as the editor loaded it; pass
- * `force` slugs to overwrite fields the person chose "keep mine" for after a conflict.
+ * `force` slugs to overwrite fields the person chose "keep mine" for after a conflict. With
+ * `cmsLocaleId`, saves that secondary locale's version of the item (a translation).
  */
 export async function saveItem(
 	db: Db,
@@ -75,19 +88,21 @@ export async function saveItem(
 		base: Record<string, unknown>;
 		force?: string[];
 		isDraft?: boolean;
+		cmsLocaleId?: string;
 	}
 ): Promise<SaveResult> {
-	const current = await readItem(client, input.collectionId, input.itemId);
+	const locale = input.cmsLocaleId ?? '';
+	const current = await readItem(client, input.collectionId, input.itemId, locale);
 	if (!current) {
-		await db
-			.delete(schema.wfItems)
-			.where(
-				and(
-					eq(schema.wfItems.collectionId, input.collectionId),
-					eq(schema.wfItems.id, input.itemId)
-				)
-			);
-		await recount(db, input.collectionId);
+		await db.delete(schema.wfItems).where(
+			and(
+				eq(schema.wfItems.collectionId, input.collectionId),
+				eq(schema.wfItems.id, input.itemId),
+				// Gone from a secondary locale only removes that language's version.
+				...(locale ? [eq(schema.wfItems.localeId, locale)] : [])
+			)
+		);
+		if (!locale) await recount(db, input.collectionId);
 		return { ok: false, reason: 'deleted' };
 	}
 	const force = new Set(input.force ?? []);
@@ -99,7 +114,7 @@ export async function saveItem(
 		})
 		.map((slug) => ({ slug, theirs: current.fieldData?.[slug] ?? null }));
 	if (conflicts.length) {
-		await store(db, input.siteId, input.collectionId, [current]);
+		await store(db, input.siteId, input.collectionId, [current], locale);
 		return { ok: false, reason: 'conflict', conflicts, item: current };
 	}
 
@@ -111,6 +126,7 @@ export async function saveItem(
 				items: [
 					{
 						id: input.itemId,
+						...(locale ? { cmsLocaleId: locale } : {}),
 						fieldData: input.fieldData,
 						...(input.isDraft === undefined ? {} : { isDraft: input.isDraft })
 					}
@@ -119,7 +135,7 @@ export async function saveItem(
 		}
 	);
 	const item = single(response);
-	await store(db, input.siteId, input.collectionId, [item]);
+	await store(db, input.siteId, input.collectionId, [item], locale);
 	return { ok: true, item, previous: current };
 }
 
@@ -283,6 +299,7 @@ export async function applyItemAction(
 			.where(
 				and(
 					eq(schema.wfItems.collectionId, collectionId),
+					eq(schema.wfItems.localeId, ''),
 					sql`${schema.wfItems.lastPublished} is not null`
 				)
 			);
@@ -321,4 +338,30 @@ export async function applyItemAction(
 		await store(db, siteId, collectionId, items);
 	}
 	return { errors };
+}
+
+/**
+ * Publishes one secondary locale's version of items, leaving other languages as they are, and
+ * re-reads them. Returns per-item errors Webflow reported.
+ */
+export async function publishLocale(
+	db: Db,
+	client: WebflowClient,
+	input: { siteId: string; collectionId: string; itemIds: string[]; cmsLocaleId: string }
+): Promise<{ errors: string[] }> {
+	const { siteId, collectionId, itemIds, cmsLocaleId } = input;
+	const result = await client.request<{ errors?: unknown[] }>(
+		'POST',
+		`${itemsPath(collectionId)}/publish`,
+		{ body: { items: itemIds.map((id) => ({ id, cmsLocaleIds: [cmsLocaleId] })) } }
+	);
+	const found: WebflowItem[] = [];
+	for (const id of itemIds) {
+		const item = await readItem(client, collectionId, id, cmsLocaleId);
+		if (item) found.push(item);
+	}
+	await store(db, siteId, collectionId, found, cmsLocaleId);
+	return {
+		errors: (result.errors ?? []).map((e) => (typeof e === 'string' ? e : JSON.stringify(e)))
+	};
 }

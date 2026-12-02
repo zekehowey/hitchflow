@@ -47,6 +47,8 @@ export async function recordRevision(
 		after?: Record<string, unknown>;
 		/** The approved change request this came from. */
 		requestId?: string;
+		/** A translation's `cmsLocaleId`; omitted for the primary locale. */
+		localeId?: string;
 	}
 ) {
 	await db.insert(schema.itemRevisions).values({
@@ -58,6 +60,7 @@ export async function recordRevision(
 		kind: entry.kind,
 		before: entry.before ?? {},
 		after: entry.after ?? {},
-		requestId: entry.requestId ?? null
+		requestId: entry.requestId ?? null,
+		localeId: entry.localeId ?? ''
 	});
 }

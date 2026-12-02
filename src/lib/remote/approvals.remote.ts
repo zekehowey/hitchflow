@@ -9,7 +9,8 @@ import { requireSite } from '#lib/server/guard.js';
 import { audit } from '#lib/server/audit.js';
 import { publish } from '#lib/server/realtime.js';
 import { recordRevision, changedFields } from '#lib/server/cms/history.js';
-import { applyItemAction, createItem, saveItem } from '#lib/server/cms/write.js';
+import { applyItemAction, createItem, publishLocale, saveItem } from '#lib/server/cms/write.js';
+import { findLocale, requireLocale } from '#lib/server/locale-guard.js';
 import { itemScopeSql } from '#lib/server/permissions.js';
 import { clientForSite } from '#lib/server/webflow/access.js';
 import { WebflowApiError } from '#lib/server/webflow/client.js';
@@ -59,7 +60,8 @@ async function requireRequest(siteId: string, requestId: string) {
 	return { ...access, req, mine };
 }
 
-async function currentItem(collectionId: string, itemId: string | null) {
+/** The item as it is now: the primary version, or a translation's for `localeId`. */
+async function currentItem(collectionId: string, itemId: string | null, localeId = '') {
 	if (!itemId) return null;
 	return (
 		(await db()
@@ -69,7 +71,7 @@ async function currentItem(collectionId: string, itemId: string | null) {
 				and(
 					eq(schema.wfItems.collectionId, collectionId),
 					eq(schema.wfItems.id, itemId),
-					eq(schema.wfItems.localeId, '')
+					eq(schema.wfItems.localeId, localeId)
 				)
 			)
 			.get()) ?? null
@@ -101,6 +103,7 @@ export const listRequests = query(
 					.select({
 						id: schema.wfItems.id,
 						collectionId: schema.wfItems.collectionId,
+						localeId: schema.wfItems.localeId,
 						fieldData: schema.wfItems.fieldData
 					})
 					.from(schema.wfItems)
@@ -113,8 +116,12 @@ export const listRequests = query(
 			: [];
 		return visible.map(({ req, requester, collection }) => {
 			const current =
-				items.find((i) => i.id === req.itemId && i.collectionId === req.collectionId)?.fieldData ??
-				null;
+				items.find(
+					(i) =>
+						i.id === req.itemId &&
+						i.collectionId === req.collectionId &&
+						i.localeId === req.localeId
+				)?.fieldData ?? null;
 			return {
 				id: req.id,
 				kind: req.kind,
@@ -124,6 +131,8 @@ export const listRequests = query(
 				collection: collection ?? 'Collection',
 				requester: requester ?? 'Someone',
 				fields: Object.keys(req.fieldData).length,
+				/** A change to a translation rather than the primary language. */
+				translation: !!req.localeId,
 				stale: staleFields(req, current).length > 0,
 				mine: req.requestedBy === user.id,
 				canDecide: canDecide(policy, req),
@@ -183,13 +192,18 @@ export const itemRequests = query(
 export const getRequest = query(
 	v.object({ siteId: Id, requestId: Id }),
 	async ({ siteId, requestId }) => {
-		const { req, mine, policy } = await requireRequest(siteId, requestId);
+		const { req, mine, policy, site } = await requireRequest(siteId, requestId);
 		const collection = await db()
 			.select()
 			.from(schema.wfCollections)
 			.where(eq(schema.wfCollections.id, req.collectionId))
 			.get();
-		const current = await currentItem(req.collectionId, req.itemId);
+		const current = await currentItem(req.collectionId, req.itemId, req.localeId);
+		const language = req.localeId
+			? await findLocale(site, { cmsLocaleId: req.localeId })
+					.then(({ locale }) => locale)
+					.catch(() => null)
+			: null;
 		const requester = req.requestedBy
 			? await db()
 					.select({ name: schema.users.name })
@@ -216,6 +230,10 @@ export const getRequest = query(
 			itemName: req.itemName,
 			collectionId: req.collectionId,
 			collection: collection?.displayName ?? 'Collection',
+			/** The translation this changes ("French"), or null for the primary language. */
+			language: req.localeId ? (language?.displayName ?? 'Another language') : null,
+			/** Its tag ("fr"), to link to the translation; null for the primary or an unknown one. */
+			languageTag: language?.tag ?? null,
 			fields,
 			proposed: req.fieldData,
 			base: req.base,
@@ -310,12 +328,14 @@ export const approveRequest = command(
 				.get();
 			if (!inScope) error(403, "Your role can't change this item.");
 		}
+		// The approver writes in the request's language, so their role must cover it.
+		await requireLocale({ policy, site }, req.localeId ? { cmsLocaleId: req.localeId } : {});
 		const { db: database } = getRequestEvent().locals;
 		const client = await clientForSite(site);
 		let itemId = req.itemId;
 		try {
 			if (req.kind === 'edit') {
-				const current = await currentItem(req.collectionId, req.itemId);
+				const current = await currentItem(req.collectionId, req.itemId, req.localeId);
 				if (!current) error(400, 'This item no longer exists.');
 				const base = Object.fromEntries(
 					Object.keys(fieldData).map((k) => [k, current.fieldData[k] ?? null])
@@ -328,7 +348,8 @@ export const approveRequest = command(
 					base,
 					// The approver saw the current values in the comparison.
 					force: Object.keys(fieldData),
-					isDraft: false
+					isDraft: false,
+					cmsLocaleId: req.localeId
 				});
 				if (!result.ok) error(400, 'This item no longer exists.');
 				const diff = changedFields(
@@ -347,6 +368,7 @@ export const approveRequest = command(
 						actorUserId: req.requestedBy,
 						kind: 'edit',
 						requestId: req.id,
+						...(req.localeId ? { localeId: req.localeId } : {}),
 						...diff
 					});
 				}
@@ -392,12 +414,21 @@ export const approveRequest = command(
 				req.kind !== 'publish' &&
 				req.kind !== 'unpublish'
 			) {
-				await applyItemAction(database, client, {
-					siteId,
-					collectionId: req.collectionId,
-					itemIds: [itemId],
-					action: 'publish'
-				});
+				if (req.localeId) {
+					await publishLocale(database, client, {
+						siteId,
+						collectionId: req.collectionId,
+						itemIds: [itemId],
+						cmsLocaleId: req.localeId
+					});
+				} else {
+					await applyItemAction(database, client, {
+						siteId,
+						collectionId: req.collectionId,
+						itemIds: [itemId],
+						action: 'publish'
+					});
+				}
 			}
 		} catch (e) {
 			explain(e);

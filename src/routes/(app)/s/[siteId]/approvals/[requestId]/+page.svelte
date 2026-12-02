@@ -27,6 +27,11 @@
 	const requestId = $derived(page.params.requestId!);
 	const request = $derived(getRequest({ siteId, requestId }));
 	const data = $derived(request.current);
+	/** The item's page: its translation's, for a change to another language. */
+	const itemHref = (itemId: string) =>
+		data?.languageTag
+			? `/s/${siteId}/translations/${data.languageTag}/${data.collectionId}/${itemId}`
+			: `/s/${siteId}/cms/${data?.collectionId}/${itemId}`;
 	const realtime = getRealtime();
 	live(
 		() => realtime.site,
@@ -60,8 +65,7 @@
 			});
 			toast.success(publishNow ? 'Approved and published.' : 'Approved.');
 			editing = false;
-			if (itemId && data?.kind !== 'delete')
-				await goto(`/s/${siteId}/cms/${data?.collectionId}/${itemId}`);
+			if (itemId && data?.kind !== 'delete') await goto(itemHref(itemId));
 		} catch (e) {
 			toast.error(errorMessage(e));
 		} finally {
@@ -142,6 +146,11 @@
 					{KIND[data.kind] ?? data.kind}
 					{data.kind === 'create' ? 'a new item to' : '“' + data.itemName + '” in'}
 					{data.collection}
+					{#if data.language}
+						<Badge variant="outline" class="ms-1 gap-1 align-middle font-normal">
+							<Icon name="LanguagesIcon" class="size-3" />{data.language}
+						</Badge>
+					{/if}
 				</Card.Title>
 				<Card.Description title={formatDateTime(data.createdAt)}>
 					Asked {timeAgo(data.createdAt, clock.now)}
@@ -227,12 +236,9 @@
 			</div>
 		{/if}
 		{#if data.itemId && data.kind !== 'delete'}
-			<Button
-				variant="link"
-				class="self-start px-0"
-				href="/s/{siteId}/cms/{data.collectionId}/{data.itemId}"
-			>
-				Open the item <Icon name="ChevronRightIcon" />
+			<Button variant="link" class="self-start px-0" href={itemHref(data.itemId)}>
+				{data.language ? `Open the ${data.language} translation` : 'Open the item'}
+				<Icon name="ChevronRightIcon" />
 			</Button>
 		{/if}
 	{/if}
