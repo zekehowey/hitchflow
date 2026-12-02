@@ -71,6 +71,9 @@
 		// Mirror reconciliation and webhook health check.
 		"crons": ["23 */3 * * *"]
 	},
+	// Keep variables set in the Cloudflare dashboard (EMAIL_FROM, APP_URL…) when a push deploys;
+	// without this, every deploy would delete them. See docs/configuration.md.
+	"keep_vars": true,
 	"vars": {
 		"APP_NAME": "Hitchflow"
 	}
