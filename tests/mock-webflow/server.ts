@@ -44,6 +44,8 @@ const mock = createMockWebflow({
 				'cms:write',
 				'pages:read',
 				'pages:write',
+				'components:read',
+				'components:write',
 				'assets:read',
 				'assets:write',
 				'forms:read',

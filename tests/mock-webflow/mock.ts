@@ -5,7 +5,17 @@
 // per-token rate limits with Webflow's headers and 429 + Retry-After, and holds real state for
 // the endpoints Hitchflow depends on. Tests pass `mock.fetch` to the Webflow client;
 // tests/mock-webflow/server.ts serves it over HTTP for local development.
-import { buildMockPages, pageJson, type MockPage } from './pages.ts';
+import {
+	buildMockComponents,
+	buildMockPages,
+	componentJson,
+	componentProperties,
+	localizedNodes,
+	pageJson,
+	seedStaticTranslations,
+	updateNodes,
+	type MockPage
+} from './pages.ts';
 import { buildMockForms, formJson, submissionJson } from './forms.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -244,6 +254,31 @@ export function createMockWebflow(options: MockOptions = {}) {
 		options.cms ?? [],
 		now
 	);
+	const components = buildMockComponents(options.sites ?? []);
+	for (const site of options.sites ?? []) {
+		if (site.locales) seedStaticTranslations(pages, components, site.id, site.locales);
+	}
+	/**
+	 * A request's `localeId` for a site's pages and components: null for none or the primary, the
+	 * id for a secondary locale, or an error message. `write`: the request changes static content,
+	 * which Webflow allows only in secondary locales.
+	 */
+	const pageLocale = (
+		siteId: string,
+		url: URL,
+		write = false
+	): string | null | { error: string } => {
+		const localeId = url.searchParams.get('localeId');
+		if (!localeId) return write ? { error: 'localeId is required' } : null;
+		const locales = sites.get(siteId)?.locales;
+		if (locales?.primary.id === localeId) {
+			return write ? { error: 'Static content can only be updated in secondary locales' } : null;
+		}
+		if (!locales?.secondary.some((l) => l.id === localeId)) {
+			return { error: `Locale ${localeId} is not on this site` };
+		}
+		return localeId;
+	};
 	/** Webflow's own comment threads (left in the Designer), per site. */
 	type MockComment = {
 		id: string;
@@ -499,7 +534,9 @@ export function createMockWebflow(options: MockOptions = {}) {
 			return json(200, submissionJson(sub), headers);
 		}
 		if (template === '/sites/{site_id}/pages' && request.method === 'GET') {
-			const list = [...pages.values()].filter((p) => p.siteId === params.site_id).map(pageJson);
+			const list = [...pages.values()]
+				.filter((p) => p.siteId === params.site_id)
+				.map((p) => pageJson(p));
 			const offset = Number(url.searchParams.get('offset') ?? 0);
 			const limit = Number(url.searchParams.get('limit') ?? 100);
 			return json(
@@ -516,8 +553,25 @@ export function createMockWebflow(options: MockOptions = {}) {
 			if (!page || !grant.siteIds.includes(page.siteId)) {
 				return error(404, 'resource_not_found', 'Page not found', headers);
 			}
+			const writesContent = template === '/pages/{page_id}/dom' && request.method === 'POST';
+			const loc = pageLocale(page.siteId, url, writesContent);
+			if (loc && typeof loc === 'object') return error(400, 'validation_error', loc.error, headers);
 			if (template === '/pages/{page_id}' && request.method === 'PUT') {
 				const body = (await request.json()) as Partial<MockPage>;
+				const at = new Date(now()).toISOString();
+				if (loc) {
+					const own = (page.locales[loc] ??= { nodes: {} });
+					if (typeof body.title === 'string') own.title = body.title;
+					if (typeof body.slug === 'string' && page.publishedPath !== '/' && !page.collectionId) {
+						own.slug = body.slug;
+					}
+					if (body.seo) own.seo = { ...(own.seo ?? page.seo), ...body.seo };
+					if (body.openGraph) {
+						own.openGraph = { ...(own.openGraph ?? page.openGraph), ...body.openGraph };
+					}
+					own.lastUpdated = at;
+					return json(200, pageJson(page, loc), headers);
+				}
 				if (typeof body.title === 'string') page.title = body.title;
 				if (typeof body.slug === 'string' && page.publishedPath !== '/' && !page.collectionId) {
 					page.slug = body.slug;
@@ -525,24 +579,115 @@ export function createMockWebflow(options: MockOptions = {}) {
 				}
 				if (body.seo) page.seo = { ...page.seo, ...body.seo };
 				if (body.openGraph) page.openGraph = { ...page.openGraph, ...body.openGraph };
-				page.lastUpdated = new Date(now()).toISOString();
+				page.lastUpdated = at;
 				return json(200, pageJson(page), headers);
 			}
 			if (template === '/pages/{page_id}/dom' && request.method === 'GET') {
+				const all = localizedNodes(page, loc);
+				const offset = Number(url.searchParams.get('offset') ?? 0);
+				const limit = Number(url.searchParams.get('limit') ?? 100);
 				return json(
 					200,
 					{
 						pageId: page.id,
 						branchId: null,
-						nodes: page.nodes,
-						pagination: { limit: 100, offset: 0, total: page.nodes.length },
-						lastUpdated: page.lastUpdated
+						nodes: all.slice(offset, offset + limit),
+						pagination: { limit, offset, total: all.length },
+						lastUpdated: (loc && page.locales[loc]?.lastUpdated) || page.lastUpdated
 					},
 					headers
 				);
 			}
+			if (writesContent && typeof loc === 'string') {
+				const body = (await request.json()) as { nodes?: Record<string, unknown>[] };
+				if (!Array.isArray(body.nodes) || body.nodes.length > 1000) {
+					return error(400, 'validation_error', 'nodes must be an array of up to 1000', headers);
+				}
+				const problem = updateNodes(page, loc, body.nodes, new Date(now()).toISOString());
+				if (problem) return error(400, 'validation_error', problem, headers);
+				return json(200, {}, headers);
+			}
 			if (template === '/pages/{page_id}' && request.method === 'GET') {
-				return json(200, pageJson(page), headers);
+				return json(200, pageJson(page, loc), headers);
+			}
+		}
+		if (template.startsWith('/sites/{site_id}/components')) {
+			if (template === '/sites/{site_id}/components' && request.method === 'GET') {
+				const list = [...components.values()]
+					.filter((c) => c.siteId === params.site_id)
+					.map(componentJson);
+				const offset = Number(url.searchParams.get('offset') ?? 0);
+				const limit = Number(url.searchParams.get('limit') ?? 100);
+				return json(
+					200,
+					{
+						components: list.slice(offset, offset + limit),
+						pagination: { limit, offset, total: list.length }
+					},
+					headers
+				);
+			}
+			const component = components.get(params.component_id);
+			if (!component || component.siteId !== params.site_id) {
+				return error(404, 'resource_not_found', 'Component not found', headers);
+			}
+			const writes = request.method === 'POST';
+			const loc = pageLocale(component.siteId, url, writes);
+			if (loc && typeof loc === 'object') return error(400, 'validation_error', loc.error, headers);
+			if (template.endsWith('/dom') && request.method === 'GET') {
+				const all = localizedNodes(component, loc);
+				const offset = Number(url.searchParams.get('offset') ?? 0);
+				const limit = Number(url.searchParams.get('limit') ?? 100);
+				return json(
+					200,
+					{
+						componentId: component.id,
+						nodes: all.slice(offset, offset + limit),
+						pagination: { limit, offset, total: all.length }
+					},
+					headers
+				);
+			}
+			if (template.endsWith('/dom') && writes && typeof loc === 'string') {
+				const body = (await request.json()) as { nodes?: Record<string, unknown>[] };
+				if (!Array.isArray(body.nodes) || body.nodes.length > 1000) {
+					return error(400, 'validation_error', 'nodes must be an array of up to 1000', headers);
+				}
+				const problem = updateNodes(component, loc, body.nodes, new Date(now()).toISOString());
+				if (problem) return error(400, 'validation_error', problem, headers);
+				return json(200, {}, headers);
+			}
+			if (template.endsWith('/properties') && request.method === 'GET') {
+				return json(
+					200,
+					{
+						componentId: component.id,
+						name: component.name,
+						properties: componentProperties(component, loc)
+					},
+					headers
+				);
+			}
+			if (template.endsWith('/properties') && writes && typeof loc === 'string') {
+				const body = (await request.json()) as {
+					properties?: { propertyId: string; text: string }[];
+				};
+				const own = (component.locales[loc] ??= { nodes: {} });
+				own.properties ??= {};
+				for (const p of body.properties ?? []) {
+					const prop = component.properties.find((x) => x.propertyId === p.propertyId);
+					if (!prop) {
+						return error(400, 'validation_error', `Property ${p.propertyId} not found`, headers);
+					}
+					own.properties[p.propertyId] = /rich/i.test(prop.type)
+						? { html: p.text, text: p.text.replace(/<[^>]*>/g, '') }
+						: { html: null, text: p.text };
+				}
+				return json(
+					200,
+					{ componentId: component.id, properties: componentProperties(component, loc) },
+					headers
+				);
 			}
 		}
 		if (template.startsWith('/sites/{site_id}/comments')) {

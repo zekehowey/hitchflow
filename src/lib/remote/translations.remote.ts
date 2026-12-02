@@ -76,20 +76,25 @@ export const siteLanguages = query(Id, async (siteId) => {
 /** Per collection and language: how many items are translated, partly, not at all, or behind. */
 export const translationOverview = query(Id, async (siteId) => {
 	const { user, policy, site } = await requireSite(siteId);
-	if (!policy.modules.cms) error(403, 'Your role does not include the CMS.');
+	if (!policy.modules.cms && !policy.modules.pages) {
+		error(403, 'Your role does not include the CMS or Pages & SEO.');
+	}
 	const all = await languagesOf(site);
 	const languages = secondaryLocales(all);
-	const collections = (
-		await db()
-			.select({
-				id: schema.wfCollections.id,
-				displayName: schema.wfCollections.displayName,
-				itemCount: schema.wfCollections.itemCount
-			})
-			.from(schema.wfCollections)
-			.where(eq(schema.wfCollections.siteId, siteId))
-			.orderBy(asc(schema.wfCollections.displayName))
-	).filter((c) => canCms(policy, 'view', c.id).ok);
+	// Roles with Pages & SEO but not the CMS translate pages and components only.
+	const collections = policy.modules.cms
+		? (
+				await db()
+					.select({
+						id: schema.wfCollections.id,
+						displayName: schema.wfCollections.displayName,
+						itemCount: schema.wfCollections.itemCount
+					})
+					.from(schema.wfCollections)
+					.where(eq(schema.wfCollections.siteId, siteId))
+					.orderBy(asc(schema.wfCollections.displayName))
+			).filter((c) => canCms(policy, 'view', c.id).ok)
+		: [];
 
 	type Counts = Record<TranslationState, number> & { total: number };
 	const counts = new Map<string, Counts>();
@@ -138,6 +143,7 @@ export const translationOverview = query(Id, async (siteId) => {
 	return {
 		languages: languages.map((locale) => describe(policy, locale)),
 		primary: all.find((x) => x.primary)?.displayName ?? null,
+		modules: { cms: policy.modules.cms, pages: policy.modules.pages },
 		collections: collections.map((c) => ({
 			id: c.id,
 			displayName: c.displayName,

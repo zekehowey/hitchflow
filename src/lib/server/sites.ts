@@ -18,14 +18,15 @@ export const SCOPE_GROUPS = [
 	{ scope: 'cms:read', unlocks: 'Reading CMS collections and items' },
 	{ scope: 'cms:write', unlocks: 'Editing, creating and publishing CMS items' },
 	{ scope: 'pages:read', unlocks: 'Page list, SEO and Open Graph settings' },
-	{ scope: 'pages:write', unlocks: 'Editing page SEO, Open Graph and slugs' },
+	{ scope: 'pages:write', unlocks: 'Editing page SEO, Open Graph and slugs; translating pages' },
 	{ scope: 'assets:read', unlocks: 'Browsing the asset library' },
 	{ scope: 'assets:write', unlocks: 'Uploading images and files' },
 	{ scope: 'forms:read', unlocks: 'Form submissions inbox' },
 	{ scope: 'forms:write', unlocks: 'Deleting submissions, editing hidden fields' },
 	{ scope: 'comments:read', unlocks: 'Webflow comment threads in the review inbox' },
 	{ scope: 'comments:write', unlocks: 'Replying to and resolving Webflow comments' },
-	{ scope: 'components:read', unlocks: 'Components inside rich text' }
+	{ scope: 'components:read', unlocks: 'Components inside rich text; components to translate' },
+	{ scope: 'components:write', unlocks: 'Translating components' }
 ] as const;
 
 export type { SiteSummary };
