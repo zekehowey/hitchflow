@@ -52,7 +52,9 @@
 					...(current.can.modules.assets
 						? [{ title: 'Assets', href: `/s/${current.id}/assets`, icon: 'ImageIcon' } as NavItem]
 						: []),
-					{ title: 'Forms', icon: 'InboxIcon', soon: 'Phase 5' },
+					...(current.can.modules.forms
+						? [{ title: 'Forms', href: `/s/${current.id}/forms`, icon: 'InboxIcon' } as NavItem]
+						: []),
 					...(current.can.modules.review
 						? [
 								{

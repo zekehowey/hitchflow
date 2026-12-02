@@ -103,6 +103,8 @@ export const sites = sqliteTable(
 		domainsAt: integer('domains_at', { mode: 'timestamp_ms' }),
 		/** When the asset mirror was last refreshed from Webflow. */
 		assetsSyncedAt: integer('assets_synced_at', { mode: 'timestamp_ms' }),
+		/** When forms and their submissions were last copied from Webflow. */
+		formsSyncedAt: integer('forms_synced_at', { mode: 'timestamp_ms' }),
 		createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
 		...timestamps
 	},
@@ -606,6 +608,44 @@ export const wfAssetFolders = sqliteTable(
 	(t) => [primaryKey({ columns: [t.siteId, t.id] })]
 );
 
+/** The site's forms, as Webflow describes them. */
+export const wfForms = sqliteTable(
+	'wf_forms',
+	{
+		siteId: text('site_id')
+			.notNull()
+			.references(() => sites.id, { onDelete: 'cascade' }),
+		id: text('id').notNull(),
+		name: text('name').notNull(),
+		pageId: text('page_id'),
+		pageName: text('page_name'),
+		/** Field id → { displayName, type, userVisible }. */
+		fields: text('fields', { mode: 'json' })
+			.$type<Record<string, { displayName: string; type: string; userVisible: boolean }>>()
+			.notNull()
+	},
+	(t) => [primaryKey({ columns: [t.siteId, t.id] })]
+);
+
+/** A copy of form submissions, for searching and exporting. */
+export const wfFormSubmissions = sqliteTable(
+	'wf_form_submissions',
+	{
+		siteId: text('site_id')
+			.notNull()
+			.references(() => sites.id, { onDelete: 'cascade' }),
+		id: text('id').notNull(),
+		formId: text('form_id').notNull(),
+		submittedAt: integer('submitted_at', { mode: 'timestamp_ms' }).notNull(),
+		/** Field name → value, as Webflow stores the response. */
+		data: text('data', { mode: 'json' }).$type<Record<string, unknown>>().notNull()
+	},
+	(t) => [
+		primaryKey({ columns: [t.siteId, t.id] }),
+		index('wf_form_submissions_form_idx').on(t.siteId, t.formId, t.submittedAt)
+	]
+);
+
 /** WebAuthn credentials (passkeys). The id is the credential id, base64url. */
 export const passkeys = sqliteTable(
 	'passkeys',
@@ -647,6 +687,7 @@ export type SiteMember = typeof siteMembers.$inferSelect;
 export type Role = typeof roles.$inferSelect;
 export type ChangeRequest = typeof changeRequests.$inferSelect;
 export type PublishJob = typeof publishJobs.$inferSelect;
+export type WfForm = typeof wfForms.$inferSelect;
 export type ReviewProject = typeof reviewProjects.$inferSelect;
 export type ReviewLink = typeof reviewLinks.$inferSelect;
 export type ReviewThread = typeof reviewThreads.$inferSelect;

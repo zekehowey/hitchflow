@@ -65,5 +65,7 @@ export const AUDIT_LABELS: Record<string, string> = {
 	'page.schema': "Changed a page's schema markup",
 	'asset.update': 'Renamed an asset or changed its alt text',
 	'asset.delete': 'Deleted assets',
-	'asset.folder.create': 'Created an asset folder'
+	'asset.folder.create': 'Created an asset folder',
+	'form.submission.update': 'Changed hidden fields on a form submission',
+	'form.submission.delete': 'Deleted form submissions'
 };

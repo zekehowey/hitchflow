@@ -2,6 +2,9 @@ import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 import * as schema from '../lib/server/db/schema';
 import { parseDelivery, verifyDelivery } from '../lib/server/webflow/webhooks';
+import { parseFormDelivery, recordDelivery } from '../lib/server/forms/mirror';
+import { publish } from '../lib/server/realtime';
+import { topics } from '../lib/realtime/protocol';
 
 /**
  * POST /api/webhooks/webflow/<siteId>/<token>: a delivery from Webflow. Checked, then handed
@@ -16,6 +19,13 @@ export async function handleWebhook(request: Request, env: Env): Promise<Respons
 	const db = drizzle(env.DB, { schema });
 	const site = await verifyDelivery(db, siteId, token, body, request.headers);
 	if (!site) return new Response('Not accepted', { status: 401 });
+
+	// A form submission goes straight into the forms copy.
+	const form = parseFormDelivery(body);
+	if (form) {
+		await recordDelivery(db, siteId, form);
+		await publish(`site:${siteId}`, [topics.forms(siteId)]);
+	}
 
 	const change = parseDelivery(body);
 	if (change) {
