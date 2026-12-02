@@ -59,11 +59,29 @@
 		"phosphor": "ListNumbersIcon",
 		"remixicon": "RiListOrdered"
 	},
+	"MousePointerClickIcon": {
+		"tabler": "IconClick",
+		"hugeicons": "CursorPointer01Icon",
+		"phosphor": "CursorClickIcon",
+		"remixicon": "RiCursorLine"
+	},
+	"PauseIcon": {
+		"tabler": "IconPlayerPause",
+		"hugeicons": "PauseIcon",
+		"phosphor": "PauseIcon",
+		"remixicon": "RiPauseLine"
+	},
 	"PhoneIcon": {
 		"tabler": "IconPhone",
 		"hugeicons": "CallIcon",
 		"phosphor": "PhoneIcon",
 		"remixicon": "RiPhoneLine"
+	},
+	"PlayIcon": {
+		"tabler": "IconPlayerPlay",
+		"hugeicons": "PlayIcon",
+		"phosphor": "PlayIcon",
+		"remixicon": "RiPlayLine"
 	},
 	"QuoteIcon": {
 		"tabler": "IconQuote",
@@ -89,6 +107,12 @@
 		"phosphor": "ShuffleIcon",
 		"remixicon": "RiShuffleLine"
 	},
+	"SmartphoneIcon": {
+		"tabler": "IconDeviceMobile",
+		"hugeicons": "SmartPhone01Icon",
+		"phosphor": "DeviceMobileIcon",
+		"remixicon": "RiSmartphoneLine"
+	},
 	"SubscriptIcon": {
 		"tabler": "IconSubscript",
 		"hugeicons": "SubscriptIcon",
@@ -100,6 +124,12 @@
 		"hugeicons": "SuperscriptIcon",
 		"phosphor": "TextSuperscriptIcon",
 		"remixicon": "RiSuperscript"
+	},
+	"TabletIcon": {
+		"tabler": "IconDeviceTablet",
+		"hugeicons": "Tablet01Icon",
+		"phosphor": "DeviceTabletIcon",
+		"remixicon": "RiTabletLine"
 	},
 	"ToggleLeftIcon": {
 		"tabler": "IconToggleLeft",

@@ -4,9 +4,12 @@
 // token "mock-token-full-access-0000000000" (or "mock-token-read-only-00000000000"). The first
 // site has Authors, Categories and 120 Blog Posts covering every common field type; the second
 // has Team Members and Case Studies. State lives in memory until the server restarts.
+// A small sample website is served at http://localhost:8791/site/ for trying reviews (set
+// REVIEW_ALLOW_PRIVATE=true in .dev.vars so the review proxy may open localhost).
 import http from 'node:http';
 import { buildMockCms } from './cms.ts';
 import { createMockWebflow } from './mock.ts';
+import { sampleSite } from './site.ts';
 
 const port = Number(process.env.PORT ?? 8791);
 // Simulated network latency per request, e.g. MOCK_LATENCY_MS=300 to watch loading states.
@@ -62,11 +65,14 @@ async function respond(req: http.IncomingMessage, res: http.ServerResponse) {
 		for await (const chunk of req) chunks.push(chunk as Buffer);
 		const body = chunks.length ? Buffer.concat(chunks) : undefined;
 		if (latency) await new Promise((r) => setTimeout(r, latency));
-		const response = await mock.fetch(`http://localhost:${port}${req.url}`, {
-			method: req.method,
-			headers: req.headers as Record<string, string>,
-			body: req.method === 'GET' || req.method === 'HEAD' ? undefined : body
-		});
+		// A sample published site at /site/, for the review tool.
+		const response =
+			sampleSite(new URL(req.url ?? '/', 'http://localhost').pathname) ??
+			(await mock.fetch(`http://localhost:${port}${req.url}`, {
+				method: req.method,
+				headers: req.headers as Record<string, string>,
+				body: req.method === 'GET' || req.method === 'HEAD' ? undefined : body
+			}));
 		res.writeHead(response.status, Object.fromEntries(response.headers));
 		res.end(Buffer.from(await response.arrayBuffer()));
 		console.log(`${req.method} ${req.url} -> ${response.status}`);
