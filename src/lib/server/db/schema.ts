@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { CmsField } from '../../cms/types';
+import type { SiteLocale } from '../../locales';
 import type { Policy, Preset } from '../../permissions/policy';
 import {
 	index,
@@ -101,6 +102,9 @@ export const sites = sqliteTable(
 			{ id: string; url: string; lastPublished: string | null }[]
 		>(),
 		domainsAt: integer('domains_at', { mode: 'timestamp_ms' }),
+		/** The site's languages (Webflow Localization), cached: primary first. Null until read. */
+		localesCache: text('locales_cache', { mode: 'json' }).$type<SiteLocale[]>(),
+		localesAt: integer('locales_at', { mode: 'timestamp_ms' }),
 		/** When the asset mirror was last refreshed from Webflow. */
 		assetsSyncedAt: integer('assets_synced_at', { mode: 'timestamp_ms' }),
 		/** When forms and their submissions were last copied from Webflow. */
@@ -289,8 +293,9 @@ export const wfItems = sqliteTable(
 		/** Webflow's item id (shared by an item's locale variants). */
 		id: text('id').notNull(),
 		/**
-		 * '' for the site's primary locale, which is all the sync copies today. Webflow sends the
-		 * primary locale's own id on every item, even on sites without localization.
+		 * '' for the site's primary locale; a secondary locale's `cmsLocaleId` for its variant of the
+		 * item. Webflow sends the primary locale's own id on every item, even on sites without
+		 * localization, so the primary is always stored as ''.
 		 */
 		localeId: text('cms_locale_id').notNull().default(''),
 		siteId: text('site_id').notNull(),
@@ -304,7 +309,13 @@ export const wfItems = sqliteTable(
 		createdOn: text('created_on'),
 		syncedAt: integer('synced_at', { mode: 'timestamp_ms' }).notNull(),
 		/** The Hitchflow user who created the item, for "own items only" roles. */
-		createdBy: text('created_by')
+		createdBy: text('created_by'),
+		/**
+		 * Locale variants only: translatable fields with a value in the primary locale, and how many
+		 * of them read differently here. Counted when the variant is stored.
+		 */
+		translatableFields: integer('translatable_fields'),
+		translatedFields: integer('translated_fields')
 	},
 	(t) => [
 		primaryKey({ columns: [t.collectionId, t.id, t.localeId] }),
@@ -362,6 +373,8 @@ export const itemRevisions = sqliteTable(
 		after: text('after', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
 		/** The approved change request this came from, if any. */
 		requestId: text('request_id'),
+		/** '' for the primary locale, or the `cmsLocaleId` of the translation that changed. */
+		localeId: text('cms_locale_id').notNull().default(''),
 		createdAt: timestamps.createdAt
 	},
 	(t) => [index('item_revisions_item_idx').on(t.collectionId, t.itemId, t.createdAt)]
@@ -389,6 +402,8 @@ export const changeRequests = sqliteTable(
 		fieldData: text('field_data', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
 		/** Those fields' values when the request was made, to spot changes since. */
 		base: text('base', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
+		/** '' for the primary locale, or the `cmsLocaleId` of a translation (edits only). */
+		localeId: text('cms_locale_id').notNull().default(''),
 		status: text('status', { enum: ['pending', 'approved', 'rejected', 'withdrawn'] })
 			.notNull()
 			.default('pending'),

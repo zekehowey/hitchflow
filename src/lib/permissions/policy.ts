@@ -57,6 +57,12 @@ export interface Policy {
 	settings: boolean;
 	/** Where the site may be published: any domain, or only the webflow.io staging address. */
 	siteDomains: 'all' | 'staging';
+	/**
+	 * Languages this role may change content in (Webflow Localization), by locale tag: 'all', or
+	 * only these. A translator gets their language and not the primary, so the original stays as
+	 * it is. Reading is not limited.
+	 */
+	locales: 'all' | string[];
 	cms: { default: CollectionRule; collections: Record<string, CollectionRule> };
 }
 
@@ -118,6 +124,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				publishSite: true,
 				settings: true,
 				siteDomains: 'all',
+				locales: 'all',
 				cms: {
 					default: rule({
 						access: 'edit',
@@ -138,6 +145,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				publishSite: true,
 				settings: false,
 				siteDomains: 'all',
+				locales: 'all',
 				cms: {
 					default: rule({ access: 'edit', create: true, publish: true, archive: true }),
 					collections: {}
@@ -152,6 +160,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				publishSite: false,
 				settings: false,
 				siteDomains: 'all',
+				locales: 'all',
 				cms: {
 					default: rule({
 						access: 'edit',
@@ -171,6 +180,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				publishSite: false,
 				settings: false,
 				siteDomains: 'all',
+				locales: 'all',
 				cms: { default: rule({ access: 'view' }), collections: {} }
 			};
 		case 'viewer':
@@ -182,6 +192,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				publishSite: false,
 				settings: false,
 				siteDomains: 'all',
+				locales: 'all',
 				cms: { default: rule({ access: 'view' }), collections: {} }
 			};
 	}
@@ -197,6 +208,7 @@ export function emptyPolicy(): Policy {
 		publishSite: false,
 		settings: false,
 		siteDomains: 'staging',
+		locales: [],
 		cms: { default: rule(), collections: {} }
 	};
 }
@@ -265,9 +277,24 @@ export function mergePolicies(policies: Policy[]): Policy {
 				(acc.publishSite && acc.siteDomains === 'all') || (p.publishSite && p.siteDomains === 'all')
 					? 'all'
 					: 'staging',
+			locales:
+				acc.locales === 'all' || p.locales === 'all'
+					? 'all'
+					: [...new Set([...acc.locales, ...p.locales])],
 			cms: { default: mergeRules(acc.cms.default, p.cms.default), collections }
 		};
 	}, emptyPolicy());
+}
+
+/**
+ * Whether a policy may change content in a locale, given by its tag. `null`: the site has no
+ * languages to tell apart, which only a role limited to some languages is refused.
+ */
+export function canWriteLocale(policy: Pick<Policy, 'locales'>, tag: string | null): boolean {
+	if (policy.locales === 'all') return true;
+	if (!tag) return false;
+	const want = tag.toLowerCase();
+	return policy.locales.some((l) => l.toLowerCase() === want);
 }
 
 /** How a field may be used under a rule. Name and slug are never hidden from someone who can see items. */
@@ -379,6 +406,9 @@ export function normalizePolicy(raw: unknown, base: Preset = 'viewer'): Policy {
 		publishSite: p.publishSite ?? fallback.publishSite,
 		settings: p.settings ?? fallback.settings,
 		siteDomains: p.siteDomains === 'staging' ? 'staging' : 'all',
+		locales: Array.isArray(p.locales)
+			? [...new Set(p.locales.filter((l): l is string => typeof l === 'string' && !!l))]
+			: fallback.locales,
 		cms: {
 			default: def,
 			collections: Object.fromEntries(

@@ -15,6 +15,7 @@ import { collectionTopic, setSyncState } from '../lib/server/cms/start';
 import { publish } from '../lib/server/realtime';
 import { topics } from '../lib/realtime/protocol';
 import { refreshItems } from '../lib/server/cms/sync';
+import { secondaryLocales, siteLocales } from '../lib/server/locales';
 import { recordRevision } from '../lib/server/cms/history';
 import type { ItemChange } from '../lib/server/webflow/webhooks';
 
@@ -28,7 +29,11 @@ const DEBOUNCE_MS = 5_000;
 export class SiteSync extends DurableObject<Env> {
 	async enqueue(siteId: string, change: ItemChange) {
 		const pending = this.ctx.storage.kv.get<ItemChange[]>('pending') ?? [];
-		if (!pending.some((p) => p.itemId === change.itemId && p.kind === change.kind)) {
+		const same = (p: ItemChange) =>
+			p.itemId === change.itemId &&
+			p.kind === change.kind &&
+			(p.cmsLocaleId ?? null) === (change.cmsLocaleId ?? null);
+		if (!pending.some(same)) {
 			pending.push(change);
 		}
 		this.ctx.storage.kv.put('pending', pending.slice(-1000));
@@ -107,6 +112,17 @@ export class SiteSyncWorkflow extends WorkflowEntrypoint<Env, SiteSyncParams> {
 			await step.do('collections published', async () =>
 				setSyncState(db, siteId, { collectionsTotal: collectionIds.length })
 			);
+			// Secondary languages to copy too. A site without Localization has none; failing to read
+			// them leaves translations as they were rather than failing the sync.
+			const localeIds = await step.do('locales', retry, async () => {
+				const s = await site();
+				try {
+					const locales = await siteLocales(db, s, () => clientForSite(s), { fresh: true });
+					return secondaryLocales(locales).map((l) => l.cmsLocaleId);
+				} catch {
+					return null;
+				}
+			});
 
 			// Step results are replayed after a restart, so this running total stays exact.
 			let copied = 0;
@@ -131,8 +147,29 @@ export class SiteSyncWorkflow extends WorkflowEntrypoint<Env, SiteSyncParams> {
 					copied += page.count;
 					offset = page.next;
 				}
+				for (const cmsLocaleId of localeIds ?? []) {
+					let at: number | null = 0;
+					while (at !== null) {
+						const from: number = at;
+						at = await step.do(`items ${collectionId} ${cmsLocaleId} @${from}`, retry, async () => {
+							const s = await site();
+							const result = await syncItemsPage(
+								db,
+								await clientForSite(s),
+								siteId,
+								collectionId,
+								from,
+								new Date(startedAt),
+								cmsLocaleId
+							);
+							return result.next;
+						});
+					}
+				}
 				await step.do(`finish ${collectionId}`, async () => {
-					await finishCollection(db, collectionId, new Date(startedAt));
+					await finishCollection(db, collectionId, new Date(startedAt), {
+						keepTranslations: localeIds === null
+					});
 					await setSyncState(db, siteId, { collectionsDone: index + 1 });
 					await publish(`site:${siteId}`, [collectionTopic(siteId, collectionId)]);
 				});
@@ -226,10 +263,22 @@ export class SiteSyncWorkflow extends WorkflowEntrypoint<Env, SiteSyncParams> {
 				const client = await clientForSite(site);
 				if (!known) await syncCollections(db, client, siteId, site.webflowSiteId);
 				const deleted = list.filter((c) => c.kind === 'deleted').map((c) => c.itemId);
-				const changed = [
-					...new Set(list.filter((c) => c.kind !== 'deleted').map((c) => c.itemId))
-				].filter((id) => !deleted.includes(id));
-				if (changed.length) await refreshItems(db, client, siteId, collectionId, changed);
+				// Changes in a secondary locale refresh that locale's copy; the rest, the primary's.
+				const secondary = new Set(
+					secondaryLocales(site.localesCache ?? []).map((l) => l.cmsLocaleId)
+				);
+				const localeOf = (c: ItemChange) =>
+					c.cmsLocaleId && secondary.has(c.cmsLocaleId) ? c.cmsLocaleId : '';
+				const byLocale = new Map<string, Set<string>>();
+				for (const c of list) {
+					if (c.kind === 'deleted' || deleted.includes(c.itemId)) continue;
+					const ids = byLocale.get(localeOf(c)) ?? new Set<string>();
+					ids.add(c.itemId);
+					byLocale.set(localeOf(c), ids);
+				}
+				for (const [cmsLocaleId, ids] of byLocale) {
+					await refreshItems(db, client, siteId, collectionId, [...ids], cmsLocaleId);
+				}
 				if (deleted.length) {
 					// Deletes made in Hitchflow are gone from the copy already; only record the rest.
 					const stillHere = await db
@@ -238,6 +287,7 @@ export class SiteSyncWorkflow extends WorkflowEntrypoint<Env, SiteSyncParams> {
 						.where(
 							and(
 								eq(schema.wfItems.collectionId, collectionId),
+								eq(schema.wfItems.localeId, ''),
 								inArray(schema.wfItems.id, deleted)
 							)
 						);

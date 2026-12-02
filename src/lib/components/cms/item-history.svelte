@@ -19,7 +19,9 @@
 		itemId,
 		fields,
 		refs,
-		canRestore
+		canRestore,
+		locale,
+		onRestored
 	}: {
 		siteId: string;
 		collectionId: string;
@@ -27,9 +29,12 @@
 		fields: CmsField[];
 		refs: Record<string, { name: string; collectionId: string }>;
 		canRestore: boolean;
+		/** A secondary language's tag: that translation's history. */
+		locale?: string;
+		onRestored?: () => void;
 	} = $props();
 
-	const history = $derived(getItemHistory({ siteId, collectionId, itemId }));
+	const history = $derived(getItemHistory({ siteId, collectionId, itemId, locale }));
 	const realtime = getRealtime();
 	live(
 		() => realtime.site,
@@ -82,6 +87,7 @@
 				toast.success('Restored.');
 				open = null;
 				void history.refresh();
+				onRestored?.();
 			} else
 				toast.error(
 					result.reason === 'deleted'

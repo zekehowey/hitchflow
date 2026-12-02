@@ -75,6 +75,7 @@ import TextItalicIcon from 'phosphor-svelte/lib/TextItalic';
 import TextSubscriptIcon from 'phosphor-svelte/lib/TextSubscript';
 import TextSuperscriptIcon from 'phosphor-svelte/lib/TextSuperscript';
 import ToggleLeftIcon from 'phosphor-svelte/lib/ToggleLeft';
+import TranslateIcon from 'phosphor-svelte/lib/Translate';
 import TrashIcon from 'phosphor-svelte/lib/Trash';
 import TrayIcon from 'phosphor-svelte/lib/Tray';
 import UploadIcon from 'phosphor-svelte/lib/Upload';
@@ -121,6 +122,7 @@ export default {
 	InfoIcon: InfoIcon,
 	ItalicIcon: TextItalicIcon,
 	KeyIcon: KeyIcon,
+	LanguagesIcon: TranslateIcon,
 	LayersIcon: StackIcon,
 	LayoutDashboardIcon: SquaresFourIcon,
 	LinkIcon: LinkIcon,

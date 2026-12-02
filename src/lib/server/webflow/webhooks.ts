@@ -147,6 +147,8 @@ export interface ItemChange {
 	collectionId: string | null;
 	itemId: string;
 	kind: 'changed' | 'deleted';
+	/** The locale that changed, when Webflow says (localized sites). */
+	cmsLocaleId?: string | null;
 }
 
 /** Reads what changed from a Webflow webhook body (v2 shape: { triggerType, payload }). */
@@ -174,6 +176,9 @@ export function parseDelivery(body: string): ItemChange | null {
 	return {
 		collectionId,
 		itemId,
-		kind: data.triggerType === 'collection_item_deleted' ? 'deleted' : 'changed'
+		kind: data.triggerType === 'collection_item_deleted' ? 'deleted' : 'changed',
+		...(typeof payload.cmsLocaleId === 'string' && payload.cmsLocaleId
+			? { cmsLocaleId: payload.cmsLocaleId }
+			: {})
 	};
 }

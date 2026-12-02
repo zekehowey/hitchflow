@@ -10,7 +10,7 @@ import { buildMockForms, formJson, submissionJson } from './forms.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { cmsOps, type MockCollection } from './cms.ts';
+import { cmsOps, localizedItem, type MockCollection, type MockLocale } from './cms.ts';
 import { settingsOps } from './settings.ts';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -110,6 +110,8 @@ export interface MockSite {
 	shortName?: string;
 	workspaceId?: string;
 	previewUrl?: string;
+	/** Localization; sites without it answer null, as Webflow does. */
+	locales?: { primary: MockLocale; secondary: MockLocale[] } | null;
 }
 
 export interface MockToken {
@@ -412,7 +414,12 @@ export function createMockWebflow(options: MockOptions = {}) {
 	const siteTemplate = sampleResponse(
 		routes.find((r) => r.method === 'GET' && r.template === '/sites/{site_id}')
 	) as Record<string, Json>;
-	const siteJson = (site: MockSite) => ({ ...siteTemplate, customDomains: [], ...site });
+	const siteJson = (site: MockSite) => ({
+		...siteTemplate,
+		customDomains: [],
+		...site,
+		locales: site.locales ?? null
+	});
 
 	const summary = (c: MockCollection) => ({
 		id: c.id,
@@ -799,6 +806,58 @@ export function createMockWebflow(options: MockOptions = {}) {
 		const ids = (body.itemIds ?? (body.items as { id: string }[] | undefined)?.map((i) => i.id)) as
 			string[] | undefined;
 		const route = `${request.method} ${template.replace('/collections/{collection_id}', '')}`;
+		// Localization: which secondary locale a request is about ('' for the primary).
+		const localeOf = (id: unknown): string | Response => {
+			if (typeof id !== 'string' || !id || id === c.cmsLocaleId) return '';
+			if (c.locales?.includes(id)) return id;
+			return error(400, 'validation_error', `Unknown cmsLocaleId ${id}`, headers);
+		};
+		if (request.method === 'GET') {
+			const loc = localeOf(url.searchParams.get('cmsLocaleId'));
+			if (loc instanceof Response) return loc;
+			if (loc && (route === 'GET /items' || route === 'GET /items/{item_id}')) {
+				if (route === 'GET /items/{item_id}') {
+					const item = c.items.find((i) => i.id === params.item_id);
+					return item
+						? json(200, localizedItem(c, item, loc), headers)
+						: error(404, 'resource_not_found', 'Requested resource not found: Item', headers);
+				}
+				const offset = Number(url.searchParams.get('offset') ?? 0);
+				const limit = Math.min(100, Number(url.searchParams.get('limit') ?? 100));
+				const page = cmsOps.list(c, offset, limit);
+				return json(
+					200,
+					{ ...page, items: page.items.map((i) => localizedItem(c, i, loc)) },
+					headers
+				);
+			}
+		}
+		if (route === 'PATCH /items') {
+			const entries = (body.items ?? []) as { id: string; cmsLocaleId?: string }[];
+			const locales = new Set(entries.map((e) => localeOf(e.cmsLocaleId)));
+			for (const loc of locales) if (loc instanceof Response) return loc;
+			const loc = [...locales][0] as string | undefined;
+			if (loc && locales.size === 1) {
+				try {
+					const items = cmsOps.updateLocale(c, loc, entries as never);
+					notify(c.siteId, 'collection_item_changed', c.id, items);
+					return json(200, { items }, headers);
+				} catch (e) {
+					return error(404, 'resource_not_found', String((e as Error).message), headers);
+				}
+			}
+		}
+		if (route === 'POST /items/publish' && Array.isArray(body.items)) {
+			const entries = body.items as { id: string; cmsLocaleIds?: string[] }[];
+			for (const e of entries) {
+				for (const loc of e.cmsLocaleIds ?? []) {
+					const ok = localeOf(loc);
+					if (ok instanceof Response) return ok;
+				}
+			}
+			const published = cmsOps.publishLocales(c, entries);
+			return json(202, { publishedItemIds: published, errors: [] }, headers);
+		}
 		try {
 			switch (route) {
 				case 'GET ':

@@ -40,6 +40,7 @@ import IconInbox from '@tabler/icons-svelte/icons/inbox';
 import IconInfoCircle from '@tabler/icons-svelte/icons/info-circle';
 import IconItalic from '@tabler/icons-svelte/icons/italic';
 import IconKey from '@tabler/icons-svelte/icons/key';
+import IconLanguage from '@tabler/icons-svelte/icons/language';
 import IconLayoutDashboard from '@tabler/icons-svelte/icons/layout-dashboard';
 import IconLayoutSidebar from '@tabler/icons-svelte/icons/layout-sidebar';
 import IconLink from '@tabler/icons-svelte/icons/link';
@@ -121,6 +122,7 @@ export default {
 	InfoIcon: IconInfoCircle,
 	ItalicIcon: IconItalic,
 	KeyIcon: IconKey,
+	LanguagesIcon: IconLanguage,
 	LayersIcon: IconStack2,
 	LayoutDashboardIcon: IconLayoutDashboard,
 	LinkIcon: IconLink,

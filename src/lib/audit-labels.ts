@@ -21,6 +21,8 @@ export const AUDIT_LABELS: Record<string, string> = {
 	'cms.item.update': 'Edited a CMS item',
 	'cms.item.create': 'Created a CMS item',
 	'cms.item.publish': 'Published CMS items',
+	'cms.translation.update': 'Edited a translation',
+	'cms.translation.publish': 'Published a translation',
 	'cms.item.unpublish': 'Unpublished CMS items',
 	'cms.item.archive': 'Archived CMS items',
 	'cms.item.unarchive': 'Restored archived CMS items',

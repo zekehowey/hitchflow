@@ -67,6 +67,30 @@
 		['settings', 'Change site settings: fonts, Google tags and Webflow webhooks']
 	] as const;
 
+	// Languages: every one, or only those ticked. Tags no longer on the site stay listed until
+	// someone unticks them.
+	const languageChoices = $derived.by(() => {
+		const onSite = data?.locales ?? [];
+		const picked = policy && policy.locales !== 'all' ? policy.locales : [];
+		const extra = picked
+			.filter((tag) => !onSite.some((l) => l.tag.toLowerCase() === tag.toLowerCase()))
+			.map((tag) => ({ tag, displayName: tag, primary: false, gone: true }));
+		return [...onSite.map((l) => ({ ...l, gone: false })), ...extra];
+	});
+	const pickedLanguage = (tag: string) =>
+		!!policy &&
+		policy.locales !== 'all' &&
+		policy.locales.some((l) => l.toLowerCase() === tag.toLowerCase());
+	function setLanguageMode(mode: string) {
+		if (!policy) return;
+		policy.locales = mode === 'all' ? 'all' : [];
+	}
+	function toggleLanguage(tag: string, on: boolean) {
+		if (!policy || policy.locales === 'all') return;
+		const rest = policy.locales.filter((l) => l.toLowerCase() !== tag.toLowerCase());
+		policy.locales = on ? [...rest, tag] : rest;
+	}
+
 	/** The rule being detailed in the side sheet: a collection id, or 'default'. */
 	let detail = $state<string | null>(null);
 	const detailFields = $derived(
@@ -233,6 +257,59 @@
 				{/if}
 			</Card.Content>
 		</Card.Root>
+
+		{#if languageChoices.length > 1 || policy.locales !== 'all'}
+			<Card.Root>
+				<Card.Header>
+					<Card.Title>Languages</Card.Title>
+					<Card.Description>
+						Which languages people with this role can change content in. Give a translator their
+						language only, and the original stays as it is. Everyone can read every language.
+					</Card.Description>
+				</Card.Header>
+				<Card.Content class="grid gap-3">
+					<div class="flex flex-wrap items-center gap-2">
+						<Label for="role-languages" class="font-normal">Change content in</Label>
+						<NativeSelect.Root
+							id="role-languages"
+							size="sm"
+							bind:value={
+								() => (policy?.locales === 'all' ? 'all' : 'some'), (mode) => setLanguageMode(mode)
+							}
+						>
+							<NativeSelect.Option value="all">Every language</NativeSelect.Option>
+							<NativeSelect.Option value="some">Only these languages</NativeSelect.Option>
+						</NativeSelect.Root>
+					</div>
+					{#if policy.locales !== 'all'}
+						<div class="grid gap-2 sm:grid-cols-2">
+							{#each languageChoices as lang (lang.tag)}
+								<div class="flex items-center gap-2">
+									<Checkbox
+										id="lang-{lang.tag}"
+										checked={pickedLanguage(lang.tag)}
+										onCheckedChange={(on) => toggleLanguage(lang.tag, on === true)}
+									/>
+									<Label for="lang-{lang.tag}" class="font-normal">
+										{lang.displayName}
+										<span class="text-muted-foreground">
+											({lang.tag}{lang.primary ? ', primary' : ''}{lang.gone
+												? ', not on this site'
+												: ''})
+										</span>
+									</Label>
+								</div>
+							{/each}
+						</div>
+						{#if policy.locales.length === 0}
+							<p class="text-sm text-amber-700 dark:text-amber-400">
+								With no language ticked, this role can't change any content.
+							</p>
+						{/if}
+					{/if}
+				</Card.Content>
+			</Card.Root>
+		{/if}
 
 		<Card.Root class={policy.modules.cms ? '' : 'opacity-60'}>
 			<Card.Header>

@@ -30,6 +30,8 @@
 	} from '#lib/remote/cms.remote.js';
 	import { clock, formatDateTime, timeAgo } from '#lib/time.js';
 	import { itemRequests } from '#lib/remote/approvals.remote.js';
+	import { siteLanguages } from '#lib/remote/translations.remote.js';
+	import { getMySites } from '#lib/remote/app.remote.js';
 	import { cancelJob, itemSchedules, scheduleItems } from '#lib/remote/publishing.remote.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -40,6 +42,13 @@
 
 	const result = $derived(getItem({ siteId, collectionId, itemId }));
 	const pending = $derived(itemRequests({ siteId, collectionId, itemId }));
+	// Other languages this item can be translated into (Webflow Localization).
+	const mySites = getMySites();
+	const multilingual = $derived(
+		(mySites.current?.find((x) => x.id === siteId)?.languages ?? 0) > 0
+	);
+	const languagesQuery = $derived(multilingual ? siteLanguages(siteId) : null);
+	const languages = $derived(languagesQuery?.current?.locales.filter((l) => !l.primary) ?? []);
 	const schedules = $derived(itemSchedules({ siteId, collectionId, itemId }));
 	let scheduleOpen = $state(false);
 	let scheduleAt = $state('');
@@ -256,6 +265,28 @@
 	]}
 >
 	{#snippet actions()}
+		{#if languages.length}
+			<DropdownMenu.Root>
+				<DropdownMenu.Trigger>
+					{#snippet child({ props })}
+						<Button {...props} size="sm" variant="ghost">
+							<Icon name="LanguagesIcon" /><span class="hidden sm:inline">Translate</span>
+						</Button>
+					{/snippet}
+				</DropdownMenu.Trigger>
+				<DropdownMenu.Content align="end" class="w-52">
+					<DropdownMenu.Label>Translate into</DropdownMenu.Label>
+					{#each languages as l (l.tag)}
+						<DropdownMenu.Item
+							onSelect={() => goto(`/s/${siteId}/translations/${l.tag}/${collectionId}/${itemId}`)}
+						>
+							{l.displayName}
+							{#if !l.canEdit}<Icon name="LockIcon" class="ms-auto size-3.5" />{/if}
+						</DropdownMenu.Item>
+					{/each}
+				</DropdownMenu.Content>
+			</DropdownMenu.Root>
+		{/if}
 		{#if data && editor}
 			{#if access.edit}
 				<SaveButtons

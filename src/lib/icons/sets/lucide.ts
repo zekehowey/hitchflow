@@ -33,6 +33,7 @@ import InboxIcon from '@lucide/svelte/icons/inbox';
 import InfoIcon from '@lucide/svelte/icons/info';
 import ItalicIcon from '@lucide/svelte/icons/italic';
 import KeyIcon from '@lucide/svelte/icons/key';
+import LanguagesIcon from '@lucide/svelte/icons/languages';
 import LayersIcon from '@lucide/svelte/icons/layers';
 import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
 import LinkIcon from '@lucide/svelte/icons/link';
@@ -122,6 +123,7 @@ export default {
 	InfoIcon: InfoIcon,
 	ItalicIcon: ItalicIcon,
 	KeyIcon: KeyIcon,
+	LanguagesIcon: LanguagesIcon,
 	LayersIcon: LayersIcon,
 	LayoutDashboardIcon: LayoutDashboardIcon,
 	LinkIcon: LinkIcon,

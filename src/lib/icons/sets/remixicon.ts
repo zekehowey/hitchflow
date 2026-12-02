@@ -81,6 +81,7 @@ import RiTableLine from 'remixicon-svelte/icons/table-line';
 import RiTabletLine from 'remixicon-svelte/icons/tablet-line';
 import RiTimeLine from 'remixicon-svelte/icons/time-line';
 import RiToggleLine from 'remixicon-svelte/icons/toggle-line';
+import RiTranslate from 'remixicon-svelte/icons/translate';
 import RiUploadLine from 'remixicon-svelte/icons/upload-line';
 import RiUserLine from 'remixicon-svelte/icons/user-line';
 import RiVideoLine from 'remixicon-svelte/icons/video-line';
@@ -120,6 +121,7 @@ export default {
 	InfoIcon: RiInformationLine,
 	ItalicIcon: RiItalic,
 	KeyIcon: RiKey2Line,
+	LanguagesIcon: RiTranslate,
 	LayersIcon: RiStackLine,
 	LayoutDashboardIcon: RiDashboardLine,
 	LinkIcon: RiLink,

@@ -3,25 +3,30 @@
 // then set WEBFLOW_API_BASE=http://localhost:8791/v2 in .dev.vars and connect a site with the
 // token "mock-token-full-access-0000000000" (or "mock-token-read-only-00000000000"). The first
 // site has Authors, Categories and 120 Blog Posts covering every common field type; the second
-// has Team Members and Case Studies. State lives in memory until the server restarts.
+// has Team Members and Case Studies. The first site is in English, French and German, with a
+// few posts translated. State lives in memory until the server restarts.
 // A small sample website is served at http://localhost:8791/site/ for trying reviews (set
 // REVIEW_ALLOW_PRIVATE=true in .dev.vars so the review proxy may open localhost).
 import http from 'node:http';
-import { buildMockCms } from './cms.ts';
+import { buildMockCms, localizeMockCms } from './cms.ts';
 import { createMockWebflow } from './mock.ts';
 import { privateSite, sampleSite } from './site.ts';
 
 const port = Number(process.env.PORT ?? 8791);
 // Simulated network latency per request, e.g. MOCK_LATENCY_MS=300 to watch loading states.
 const latency = Number(process.env.MOCK_LATENCY_MS ?? 0);
+const cms = buildMockCms(['6407f0b1a6d5cba5bd2a1e83', '6407f0b1a6d5cba5bd2a1e84']);
 const mock = createMockWebflow({
-	cms: buildMockCms(['6407f0b1a6d5cba5bd2a1e83', '6407f0b1a6d5cba5bd2a1e84']),
+	cms,
 	sites: [
 		{
 			id: '6407f0b1a6d5cba5bd2a1e83',
 			displayName: 'Acme Marketing Site',
 			shortName: 'acme-marketing',
-			workspaceId: 'ws1'
+			workspaceId: 'ws1',
+			// English, with French and German (MOCK_LOCALES=0 for a site without Localization).
+			locales:
+				process.env.MOCK_LOCALES === '0' ? null : localizeMockCms(cms, '6407f0b1a6d5cba5bd2a1e83')
 		},
 		{
 			id: '6407f0b1a6d5cba5bd2a1e84',
