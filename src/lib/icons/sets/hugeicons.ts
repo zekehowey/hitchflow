@@ -36,6 +36,8 @@ import { EyeIcon } from '@hugeicons/core-free-icons';
 import { FileIcon } from '@hugeicons/core-free-icons';
 import { FileSearchIcon } from '@hugeicons/core-free-icons';
 import { FloppyDiskIcon } from '@hugeicons/core-free-icons';
+import { GitBranchIcon } from '@hugeicons/core-free-icons';
+import { GitMergeIcon } from '@hugeicons/core-free-icons';
 import { GlobalIcon } from '@hugeicons/core-free-icons';
 import { HashtagIcon } from '@hugeicons/core-free-icons';
 import { Idea01Icon } from '@hugeicons/core-free-icons';
@@ -131,6 +133,8 @@ export default {
 	FileSearchIcon: FileSearchIcon,
 	FileTextIcon: FileIcon,
 	FlaskConicalIcon: TestTube01Icon,
+	GitBranchIcon: GitBranchIcon,
+	GitMergeIcon: GitMergeIcon,
 	GlobeIcon: GlobalIcon,
 	HashIcon: HashtagIcon,
 	ImageIcon: ImageIcon,

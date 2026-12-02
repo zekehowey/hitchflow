@@ -63,7 +63,11 @@ export const listPages = query(Id, async (siteId) => {
 	}
 	return {
 		available: true as const,
-		pages: all.map(view).sort((a, b) => a.path.localeCompare(b.path)),
+		// Branch copies are changed in Webflow and merged; their page is listed once, as itself.
+		pages: all
+			.filter((p) => !p.isBranch)
+			.map(view)
+			.sort((a, b) => a.path.localeCompare(b.path)),
 		/** Whether the person's role covers the primary language (translators' may not). */
 		canEdit: await mayChangeLocale(access),
 		domain: site.domainsCache?.[0]?.url ?? (site.shortName ? `${site.shortName}.webflow.io` : null)

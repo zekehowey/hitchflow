@@ -85,7 +85,9 @@ const PolicySchema = v.object({
 			redirects: v.optional(v.picklist(['none', 'view', 'edit'])),
 			indexing: v.optional(v.picklist(['none', 'view', 'edit'])),
 			activity: v.optional(v.boolean()),
-			members: v.optional(v.picklist(['none', 'view', 'edit']))
+			members: v.optional(v.picklist(['none', 'view', 'edit'])),
+			branches: v.optional(v.picklist(['none', 'view', 'edit'])),
+			mergeBranches: v.optional(v.boolean())
 		})
 	),
 	cms: v.object({ default: Rule, collections: v.record(Id, Rule) })
@@ -252,7 +254,9 @@ export const updateRole = command(
 					redirects: policy.enterprise?.redirects ?? before.enterprise.redirects,
 					indexing: policy.enterprise?.indexing ?? before.enterprise.indexing,
 					activity: policy.enterprise?.activity ?? before.enterprise.activity,
-					members: policy.enterprise?.members ?? before.enterprise.members
+					members: policy.enterprise?.members ?? before.enterprise.members,
+					branches: policy.enterprise?.branches ?? before.enterprise.branches,
+					mergeBranches: policy.enterprise?.mergeBranches ?? before.enterprise.mergeBranches
 				}
 			},
 			role.base

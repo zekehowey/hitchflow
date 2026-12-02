@@ -39,6 +39,8 @@ import FileTextIcon from 'phosphor-svelte/lib/FileText';
 import FlaskIcon from 'phosphor-svelte/lib/Flask';
 import FloppyDiskIcon from 'phosphor-svelte/lib/FloppyDisk';
 import GearIcon from 'phosphor-svelte/lib/Gear';
+import GitBranchIcon from 'phosphor-svelte/lib/GitBranch';
+import GitMergeIcon from 'phosphor-svelte/lib/GitMerge';
 import GlobeIcon from 'phosphor-svelte/lib/Globe';
 import HashIcon from 'phosphor-svelte/lib/Hash';
 import ImageIcon from 'phosphor-svelte/lib/Image';
@@ -132,6 +134,8 @@ export default {
 	FileSearchIcon: FileMagnifyingGlassIcon,
 	FileTextIcon: FileTextIcon,
 	FlaskConicalIcon: FlaskIcon,
+	GitBranchIcon: GitBranchIcon,
+	GitMergeIcon: GitMergeIcon,
 	GlobeIcon: GlobeIcon,
 	HashIcon: HashIcon,
 	ImageIcon: ImageIcon,

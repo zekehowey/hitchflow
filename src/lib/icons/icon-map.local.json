@@ -47,6 +47,12 @@
 		"phosphor": "FlaskIcon",
 		"remixicon": "RiFlaskLine"
 	},
+	"GitMergeIcon": {
+		"tabler": "IconGitMerge",
+		"hugeicons": "GitMergeIcon",
+		"phosphor": "GitMergeIcon",
+		"remixicon": "RiGitMergeLine"
+	},
 	"GripVerticalIcon": {
 		"tabler": "IconGripVertical",
 		"hugeicons": "DragDropVerticalIcon",

@@ -462,6 +462,47 @@
 					{/if}
 				</Card.Content>
 			</Card.Root>
+
+			<Card.Root>
+				<Card.Header>
+					<Card.Title>Branches</Card.Title>
+					<Card.Description>
+						Copies of pages designers change in Webflow without touching the live design, on
+						workspaces with page branching.
+					</Card.Description>
+				</Card.Header>
+				<Card.Content class="grid gap-4 sm:grid-cols-2">
+					<div class="grid gap-1.5">
+						<Label for="branches-access">Branches</Label>
+						<NativeSelect.Root
+							id="branches-access"
+							size="sm"
+							bind:value={policy.enterprise.branches}
+						>
+							<NativeSelect.Option value="none">Hidden</NativeSelect.Option>
+							<NativeSelect.Option value="view">
+								See branches and their previews
+							</NativeSelect.Option>
+							<NativeSelect.Option value="edit">
+								Make, update, preview and delete branches
+							</NativeSelect.Option>
+						</NativeSelect.Root>
+					</div>
+					<div class="flex items-center gap-2 sm:self-end sm:pb-1.5">
+						<Switch
+							id="branches-merge"
+							bind:checked={policy.enterprise.mergeBranches}
+							disabled={policy.enterprise.branches === 'none'}
+						/>
+						<Label for="branches-merge" class="font-normal">Merge branches into main</Label>
+					</div>
+					{#if policy.enterprise.mergeBranches && policy.enterprise.branches !== 'none'}
+						<p class="text-sm text-muted-foreground sm:col-span-2">
+							Merging changes the main design. Visitors see it the next time the site is published.
+						</p>
+					{/if}
+				</Card.Content>
+			</Card.Root>
 		{/if}
 
 		<Card.Root class={policy.modules.cms ? '' : 'opacity-60'}>

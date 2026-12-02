@@ -264,7 +264,8 @@ describe('which Enterprise parts a site has', () => {
 			members: false,
 			workspaceMembers: false,
 			auditLog: false,
-			missingScopes: ['site_activity:read', 'site_access:read'],
+			branches: false,
+			missingScopes: ['site_activity:read', 'site_access:read', 'branches:read'],
 			v: ENTERPRISE_PROBES
 		});
 	});
@@ -416,19 +417,25 @@ describe('who sees SEO settings', () => {
 			redirects: 'edit',
 			indexing: 'edit',
 			activity: true,
-			members: 'edit'
+			members: 'edit',
+			branches: 'edit',
+			mergeBranches: true
 		});
 		expect(presetPolicy('editor').enterprise).toEqual({
 			redirects: 'edit',
 			indexing: 'view',
 			activity: true,
-			members: 'none'
+			members: 'none',
+			branches: 'view',
+			mergeBranches: false
 		});
 		expect(presetPolicy('viewer').enterprise).toEqual({
 			redirects: 'view',
 			indexing: 'view',
 			activity: false,
-			members: 'none'
+			members: 'none',
+			branches: 'view',
+			mergeBranches: false
 		});
 		expect(seesEnterprise(presetPolicy('author'))).toBe(false);
 		expect(seesEnterprise(presetPolicy('reviewer'))).toBe(false);
@@ -444,29 +451,68 @@ describe('who sees SEO settings', () => {
 			redirects: 'edit',
 			indexing: 'view',
 			activity: true,
-			members: 'none'
+			members: 'none',
+			branches: 'view',
+			mergeBranches: false
 		});
 		expect(normalizePolicy(old, 'author').enterprise).toEqual({
 			redirects: 'none',
 			indexing: 'none',
 			activity: false,
-			members: 'none'
+			members: 'none',
+			branches: 'none',
+			mergeBranches: false
 		});
 		// Saved with 7e-1's rights only: the new ones come from the preset.
 		expect(
 			normalizePolicy({ ...old, enterprise: { redirects: 'none', indexing: 'view' } }, 'manager')
 				.enterprise
-		).toEqual({ redirects: 'none', indexing: 'view', activity: true, members: 'edit' });
+		).toEqual({
+			redirects: 'none',
+			indexing: 'view',
+			activity: true,
+			members: 'edit',
+			branches: 'edit',
+			mergeBranches: true
+		});
 		expect(
 			normalizePolicy(
 				{ ...old, enterprise: { redirects: 'bogus', activity: 'yes', members: 'all' } },
 				'viewer'
 			).enterprise
-		).toEqual({ redirects: 'view', indexing: 'view', activity: false, members: 'none' });
+		).toEqual({
+			redirects: 'view',
+			indexing: 'view',
+			activity: false,
+			members: 'none',
+			branches: 'view',
+			mergeBranches: false
+		});
 		expect(
 			normalizePolicy({ ...old, enterprise: { activity: false, members: 'view' } }, 'manager')
 				.enterprise
-		).toEqual({ redirects: 'edit', indexing: 'edit', activity: false, members: 'view' });
+		).toEqual({
+			redirects: 'edit',
+			indexing: 'edit',
+			activity: false,
+			members: 'view',
+			branches: 'edit',
+			mergeBranches: true
+		});
+		// Saved with 7e-2's rights: branches come from the preset, a bad value too.
+		expect(
+			normalizePolicy(
+				{
+					...old,
+					enterprise: { redirects: 'view', activity: true, members: 'none', branches: 'merge' }
+				},
+				'editor'
+			).enterprise
+		).toMatchObject({ branches: 'view', mergeBranches: false });
+		expect(
+			normalizePolicy({ ...old, enterprise: { branches: 'none', mergeBranches: true } }, 'manager')
+				.enterprise
+		).toMatchObject({ branches: 'none', mergeBranches: true });
 	});
 
 	it('merges to the most of each', () => {
@@ -476,14 +522,18 @@ describe('who sees SEO settings', () => {
 				redirects: 'edit' as const,
 				indexing: 'none' as const,
 				activity: false,
-				members: 'view' as const
+				members: 'view' as const,
+				branches: 'none' as const,
+				mergeBranches: true
 			}
 		};
 		expect(mergePolicies([a, presetPolicy('viewer')]).enterprise).toEqual({
 			redirects: 'edit',
 			indexing: 'view',
 			activity: false,
-			members: 'view'
+			members: 'view',
+			branches: 'view',
+			mergeBranches: true
 		});
 		expect(mergePolicies([a, presetPolicy('editor')]).enterprise.activity).toBe(true);
 	});
@@ -495,7 +545,9 @@ describe('who sees SEO settings', () => {
 			indexing: 'view',
 			activity: true,
 			members: 'none',
-			auditLog: false
+			auditLog: false,
+			// The site has no page branching.
+			branches: 'none'
 		});
 		expect(enterpriseSummary(NOT_ENTERPRISE, presetPolicy('manager'))).toBeNull();
 		expect(enterpriseSummary(null, presetPolicy('manager'))).toBeNull();
@@ -506,7 +558,8 @@ describe('who sees SEO settings', () => {
 			indexing: 'none',
 			activity: false,
 			members: 'none',
-			auditLog: true
+			auditLog: true,
+			branches: 'none'
 		});
 		expect(enterpriseSummary(on, presetPolicy('author'), true)).toBeNull();
 	});
@@ -541,7 +594,8 @@ describe('the Webflow team', () => {
 			members: true,
 			workspaceMembers: true,
 			auditLog: true,
-			missingScopes: []
+			// Nor the branches' scope.
+			missingScopes: ['branches:read']
 		});
 		// Without the workspace's id, the workspace isn't asked about.
 		expect(await readEnterprise(db, 'acme', client, ACME)).toMatchObject({
