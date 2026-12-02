@@ -27,6 +27,7 @@ import RiDashboardLine from 'remixicon-svelte/icons/dashboard-line';
 import RiDatabase2Line from 'remixicon-svelte/icons/database-2-line';
 import RiDeleteBinLine from 'remixicon-svelte/icons/delete-bin-line';
 import RiDoubleQuotesL from 'remixicon-svelte/icons/double-quotes-l';
+import RiDownloadLine from 'remixicon-svelte/icons/download-line';
 import RiErrorWarningLine from 'remixicon-svelte/icons/error-warning-line';
 import RiExternalLinkLine from 'remixicon-svelte/icons/external-link-line';
 import RiEyeLine from 'remixicon-svelte/icons/eye-line';
@@ -103,6 +104,7 @@ export default {
 	ClockIcon: RiTimeLine,
 	CopyIcon: RiFileCopyLine,
 	DatabaseIcon: RiDatabase2Line,
+	DownloadIcon: RiDownloadLine,
 	ExternalLinkIcon: RiExternalLinkLine,
 	EyeIcon: RiEyeLine,
 	EyeOffIcon: RiEyeOffLine,

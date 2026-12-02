@@ -18,6 +18,27 @@ export interface ReviewAnchor {
 }
 
 export type ThreadStatus = 'open' | 'in_progress' | 'resolved';
+export type ThreadPriority = 'none' | 'low' | 'medium' | 'high' | 'urgent';
+export const PRIORITIES: ThreadPriority[] = ['none', 'low', 'medium', 'high', 'urgent'];
+
+/** A file attached to a comment, stored in R2. */
+export interface ReviewAttachment {
+	key: string;
+	name: string;
+	type: string;
+	size: number;
+}
+
+export interface CanvasComment {
+	id: string;
+	body: string;
+	internal: boolean;
+	author: string;
+	guest: boolean;
+	createdAt: string;
+	mentions: string[];
+	attachments: (ReviewAttachment & { url: string })[];
+}
 
 export interface CanvasThread {
 	id: string;
@@ -30,20 +51,68 @@ export interface CanvasThread {
 	author: string;
 	guest: boolean;
 	createdAt: string;
-	comments: {
-		id: string;
-		body: string;
-		internal: boolean;
-		author: string;
-		guest: boolean;
-		createdAt: string;
-	}[];
+	updatedAt: string;
+	round: number;
+	assignee: { id: string; name: string } | null;
+	priority: ThreadPriority;
+	dueAt: string | null;
+	labels: string[];
+	screenshotUrl: string | null;
+	comments: CanvasComment[];
 }
 
-export interface NewThread {
+/** Triage changes the team can make to a thread. */
+export interface ThreadPatch {
+	status?: ThreadStatus;
+	visibility?: 'public' | 'internal';
+	assigneeUserId?: string | null;
+	priority?: ThreadPriority;
+	dueAt?: string | null;
+	labels?: string[];
+}
+
+export interface ReviewPerson {
+	id: string;
+	name: string;
+	email: string;
+}
+
+export interface ReviewRound {
+	number: number;
+	name: string | null;
+	closedAt: string;
+}
+
+/** What a new comment or reply carries besides its text. */
+export interface CommentExtras {
+	attachments: string[];
+	mentions: string[];
+}
+
+export interface NewThread extends CommentExtras {
 	pagePath: string;
 	pageTitle: string | null;
 	anchor: ReviewAnchor;
 	body: string;
 	visibility: 'public' | 'internal';
 }
+
+export const PRIORITY_LABEL: Record<ThreadPriority, string> = {
+	none: 'No priority',
+	low: 'Low',
+	medium: 'Medium',
+	high: 'High',
+	urgent: 'Urgent'
+};
+export const STATUS_LABEL: Record<ThreadStatus, string> = {
+	open: 'Open',
+	in_progress: 'In progress',
+	resolved: 'Resolved'
+};
+
+/** Pin and badge colours per status (the pins in the frame use the same ones). */
+export const STATUS_CLASS: Record<ThreadStatus, string> = {
+	open: 'bg-rose-600 text-white',
+	in_progress: 'bg-amber-600 text-white',
+	resolved: 'bg-emerald-600 text-white'
+};

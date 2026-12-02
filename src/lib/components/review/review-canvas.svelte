@@ -1,35 +1,62 @@
 <script lang="ts">
+	import { eventValue } from '#lib/utils.js';
 	import { onMount, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
+	import * as NativeSelect from '#lib/components/ui/native-select/index.js';
 	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import Icon from '#lib/components/icon.svelte';
 	import { errorMessage } from '#lib/errors.js';
-	import { timeAgo, formatDateTime } from '#lib/time.js';
-	import type { CanvasThread, NewThread, ReviewAnchor, ThreadStatus } from '#lib/review/types.js';
+	import { timeAgo } from '#lib/time.js';
+	import {
+		STATUS_CLASS,
+		type CanvasThread,
+		type CommentExtras,
+		type NewThread,
+		type ReviewAnchor,
+		type ReviewAttachment,
+		type ReviewPerson,
+		type ReviewRound,
+		type ThreadPatch,
+		type ThreadStatus
+	} from '#lib/review/types.js';
+	import CommentComposer from './comment-composer.svelte';
+	import ReviewThread from './review-thread.svelte';
 
 	interface Props {
 		canvas: { token: string; host: string; startPath: string };
 		threads: CanvasThread[] | undefined;
 		threadsError?: unknown;
-		/** Signed-in team members see internal threads and notes. */
+		/** Signed-in team members see internal threads and notes, and triage. */
 		team: boolean;
 		canComment: boolean;
 		canDelete?: boolean;
+		/** The team, for assignees and @mentions. */
+		people?: ReviewPerson[];
+		/** The current round, and the closed ones. */
+		round: number;
+		rounds?: ReviewRound[];
+		/** Open this thread first (e.g. from the inbox). */
+		initialThread?: string | null;
 		/** Guests: their name and email, asked for on their first comment. */
 		guest?: { name: string; email: string };
+		upload?: (file: File) => Promise<ReviewAttachment>;
+		uploadShot?: (threadId: string, image: Blob) => Promise<unknown>;
 		create: (input: NewThread) => Promise<{ id: string } | void>;
-		reply: (threadId: string, body: string, internal: boolean) => Promise<unknown>;
-		setStatus: (threadId: string, status: ThreadStatus) => Promise<unknown>;
-		setVisibility?: (threadId: string, visibility: 'public' | 'internal') => Promise<unknown>;
+		reply: (
+			threadId: string,
+			body: string,
+			internal: boolean,
+			extras: CommentExtras
+		) => Promise<unknown>;
+		update: (threadId: string, patch: ThreadPatch) => Promise<unknown>;
 		remove?: (threadId: string) => Promise<unknown>;
 	}
 
@@ -40,11 +67,16 @@
 		team,
 		canComment,
 		canDelete = false,
+		people = [],
+		round,
+		rounds = [],
+		initialThread = null,
 		guest = $bindable(),
+		upload,
+		uploadShot,
 		create,
 		reply,
-		setStatus,
-		setVisibility,
+		update,
 		remove
 	}: Props = $props();
 
@@ -68,33 +100,50 @@
 	let device = $state<Device>('desktop');
 	let scope = $state<'page' | 'all'>('page');
 	let showResolved = $state(false);
+	let roundFilter = $state<number | 'all'>(untrack(() => round));
 	let selectedId = $state<string | null>(null);
 	let pendingFocus: string | null = null;
 	const detached = new SvelteSet<string>();
 	let address = $state(untrack(() => canvas.startPath));
 
-	let draft = $state<{ anchor: ReviewAnchor; path: string; title: string | null } | null>(null);
+	let draft = $state<{
+		anchor: ReviewAnchor;
+		path: string;
+		title: string | null;
+		shot: number | null;
+	} | null>(null);
 	let draftBody = $state('');
 	let draftInternal = $state(false);
+	let draftAttachments = $state<ReviewAttachment[]>([]);
+	let draftMentions = $state<string[]>([]);
+	let draftPreview = $state<string | null>(null);
+	let draftShotFailed = $state(false);
 	let posting = $state(false);
-	let replyBody = $state('');
-	let replyInternal = $state(false);
-	let replying = $state(false);
+	// Asked once: the fields stay put while the guest types, and go after their first post.
+	let askName = $state(untrack(() => !!guest && !guest.name.trim()));
+
+	// A new round started (here or by someone else): follow it if we were on the current one.
+	let lastRound = untrack(() => round);
+	$effect(() => {
+		if (round !== lastRound) {
+			if (roundFilter === lastRound) roundFilter = round;
+			lastRound = round;
+		}
+	});
 
 	const all = $derived(threads ?? []);
+	const inRound = $derived(all.filter((t) => roundFilter === 'all' || t.round === roundFilter));
 	const visible = $derived(
-		all.filter(
+		inRound.filter(
 			(t) => (showResolved || t.status !== 'resolved') && (scope === 'all' || t.pagePath === path)
 		)
 	);
 	const onPage = $derived(
-		all.filter((t) => t.pagePath === path && (showResolved || t.status !== 'resolved'))
+		inRound.filter((t) => t.pagePath === path && (showResolved || t.status !== 'resolved'))
 	);
 	const selected = $derived(all.find((t) => t.id === selectedId) ?? null);
-	const openCount = $derived(all.filter((t) => t.status !== 'resolved').length);
-	const needsName = $derived(!!guest && !guest.name.trim());
-	// Asked once: the fields stay put while the guest types, and go after their first post.
-	let askName = $state(untrack(() => !!guest && !guest.name.trim()));
+	const openCount = $derived(inRound.filter((t) => t.status !== 'resolved').length);
+	const labelSuggestions = $derived([...new Set(all.flatMap((t) => t.labels))].sort());
 
 	function post(message: Record<string, unknown>) {
 		frame?.contentWindow?.postMessage({ ...message, source: 'hitchflow-app' }, '*');
@@ -127,6 +176,41 @@
 		if (!loading && selectedId) post({ type: 'focus', id: selectedId });
 	});
 
+	// Opening a thread from a link (the inbox): once, when the threads arrive.
+	let opened = false;
+	$effect(() => {
+		if (opened || !initialThread || !threads) return;
+		opened = true;
+		const thread = threads.find((t) => t.id === initialThread);
+		if (thread) {
+			roundFilter = 'all';
+			untrack(() => openThread(thread));
+		}
+	});
+
+	// Screenshots arrive from the agent a moment after the pin is placed. Plain maps: bookkeeping
+	// for a pending upload, never shown.
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const shots = new Map<number, Blob | null>();
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const shotWaiters = new Map<number, (blob: Blob | null) => void>();
+	function shotFor(id: number): Promise<Blob | null> {
+		if (shots.has(id)) return Promise.resolve(shots.get(id)!);
+		return new Promise((resolve) => {
+			shotWaiters.set(id, resolve);
+			setTimeout(() => {
+				if (shotWaiters.get(id) === resolve) {
+					shotWaiters.delete(id);
+					resolve(null);
+				}
+			}, 30_000);
+		});
+	}
+	function setPreview(url: string | null) {
+		if (draftPreview) URL.revokeObjectURL(draftPreview);
+		draftPreview = url;
+	}
+
 	onMount(() => {
 		const onMessage = (event: MessageEvent) => {
 			if (!frame || event.source !== frame.contentWindow) return;
@@ -148,10 +232,22 @@
 				draft = {
 					anchor: m.anchor as ReviewAnchor,
 					path: m.path.split('?')[0] || '/',
-					title: typeof m.title === 'string' ? m.title.slice(0, 300) : null
+					title: typeof m.title === 'string' ? m.title.slice(0, 300) : null,
+					shot: typeof m.shot === 'number' ? m.shot : null
 				};
+				setPreview(null);
+				draftShotFailed = false;
 				selectedId = null;
 				queueMicrotask(() => document.getElementById('review-draft')?.focus());
+			} else if (m.type === 'shot' && typeof m.id === 'number') {
+				const blob = m.blob instanceof Blob && m.blob.size > 0 ? m.blob : null;
+				shots.set(m.id, blob);
+				shotWaiters.get(m.id)?.(blob);
+				shotWaiters.delete(m.id);
+				if (draft?.shot === m.id) {
+					if (blob) setPreview(URL.createObjectURL(blob));
+					else draftShotFailed = true;
+				}
 			} else if (m.type === 'open' && typeof m.id === 'string') {
 				if (m.id === 'draft') return;
 				selectedId = m.id;
@@ -164,7 +260,10 @@
 			}
 		};
 		addEventListener('message', onMessage);
-		return () => removeEventListener('message', onMessage);
+		return () => {
+			removeEventListener('message', onMessage);
+			setPreview(null);
+		};
 	});
 
 	function navigate(to: string) {
@@ -179,87 +278,62 @@
 
 	function openThread(thread: CanvasThread) {
 		selectedId = thread.id;
-		replyBody = '';
 		if (thread.pagePath !== path) {
 			pendingFocus = thread.id;
 			navigate(thread.pagePath);
 		}
 	}
 
-	async function submitDraft(event: SubmitEvent) {
-		event.preventDefault();
-		if (!draft || posting) return;
-		if (needsName) {
+	/** Guests must give a name before their first comment. */
+	function nameReady() {
+		if (guest && !guest.name.trim()) {
 			toast.error('Enter your name first.');
-			return;
+			return false;
 		}
+		return true;
+	}
+
+	function cancelDraft() {
+		draft = null;
+		draftBody = '';
+		draftAttachments = [];
+		draftMentions = [];
+		setPreview(null);
+	}
+
+	async function submitDraft() {
+		if (!draft || posting || !draftBody.trim() || !nameReady()) return;
 		posting = true;
+		const shotId = draft.shot;
 		try {
+			const names = new Map(people.map((p) => [p.id, p.name]));
 			const result = await create({
 				pagePath: draft.path,
 				pageTitle: draft.title,
 				anchor: $state.snapshot(draft.anchor),
 				body: draftBody,
-				visibility: draftInternal ? 'internal' : 'public'
+				visibility: draftInternal ? 'internal' : 'public',
+				attachments: draftAttachments.map((a) => a.key),
+				mentions: draftMentions.filter((id) => draftBody.includes(`@${names.get(id)}`))
 			});
-			draft = null;
-			draftBody = '';
+			cancelDraft();
 			draftInternal = false;
 			askName = false;
-			if (result?.id) selectedId = result.id;
+			if (result?.id) {
+				selectedId = result.id;
+				const threadId = result.id;
+				if (shotId !== null && uploadShot) {
+					void shotFor(shotId)
+						.then((blob) => blob && uploadShot(threadId, blob))
+						.catch(() => toast.info('The screenshot could not be saved.'));
+				}
+			}
 		} catch (e) {
 			toast.error(errorMessage(e));
 		} finally {
 			posting = false;
 		}
 	}
-
-	async function submitReply(event: SubmitEvent) {
-		event.preventDefault();
-		if (!selected || replying) return;
-		if (needsName) {
-			toast.error('Enter your name first.');
-			return;
-		}
-		replying = true;
-		try {
-			await reply(selected.id, replyBody, replyInternal);
-			askName = false;
-			replyBody = '';
-			replyInternal = false;
-		} catch (e) {
-			toast.error(errorMessage(e));
-		} finally {
-			replying = false;
-		}
-	}
-
-	/** Cmd/Ctrl+Enter posts. */
-	function submitOnShortcut(event: KeyboardEvent) {
-		if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-			(event.currentTarget as HTMLTextAreaElement).form?.requestSubmit();
-		}
-	}
-
-	async function run(action: () => Promise<unknown>) {
-		try {
-			await action();
-		} catch (e) {
-			toast.error(errorMessage(e));
-		}
-	}
-
-	const STATUS_LABEL: Record<ThreadStatus, string> = {
-		open: 'Open',
-		in_progress: 'In progress',
-		resolved: 'Resolved'
-	};
-	const statusClass = (s: ThreadStatus) =>
-		s === 'resolved'
-			? 'bg-emerald-600 text-white'
-			: s === 'in_progress'
-				? 'bg-amber-600 text-white'
-				: 'bg-rose-600 text-white';
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -383,6 +457,23 @@
 				<ToggleGroup.Item value="page">This page</ToggleGroup.Item>
 				<ToggleGroup.Item value="all">All pages</ToggleGroup.Item>
 			</ToggleGroup.Root>
+			{#if rounds.length}
+				<NativeSelect.Root
+					class="h-8 w-auto text-xs"
+					aria-label="Round"
+					value={String(roundFilter)}
+					onchange={(e: Event) =>
+						(roundFilter = eventValue(e) === 'all' ? 'all' : Number(eventValue(e)))}
+				>
+					<NativeSelect.Option value={String(round)}>Round {round}</NativeSelect.Option>
+					{#each [...rounds].reverse() as r (r.number)}
+						<NativeSelect.Option value={String(r.number)}>
+							Round {r.number}{r.name ? `: ${r.name}` : ''}
+						</NativeSelect.Option>
+					{/each}
+					<NativeSelect.Option value="all">All rounds</NativeSelect.Option>
+				</NativeSelect.Root>
+			{/if}
 			<label class="ms-auto flex items-center gap-1.5 text-xs text-muted-foreground">
 				<Checkbox bind:checked={showResolved} aria-label="Show resolved" />
 				Resolved
@@ -391,191 +482,88 @@
 
 		<div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
 			{#if draft}
-				<form class="flex flex-col gap-2 border-b bg-primary/5 p-3" onsubmit={submitDraft}>
+				<div
+					class="flex flex-col gap-2 border-b bg-primary/5 p-3"
+					role="group"
+					aria-label="New comment"
+				>
 					<div class="flex items-center justify-between text-xs text-muted-foreground">
 						<span>New comment on <span class="font-mono">{draft.path}</span></span>
-						<Button
-							variant="ghost"
-							size="icon-xs"
-							aria-label="Cancel"
-							onclick={() => {
-								draft = null;
-								draftBody = '';
-							}}
-						>
+						<Button variant="ghost" size="icon-xs" aria-label="Cancel" onclick={cancelDraft}>
 							<Icon name="XIcon" />
 						</Button>
 					</div>
+					{#if draftPreview}
+						<img
+							src={draftPreview}
+							alt="Screenshot to be attached"
+							class="max-h-28 w-full rounded-md border object-cover object-top"
+						/>
+					{:else if draft.shot !== null && uploadShot && !draftShotFailed}
+						<p class="flex items-center gap-1 text-xs text-muted-foreground">
+							<Icon name="Loader2Icon" class="size-3 animate-spin" /> Taking a screenshot…
+						</p>
+					{/if}
 					{#if guest && askName}
 						{@render guestFields()}
 					{/if}
-					<Textarea
+					<CommentComposer
 						id="review-draft"
 						bind:value={draftBody}
-						placeholder="What should change here?"
+						bind:attachments={draftAttachments}
+						bind:mentions={draftMentions}
+						placeholder={team
+							? 'What should change here? (@ to mention)'
+							: 'What should change here?'}
 						rows={3}
 						required
-						onkeydown={submitOnShortcut}
-					/>
-					<div class="flex items-center gap-2">
-						{#if team}
-							<label class="flex items-center gap-1.5 text-xs">
-								<Checkbox bind:checked={draftInternal} />
-								Team only
-							</label>
-						{/if}
-						<Button type="submit" size="sm" class="ms-auto" disabled={posting || !draftBody.trim()}>
-							{posting ? 'Posting…' : 'Post'}
-						</Button>
-					</div>
-				</form>
+						{people}
+						{upload}
+						submit={submitDraft}
+					>
+						{#snippet footer()}
+							{#if team}
+								<label class="flex items-center gap-1.5 text-xs">
+									<Checkbox bind:checked={draftInternal} />
+									Team only
+								</label>
+							{/if}
+							<Button
+								size="sm"
+								class="ms-auto"
+								disabled={posting || !draftBody.trim()}
+								onclick={submitDraft}
+							>
+								{posting ? 'Posting…' : 'Post'}
+							</Button>
+						{/snippet}
+					</CommentComposer>
+				</div>
 			{/if}
 
 			{#if selected}
-				<section
-					class="flex flex-col gap-3 border-b p-3"
-					aria-label={`Comment #${selected.number}`}
-				>
-					<div class="flex items-center gap-2">
-						<Button
-							variant="ghost"
-							size="icon-xs"
-							aria-label="Back to all comments"
-							onclick={() => (selectedId = null)}
-						>
-							<Icon name="ChevronLeftIcon" />
-						</Button>
-						<span class="text-sm font-medium">#{selected.number}</span>
-						<span class={['rounded px-1.5 py-0.5 text-[0.65rem]', statusClass(selected.status)]}>
-							{STATUS_LABEL[selected.status]}
-						</span>
-						{#if selected.visibility === 'internal'}
-							<Badge variant="outline" class="text-[0.65rem]">Team only</Badge>
-						{/if}
-					</div>
-					<button
-						type="button"
-						class="truncate text-start font-mono text-xs text-muted-foreground hover:underline"
-						onclick={() => openThread(selected)}
-					>
-						{selected.pagePath} · {selected.anchor.breakpoint}
-					</button>
-					{#if detached.has(selected.id) && selected.pagePath === path}
-						<p class="text-xs text-amber-700 dark:text-amber-400">
-							The element this was left on has changed or moved. The pin shows where it was.
-						</p>
-					{/if}
-					<ol class="flex flex-col gap-3">
-						{#each selected.comments as c (c.id)}
-							<li class={['flex flex-col gap-1', c.internal && 'rounded-md bg-amber-500/10 p-2']}>
-								<div class="flex items-center gap-2 text-xs">
-									<span class="font-medium">{c.author}</span>
-									{#if c.guest}<Badge variant="secondary" class="text-[0.6rem]">Guest</Badge>{/if}
-									{#if c.internal}<Badge variant="outline" class="text-[0.6rem]">
-											Team note
-										</Badge>{/if}
-									<time
-										class="text-muted-foreground"
-										datetime={c.createdAt}
-										title={formatDateTime(c.createdAt)}
-									>
-										{timeAgo(c.createdAt)}
-									</time>
-								</div>
-								<p class="text-sm break-words whitespace-pre-wrap">{c.body}</p>
-							</li>
-						{/each}
-					</ol>
-					{#if canComment}
-						<form class="flex flex-col gap-2" onsubmit={submitReply}>
-							{#if guest && askName}
-								{@render guestFields()}
-							{/if}
-							<Textarea
-								bind:value={replyBody}
-								placeholder="Reply…"
-								rows={2}
-								onkeydown={submitOnShortcut}
-							/>
-							<div class="flex flex-wrap items-center gap-2">
-								{#if team}
-									<label class="flex items-center gap-1.5 text-xs">
-										<Checkbox bind:checked={replyInternal} />
-										Team note
-									</label>
-								{/if}
-								<Button
-									type="submit"
-									size="sm"
-									class="ms-auto"
-									disabled={replying || !replyBody.trim()}
-								>
-									Reply
-								</Button>
-							</div>
-						</form>
-						<div class="flex flex-wrap gap-2">
-							{#if selected.status === 'resolved'}
-								<Button
-									size="sm"
-									variant="outline"
-									onclick={() => run(() => setStatus(selected.id, 'open'))}
-								>
-									Reopen
-								</Button>
-							{:else}
-								<Button
-									size="sm"
-									variant="outline"
-									onclick={() => run(() => setStatus(selected.id, 'resolved'))}
-								>
-									<Icon name="CheckIcon" /> Resolve
-								</Button>
-								{#if team && selected.status === 'open'}
-									<Button
-										size="sm"
-										variant="ghost"
-										onclick={() => run(() => setStatus(selected.id, 'in_progress'))}
-									>
-										In progress
-									</Button>
-								{/if}
-							{/if}
-							{#if team && setVisibility}
-								<Button
-									size="sm"
-									variant="ghost"
-									onclick={() =>
-										run(() =>
-											setVisibility(
-												selected.id,
-												selected.visibility === 'internal' ? 'public' : 'internal'
-											)
-										)}
-								>
-									<Icon name={selected.visibility === 'internal' ? 'EyeIcon' : 'EyeOffIcon'} />
-									{selected.visibility === 'internal' ? 'Show to guests' : 'Hide from guests'}
-								</Button>
-							{/if}
-							{#if canDelete && remove}
-								<Button
-									size="sm"
-									variant="ghost"
-									class="text-destructive"
-									onclick={() => {
-										if (confirm(`Delete comment #${selected.number} and its replies?`)) {
-											const id = selected.id;
-											selectedId = null;
-											void run(() => remove(id));
-										}
-									}}
-								>
-									<Icon name="Trash2Icon" /> Delete
-								</Button>
-							{/if}
-						</div>
-					{/if}
-				</section>
+				{#key selected.id}
+					<ReviewThread
+						thread={selected}
+						{team}
+						{canComment}
+						{canDelete}
+						{people}
+						{labelSuggestions}
+						detached={detached.has(selected.id) && selected.pagePath === path}
+						nameFields={guest && askName ? guestFields : undefined}
+						beforeSend={nameReady}
+						{upload}
+						reply={async (body: string, internal: boolean, extras: CommentExtras) => {
+							await reply(selected.id, body, internal, extras);
+							askName = false;
+						}}
+						update={(patch: ThreadPatch) => update(selected.id, patch)}
+						remove={remove ? () => remove(selected.id) : undefined}
+						back={() => (selectedId = null)}
+						locate={() => openThread(selected)}
+					/>
+				{/key}
 			{/if}
 
 			{#if threadsError}
@@ -616,7 +604,7 @@
 										<span
 											class={[
 												'grid size-5 place-items-center rounded-full text-[0.65rem] font-semibold',
-												statusClass(t.status)
+												STATUS_CLASS[t.status]
 											]}
 										>
 											{t.number}
@@ -639,7 +627,25 @@
 										{#if detached.has(t.id) && t.pagePath === path}
 											<span class="text-amber-700 dark:text-amber-400">Element changed</span>
 										{/if}
+										{#if team && t.assignee}
+											<span class="ms-auto truncate">→ {t.assignee.name}</span>
+										{/if}
 									</span>
+									{#if team && (t.labels.length || t.priority === 'high' || t.priority === 'urgent')}
+										<span class="flex flex-wrap gap-1">
+											{#if t.priority === 'high' || t.priority === 'urgent'}
+												<Badge
+													variant={t.priority === 'urgent' ? 'destructive' : 'outline'}
+													class="text-[0.6rem]"
+												>
+													{t.priority === 'urgent' ? 'Urgent' : 'High'}
+												</Badge>
+											{/if}
+											{#each t.labels as label (label)}
+												<Badge variant="secondary" class="text-[0.6rem]">{label}</Badge>
+											{/each}
+										</span>
+									{/if}
 								</button>
 							</li>
 						{/each}
