@@ -1012,3 +1012,90 @@ export const seesCustomCode = (policy: Pick<Policy, 'customCode'>) => policy.cus
 /** Whether a policy shows the shop at all. */
 export const seesShop = (policy: Pick<Policy, 'ecommerce'>) =>
 	policy.ecommerce.products !== 'none' || policy.ecommerce.orders !== 'none';
+
+const FIELD_ORDER: FieldMode[] = ['hidden', 'read', 'edit'];
+const atMost = <T>(order: T[], a: T, b: T) => order.indexOf(a) <= order.indexOf(b);
+
+function localesWithin(inner: 'all' | string[], outer: 'all' | string[]) {
+	if (outer === 'all') return true;
+	if (inner === 'all') return false;
+	const have = outer.map((t) => t.toLowerCase());
+	return inner.every((t) => have.includes(t.toLowerCase()));
+}
+
+/** Each of a person's roles' rules for a collection, with the languages it changes it in. */
+function rulesOf(policy: Policy, collectionId: string): Grant[] {
+	if (!policy.modules.cms) return [];
+	const r = collectionRule(policy, collectionId);
+	if (r.grants) return r.grants;
+	return r.access === 'none' ? [] : [{ rule: r, locales: r.locales ?? policy.locales }];
+}
+
+/** Whether every field `inner` shows (or lets someone change) `outer` does too. */
+function fieldsWithin(inner: CollectionRule, outer: CollectionRule) {
+	const slugs = new Set([...Object.keys(inner.fields), ...Object.keys(outer.fields), 'name']);
+	return [...slugs].every((s) => atMost(FIELD_ORDER, fieldMode(inner, s), fieldMode(outer, s)));
+}
+
+/** Whether a role's rule for a collection allows nothing that one of `own` doesn't. */
+function ruleWithin(r: CollectionRule, locales: 'all' | string[], own: Grant[]) {
+	if (r.access === 'none') return true;
+	return own.some(({ rule: o, locales: ownLocales }) => {
+		if (!atMost(ACCESS_ORDER, r.access, o.access)) return false;
+		if (!sameOrNarrower(r.items, o.items) || !fieldsWithin(r, o)) return false;
+		if (r.access !== 'edit') return true;
+		const flags = ['create', 'publish', 'archive', 'delete'] as const;
+		const rich = ['headings', 'images', 'embeds'] as const;
+		return (
+			(r.writeMode === o.writeMode || o.writeMode === 'direct') &&
+			flags.every((f) => !r[f] || o[f]) &&
+			rich.every((f) => !r.richText[f] || o.richText[f]) &&
+			(o.maxItems === null || (r.maxItems !== null && r.maxItems <= o.maxItems)) &&
+			localesWithin(locales, ownLocales)
+		);
+	});
+}
+
+function sameOrNarrower(inner: ItemScope[], outer: ItemScope[]) {
+	if (isAll(outer)) return true;
+	return !isAll(inner) && inner.every((s) => outer.some((x) => sameScope(x, s)));
+}
+
+/**
+ * Whether giving someone `role` would give them nothing that `own` (the policy of the person
+ * giving it) doesn't already allow. Site managers and role editors who aren't admins may only
+ * give, create and change roles within their own rights, so they can't raise anyone, themselves
+ * included, above themselves. Only what a role can actually do counts: switches a role can't use
+ * (publishing on a view-only collection, rich text without editing, a module that's off) don't.
+ */
+export function policyCovers(own: Policy, role: Policy): boolean {
+	const flag = (f: (p: Policy) => boolean) => !f(role) || f(own);
+	const level = (f: (p: Policy) => Access) => atMost(ACCESS_ORDER, f(role), f(own));
+	if (!MODULES.every((m) => flag((p) => p.modules[m]))) return false;
+	if (!flag((p) => p.people) || !flag((p) => p.roles) || !flag((p) => p.sync)) return false;
+	if (!flag((p) => p.publishSite) || !flag((p) => p.settings)) return false;
+	if (!flag((p) => p.publishSite && p.siteDomains === 'all')) return false;
+	const changesPages = role.modules.pages && role.editPages;
+	if (changesPages && !(own.editPages && localesWithin(role.locales, own.locales))) return false;
+	if (!level((p) => p.customCode)) return false;
+
+	const shop = role.ecommerce;
+	if (!level((p) => p.ecommerce.products) || !level((p) => p.ecommerce.orders)) return false;
+	if (shop.products === 'edit' && !localesWithin(role.locales, productPolicy(own).locales))
+		return false;
+	if (!flag((p) => p.ecommerce.products !== 'none' && p.ecommerce.stock)) return false;
+	if (!flag((p) => p.ecommerce.orders !== 'none' && p.ecommerce.refunds)) return false;
+
+	const e = (f: (x: EnterpriseRights) => Access) => level((p) => f(p.enterprise));
+	if (!e((x) => x.redirects) || !e((x) => x.indexing) || !e((x) => x.members)) return false;
+	if (!e((x) => x.branches) || !flag((p) => p.enterprise.activity)) return false;
+	if (!flag((p) => mergesBranches(p))) return false;
+
+	if (!role.modules.cms) return true;
+	// Every collection either names, and the default rule for the rest.
+	const ids = [
+		...new Set([...Object.keys(role.cms.collections), ...Object.keys(own.cms.collections)]),
+		'\0default'
+	];
+	return ids.every((id) => ruleWithin(collectionRule(role, id), role.locales, rulesOf(own, id)));
+}

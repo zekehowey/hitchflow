@@ -376,7 +376,12 @@ export const runImport = command(
 		const { access, collection, rule, plans } = await requireImport(input);
 		const { user, site, client } = access;
 		const { db } = getRequestEvent().locals;
-		const isDraft = rule.writeMode === 'direct' ? input.draft : true;
+		// Only someone who may publish queues items for the next publish: otherwise new items are
+		// drafts and changed ones keep their draft state.
+		const mayQueue = canCms(access.way, 'publish', input.collectionId).ok;
+		const direct = rule.writeMode === 'direct';
+		const isDraft = direct && mayQueue ? input.draft : true;
+		const updateDraft = !direct ? true : mayQueue || input.draft ? input.draft : undefined;
 		const outcomes = new Map<number, ImportOutcome>();
 		for (const p of plans) {
 			if (p.action === 'unchanged') {
@@ -445,7 +450,7 @@ export const runImport = command(
 					siteId: site.id,
 					collectionId: input.collectionId,
 					changes: part.map((p) => ({ id: p.itemId, fieldData: p.fieldData })),
-					isDraft
+					isDraft: updateDraft
 				}),
 			(plan, id) => updated.push({ plan, id })
 		);

@@ -14,7 +14,7 @@ import {
 	type WebflowAsset
 } from '#lib/server/assets/mirror.js';
 import { clientForSite } from '#lib/server/webflow/access.js';
-import { WebflowApiError } from '#lib/server/webflow/client.js';
+import { WebflowApiError, type WebflowClient } from '#lib/server/webflow/client.js';
 import { topics } from '#lib/realtime/protocol.js';
 
 interface ListedAsset {
@@ -257,6 +257,23 @@ export const refreshAssets = command(SiteId, async (siteId) => {
 	}
 });
 
+/**
+ * Whether the asset is on the site `webflowSiteId`: a token can reach several sites, and Webflow
+ * changes or deletes any asset it can reach by id. Null when the asset is gone.
+ */
+async function assetOnSite(client: WebflowClient, webflowSiteId: string, assetId: string) {
+	try {
+		const asset = await client.request<WebflowAsset>(
+			'GET',
+			`/assets/${encodeURIComponent(assetId)}`
+		);
+		return asset.siteId === webflowSiteId;
+	} catch (e) {
+		if (e instanceof WebflowApiError && e.status === 404) return null;
+		throw e;
+	}
+}
+
 export const updateAsset = command(
 	v.object({
 		siteId: SiteId,
@@ -267,9 +284,12 @@ export const updateAsset = command(
 		alt: v.optional(v.pipe(v.string(), v.maxLength(1000)))
 	}),
 	async ({ siteId, assetId, name, alt }) => {
-		const { client, user } = await requireAssets(siteId);
+		const { client, user, site } = await requireAssets(siteId);
 		let saved: WebflowAsset;
 		try {
+			if (!(await assetOnSite(client, site.webflowSiteId, assetId))) {
+				error(404, 'That file is not on this site.');
+			}
 			saved = await client.request<WebflowAsset>(
 				'PATCH',
 				`/assets/${encodeURIComponent(assetId)}`,
@@ -308,13 +328,18 @@ export const deleteAssets = command(
 		assetIds: v.pipe(v.array(AssetId), v.minLength(1), v.maxLength(100))
 	}),
 	async ({ siteId, assetIds }) => {
-		const { client, user, canDelete } = await requireAssets(siteId);
+		const { client, user, canDelete, site } = await requireAssets(siteId);
 		if (!canDelete) error(403, 'Only site managers and admins can delete assets.');
 		const deleted: string[] = [];
 		const failed: string[] = [];
 		for (const id of assetIds) {
 			try {
-				await client.request('DELETE', `/assets/${encodeURIComponent(id)}`);
+				const here = await assetOnSite(client, site.webflowSiteId, id);
+				if (here === false) {
+					failed.push(id);
+					continue;
+				}
+				if (here) await client.request('DELETE', `/assets/${encodeURIComponent(id)}`);
 				deleted.push(id);
 			} catch (e) {
 				if (e instanceof WebflowApiError && e.status === 404) deleted.push(id);

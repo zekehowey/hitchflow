@@ -8,6 +8,8 @@ import type { ComponentProperty, DomNode } from '../../static-content';
 
 export interface WebflowPage {
 	id: string;
+	/** The Webflow site the page belongs to. */
+	siteId?: string;
 	title?: string;
 	slug?: string;
 	parentId?: string | null;
@@ -86,14 +88,26 @@ export function explainPages(e: unknown, what = 'page'): never {
 
 const locale = (localeId?: string | null) => (localeId ? { localeId } : {});
 
-export async function fetchPage(client: WebflowClient, pageId: string, localeId?: string | null) {
+/**
+ * One page of the site `webflowSiteId`, or a 404. A token can reach several sites, so a page id is
+ * only trusted once Webflow says the page is on the site the person is working on.
+ */
+export async function fetchPage(
+	client: WebflowClient,
+	webflowSiteId: string,
+	pageId: string,
+	localeId?: string | null
+) {
+	let page: WebflowPage;
 	try {
-		return await client.request<WebflowPage>('GET', `/pages/${encodeURIComponent(pageId)}`, {
+		page = await client.request<WebflowPage>('GET', `/pages/${encodeURIComponent(pageId)}`, {
 			query: locale(localeId)
 		});
 	} catch (e) {
 		explainPages(e);
 	}
+	if (page.siteId !== webflowSiteId) error(404, 'That page is not on this site.');
+	return page;
 }
 
 const Slug = v.pipe(
@@ -147,12 +161,13 @@ function body(changes: PageChanges, current: PageView) {
  */
 export async function applyPageChanges(
 	client: WebflowClient,
+	webflowSiteId: string,
 	pageId: string,
 	changes: PageChanges,
 	base: Partial<Record<PageField, unknown>>,
 	localeId?: string | null
 ) {
-	const current = pageView(await fetchPage(client, pageId, localeId));
+	const current = pageView(await fetchPage(client, webflowSiteId, pageId, localeId));
 	const fields = Object.keys(changes) as PageField[];
 	const conflicts = fields.filter(
 		(f) => f in base && base[f] !== current[f] && changes[f] !== current[f]

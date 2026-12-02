@@ -11,6 +11,7 @@ import { publish } from '#lib/server/realtime.js';
 import { recordRevision, changedFields } from '#lib/server/cms/history.js';
 import { applyItemAction, createItem, publishLocale, saveItem } from '#lib/server/cms/write.js';
 import { findLocale } from '#lib/server/locale-guard.js';
+import { isTranslatable } from '#lib/locales.js';
 import { writer } from '#lib/server/cms/guard.js';
 import { WebflowApiError } from '#lib/server/webflow/client.js';
 import { topics } from '#lib/realtime/protocol.js';
@@ -19,10 +20,12 @@ import { sameValue } from '#lib/cms/values.js';
 import {
 	canCms,
 	collectionRule,
-	fieldMode,
+	itemFieldModes,
+	itemInScope,
 	mayApprove,
 	requestRight,
-	type Policy
+	type Policy,
+	type ScopedItem
 } from '#lib/permissions/policy.js';
 
 const db = () => getRequestEvent().locals.db;
@@ -37,8 +40,41 @@ function staleFields(req: Request, current: Record<string, unknown> | null) {
 	return Object.keys(req.fieldData).filter((k) => !sameValue(current[k], req.base[k]));
 }
 
-function canDecide(policy: Policy, req: Request) {
-	return mayApprove(policy, req.kind, req.collectionId, Object.keys(req.fieldData));
+type Scoped = ScopedItem | null;
+
+/**
+ * Whether the person's roles reach the request's item: the item as it is (`item`), or, for a new
+ * item (or one that is gone), the item as proposed, created by the requester.
+ */
+function reaches(policy: Policy, userId: string, req: Request, item: Scoped) {
+	const rule = collectionRule(policy, req.collectionId);
+	const scoped = item ?? { createdBy: req.requestedBy, fieldData: req.fieldData };
+	return policy.modules.cms && rule.access !== 'none' && itemInScope(rule.items, scoped, userId);
+}
+
+function canDecide(policy: Policy, userId: string, req: Request, item: Scoped) {
+	return (
+		mayApprove(policy, req.kind, req.collectionId, Object.keys(req.fieldData)) &&
+		reaches(policy, userId, req, item)
+	);
+}
+
+/** The primary version of requests' items, for their scopes. */
+async function scopedItems(reqs: Request[]) {
+	const ids = [...new Set(reqs.map((q) => q.itemId).filter((x): x is string => !!x))];
+	const rows = ids.length
+		? await db()
+				.select({
+					id: schema.wfItems.id,
+					collectionId: schema.wfItems.collectionId,
+					createdBy: schema.wfItems.createdBy,
+					fieldData: schema.wfItems.fieldData
+				})
+				.from(schema.wfItems)
+				.where(and(inArray(schema.wfItems.id, ids), eq(schema.wfItems.localeId, '')))
+		: [];
+	return (req: Request): Scoped =>
+		rows.find((i) => i.id === req.itemId && i.collectionId === req.collectionId) ?? null;
 }
 
 async function requireRequest(siteId: string, requestId: string) {
@@ -50,14 +86,15 @@ async function requireRequest(siteId: string, requestId: string) {
 		.get();
 	if (!req) error(404, 'Request not found.');
 	const mine = req.requestedBy === access.user.id;
+	const item = (await scopedItems([req]))(req);
+	const { policy, user } = access;
 	if (
 		!mine &&
-		!canDecide(access.policy, req) &&
-		!canCms(access.policy, 'view', req.collectionId).ok
+		!(canCms(policy, 'view', req.collectionId).ok && reaches(policy, user.id, req, item))
 	) {
 		error(404, 'Request not found.');
 	}
-	return { ...access, req, mine };
+	return { ...access, req, mine, item, decide: canDecide(policy, user.id, req, item) };
 }
 
 /** The item as it is now: the primary version, or a translation's for `localeId`. */
@@ -97,7 +134,9 @@ export const listRequests = query(
 			.where(and(eq(r.siteId, siteId), eq(r.status, status)))
 			.orderBy(desc(r.createdAt))
 			.limit(200);
-		const visible = rows.filter(({ req }) => req.requestedBy === user.id || canDecide(policy, req));
+		const scoped = await scopedItems(rows.map((x) => x.req));
+		const decides = (req: Request) => canDecide(policy, user.id, req, scoped(req));
+		const visible = rows.filter(({ req }) => req.requestedBy === user.id || decides(req));
 		const items = visible.length
 			? await db()
 					.select({
@@ -135,7 +174,7 @@ export const listRequests = query(
 				translation: !!req.localeId,
 				stale: staleFields(req, current).length > 0,
 				mine: req.requestedBy === user.id,
-				canDecide: canDecide(policy, req),
+				canDecide: decides(req),
 				note: req.note,
 				createdAt: req.createdAt.toISOString(),
 				decidedAt: req.decidedAt?.toISOString() ?? null
@@ -151,8 +190,9 @@ export const approvalsSummary = query(Id, async (siteId) => {
 		.select()
 		.from(r)
 		.where(and(eq(r.siteId, siteId), eq(r.status, 'pending')));
+	const scoped = await scopedItems(pending);
 	return {
-		toDecide: pending.filter((req) => canDecide(policy, req)).length,
+		toDecide: pending.filter((req) => canDecide(policy, user.id, req, scoped(req))).length,
 		mine: pending.filter((req) => req.requestedBy === user.id).length
 	};
 });
@@ -175,14 +215,16 @@ export const itemRequests = query(
 				)
 			)
 			.orderBy(desc(r.createdAt));
+		const scoped = await scopedItems(rows.map((x) => x.req));
+		const decides = (req: Request) => canDecide(policy, user.id, req, scoped(req));
 		return rows
-			.filter(({ req }) => req.requestedBy === user.id || canDecide(policy, req))
+			.filter(({ req }) => req.requestedBy === user.id || decides(req))
 			.map(({ req, requester }) => ({
 				id: req.id,
 				kind: req.kind,
 				requester: requester ?? 'Someone',
 				mine: req.requestedBy === user.id,
-				canDecide: canDecide(policy, req),
+				canDecide: decides(req),
 				fields: Object.keys(req.fieldData),
 				createdAt: req.createdAt.toISOString()
 			}));
@@ -192,7 +234,7 @@ export const itemRequests = query(
 export const getRequest = query(
 	v.object({ siteId: Id, requestId: Id }),
 	async ({ siteId, requestId }) => {
-		const { req, mine, policy, site } = await requireRequest(siteId, requestId);
+		const { req, mine, policy, site, user, item, decide } = await requireRequest(siteId, requestId);
 		const collection = await db()
 			.select()
 			.from(schema.wfCollections)
@@ -218,10 +260,22 @@ export const getRequest = query(
 					.where(eq(schema.users.id, req.decidedBy))
 					.get()
 			: null;
-		const rule = collectionRule(policy, req.collectionId);
-		const fields = (collection?.fields ?? []).filter(
-			(f) => f.slug in req.fieldData && (mine || fieldMode(rule, f.slug) !== 'hidden')
+		// The fields this person may see on the item (the requester: the ones they proposed).
+		const slugs = Object.keys(req.fieldData);
+		const modes = itemFieldModes(
+			policy,
+			req.collectionId,
+			slugs,
+			item ?? { createdBy: req.requestedBy, fieldData: req.fieldData },
+			user.id
 		);
+		const fields = (collection?.fields ?? []).filter(
+			(f) => f.slug in req.fieldData && (mine || modes[f.slug] !== 'hidden')
+		);
+		const shown = <T>(values: Record<string, T>) =>
+			Object.fromEntries(
+				fields.filter((f) => f.slug in values).map((f) => [f.slug, values[f.slug]])
+			);
 		return {
 			id: req.id,
 			kind: req.kind,
@@ -235,16 +289,18 @@ export const getRequest = query(
 			/** Its tag ("fr"), to link to the translation; null for the primary or an unknown one. */
 			languageTag: language?.tag ?? null,
 			fields,
-			proposed: req.fieldData,
-			base: req.base,
-			current: current?.fieldData ?? null,
-			stale: staleFields(req, current?.fieldData ?? null),
+			proposed: shown(req.fieldData),
+			base: shown(req.base),
+			current: current ? shown(current.fieldData) : null,
+			stale: staleFields(req, current?.fieldData ?? null).filter((slug) =>
+				fields.some((f) => f.slug === slug)
+			),
 			itemGone: !!req.itemId && !current,
 			requester: requester?.name ?? 'Someone',
 			decider: decider?.name ?? null,
 			note: req.note,
 			mine,
-			canDecide: req.status === 'pending' && canDecide(policy, req),
+			canDecide: req.status === 'pending' && decide,
 			createdAt: req.createdAt.toISOString(),
 			decidedAt: req.decidedAt?.toISOString() ?? null
 		};
@@ -318,7 +374,7 @@ export const approveRequest = command(
 				? ((await currentItem(req.collectionId, req.itemId, req.localeId))?.fieldData ?? {})
 				: {};
 		const need = requestRight(req.kind);
-		const { client } = await writer(
+		const { client, way, collection } = await writer(
 			siteId,
 			req.collectionId,
 			publishNow && need !== 'publish' ? [need, 'publish'] : need,
@@ -331,6 +387,16 @@ export const approveRequest = command(
 				limits: false
 			}
 		);
+		if (req.localeId) {
+			// Only text differs between languages: an approver's edits can't add other fields.
+			const same = collection.fields.filter((f) => f.slug in fieldData && !isTranslatable(f));
+			if (same.length) {
+				error(400, `${same.map((f) => f.displayName).join(', ')} can't differ between languages.`);
+			}
+		}
+		// Approving queues the change for the next publish only if the approver may publish;
+		// otherwise a new item is a draft and a changed one keeps its draft state.
+		const mayQueue = canCms(way, 'publish', req.collectionId).ok;
 		const { db: database } = getRequestEvent().locals;
 		let itemId = req.itemId;
 		try {
@@ -348,7 +414,7 @@ export const approveRequest = command(
 					base,
 					// The approver saw the current values in the comparison.
 					force: Object.keys(fieldData),
-					isDraft: false,
+					isDraft: mayQueue ? false : undefined,
 					cmsLocaleId: req.localeId
 				});
 				if (!result.ok) error(400, 'This item no longer exists.');
@@ -377,7 +443,7 @@ export const approveRequest = command(
 					siteId,
 					collectionId: req.collectionId,
 					fieldData,
-					isDraft: false,
+					isDraft: !mayQueue,
 					createdBy: req.requestedBy ?? undefined
 				});
 				itemId = item.id;
@@ -458,9 +524,9 @@ export const approveRequest = command(
 export const rejectRequest = command(
 	v.object({ siteId: Id, requestId: Id, note: v.pipe(v.string(), v.trim(), v.maxLength(1000)) }),
 	async ({ siteId, requestId, note }) => {
-		const { req, user, policy } = await requireRequest(siteId, requestId);
+		const { req, user, decide } = await requireRequest(siteId, requestId);
 		if (req.status !== 'pending') error(400, 'This request was already decided.');
-		if (!canDecide(policy, req)) error(403, "Your role can't decide this request.");
+		if (!decide) error(403, "Your role can't decide this request.");
 		await audit(db(), {
 			actorUserId: user.id,
 			action: 'request.reject',

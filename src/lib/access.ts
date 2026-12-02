@@ -34,14 +34,6 @@ export function isAdminRole(role: DeploymentRole | undefined | null): boolean {
 	return role === 'owner' || role === 'admin';
 }
 
-/** Admins manage people everywhere; site managers manage people on their own site. */
-export function canManageSitePeople(
-	actorRole: DeploymentRole,
-	actorSiteRole: SiteRole | 'admin' | null | undefined
-): boolean {
-	return isAdminRole(actorRole) || actorSiteRole === 'manager';
-}
-
 /** Which deployment roles an actor may give someone (on invite or role change). */
 export function assignableDeploymentRoles(actorRole: DeploymentRole): DeploymentRole[] {
 	if (actorRole === 'owner') return ['owner', 'admin', 'member'];

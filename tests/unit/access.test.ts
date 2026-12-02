@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
 	assignableDeploymentRoles,
 	canChangeDeploymentRole,
-	canManageSitePeople,
 	canManageUser
 } from '../../src/lib/access';
 import { isLimited, nextWindow } from '../../src/lib/server/throttle';
@@ -15,14 +14,6 @@ const admin2 = { id: 'a2', role: 'admin' as const };
 const member = { id: 'm1', role: 'member' as const };
 
 describe('people permissions', () => {
-	it('lets admins and site managers manage a site’s people, nobody else', () => {
-		expect(canManageSitePeople('owner', null)).toBe(true);
-		expect(canManageSitePeople('admin', null)).toBe(true);
-		expect(canManageSitePeople('member', 'manager')).toBe(true);
-		expect(canManageSitePeople('member', 'editor')).toBe(false);
-		expect(canManageSitePeople('member', null)).toBe(false);
-	});
-
 	it('limits which deployment roles each role can hand out', () => {
 		expect(assignableDeploymentRoles('owner')).toEqual(['owner', 'admin', 'member']);
 		expect(assignableDeploymentRoles('admin')).toEqual(['admin', 'member']);

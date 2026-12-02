@@ -3,7 +3,7 @@ import { getRequestEvent } from '$app/server';
 import { eq } from 'drizzle-orm';
 import { isAdminRole } from '#lib/access.js';
 import type { SiteRole } from '#lib/types.js';
-import type { Policy } from '#lib/permissions/policy.js';
+import { policyCovers, type Policy } from '#lib/permissions/policy.js';
 import { resolveSiteAccess, type ResolvedAccess } from './permissions.js';
 import type { SessionUser } from './auth/session.js';
 import { schema } from './db/index.js';
@@ -52,6 +52,17 @@ export async function requireSiteManager(siteId: string): Promise<SiteAccess> {
 		error(403, 'Only site managers and admins can manage people on this site.');
 	}
 	return access;
+}
+
+/**
+ * Refuses giving, creating or changing a role that allows more than the person doing it may do
+ * themselves (see `policyCovers`). Admins may give any role.
+ */
+export function requireWithin(access: SiteAccess, policy: Policy, what = 'That role') {
+	if (access.resolved.admin) return;
+	if (!policyCovers(access.policy, policy)) {
+		error(403, `${what} allows more than your own role does. Ask an admin.`);
+	}
 }
 
 export function clientAddress(): string | null {
