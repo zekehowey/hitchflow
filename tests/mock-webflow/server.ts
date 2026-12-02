@@ -22,6 +22,8 @@ const mock = createMockWebflow({
 	cms,
 	// Webflow answers one analytics request per token at a time; this makes them overlap.
 	analyticsDelayMs: Number(process.env.MOCK_ANALYTICS_DELAY_MS ?? 120),
+	// Page branch tasks (creating, updating, merging…) finish after this long.
+	branchTaskMs: Number(process.env.MOCK_BRANCH_TASK_MS ?? 1500),
 	sites: [
 		{
 			id: '6407f0b1a6d5cba5bd2a1e83',
@@ -87,7 +89,13 @@ const mock = createMockWebflow({
 				'site_access:read',
 				'site_access:write',
 				'workspace_members:read',
-				'workspace_activity:read'
+				'workspace_activity:read',
+				'branches:read',
+				'branches:create',
+				'branches:update',
+				'branches:merge',
+				'branches:publish',
+				'branches:delete'
 			],
 			siteIds: ['6407f0b1a6d5cba5bd2a1e83', '6407f0b1a6d5cba5bd2a1e84'],
 			rateLimit: 120
@@ -113,6 +121,7 @@ async function respond(req: http.IncomingMessage, res: http.ServerResponse) {
 		// A sample published site at /site/, for the review tool.
 		const url = new URL(req.url ?? '/', 'http://localhost');
 		const response =
+			testControl(req.method ?? 'GET', url) ??
 			privateSite(req.method ?? 'GET', url, req.headers.cookie ?? '', body) ??
 			// Form posts on the sample site go to the mock (it records them and fires webhooks).
 			(new URL(req.url ?? '/', 'http://localhost').pathname.startsWith('/site/forms/')
@@ -131,4 +140,17 @@ async function respond(req: http.IncomingMessage, res: http.ServerResponse) {
 		res.end(Buffer.from(await response.arrayBuffer()));
 		console.log(`${req.method} ${req.url} -> ${response.status}`);
 	}
+}
+
+/**
+ * For browser tests, things that happen in Webflow's Designer: POST /__test/branches/touch-main
+ * ?site=<id>&conflict=<name> makes main change after the site's branches were made (with a
+ * conflicting style when a name is given).
+ */
+function testControl(method: string, url: URL): Response | null {
+	if (method !== 'POST' || url.pathname !== '/__test/branches/touch-main') return null;
+	const site = url.searchParams.get('site') ?? '';
+	const conflict = url.searchParams.get('conflict');
+	mock.branches.touchMain(site, conflict ? { name: conflict, type: 'style' } : undefined);
+	return new Response(null, { status: 204 });
 }

@@ -61,6 +61,9 @@ export const topics = {
 	seo: (siteId: string) => `site:${siteId}:seo`,
 	/** Who has access to the site in Webflow changed. */
 	team: (siteId: string) => `site:${siteId}:team`,
+	/** Page branches made, updated, merged, published or deleted; `…:<branchId>` for one of them. */
+	branches: (siteId: string) => `site:${siteId}:branches`,
+	branch: (siteId: string, branchId: string) => `site:${siteId}:branches:${branchId}`,
 	/** Site settings: fonts, Google tags and Webflow webhooks. */
 	settings: (siteId: string) => `site:${siteId}:settings`,
 	/** The site's collections, their item counts and the sync status. */

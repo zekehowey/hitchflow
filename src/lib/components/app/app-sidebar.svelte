@@ -68,6 +68,15 @@
 								} as NavItem
 							]
 						: []),
+					...(current.enterprise && (current.enterprise.branches ?? 'none') !== 'none'
+						? [
+								{
+									title: 'Branches',
+									href: `/s/${current.id}/branches`,
+									icon: 'GitBranchIcon'
+								} as NavItem
+							]
+						: []),
 					...(current.can.modules.assets
 						? [{ title: 'Assets', href: `/s/${current.id}/assets`, icon: 'ImageIcon' } as NavItem]
 						: []),

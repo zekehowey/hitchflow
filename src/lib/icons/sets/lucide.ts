@@ -31,6 +31,8 @@ import FileCodeIcon from '@lucide/svelte/icons/file-code';
 import FileSearchIcon from '@lucide/svelte/icons/file-search';
 import FileTextIcon from '@lucide/svelte/icons/file-text';
 import FlaskConicalIcon from '@lucide/svelte/icons/flask-conical';
+import GitBranchIcon from '@lucide/svelte/icons/git-branch';
+import GitMergeIcon from '@lucide/svelte/icons/git-merge';
 import GlobeIcon from '@lucide/svelte/icons/globe';
 import HashIcon from '@lucide/svelte/icons/hash';
 import ImageIcon from '@lucide/svelte/icons/image';
@@ -133,6 +135,8 @@ export default {
 	FileSearchIcon: FileSearchIcon,
 	FileTextIcon: FileTextIcon,
 	FlaskConicalIcon: FlaskConicalIcon,
+	GitBranchIcon: GitBranchIcon,
+	GitMergeIcon: GitMergeIcon,
 	GlobeIcon: GlobeIcon,
 	HashIcon: HashIcon,
 	ImageIcon: ImageIcon,

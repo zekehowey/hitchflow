@@ -113,6 +113,13 @@
 				show: !!enterprise && (enterprise.redirects !== 'none' || enterprise.indexing !== 'none')
 			},
 			{
+				title: 'Branches',
+				icon: 'GitBranchIcon',
+				description: 'Page branches being designed in Webflow: previews, updates and merging.',
+				href: 'branches',
+				show: !!enterprise && (enterprise.branches ?? 'none') !== 'none'
+			},
+			{
 				title: 'Review',
 				icon: 'MessageSquareIcon',
 				description: 'Pin comments on the live site, designs and files, and share review links.',

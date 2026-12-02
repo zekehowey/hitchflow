@@ -65,7 +65,13 @@ export const SCOPE_GROUPS = [
 	{
 		scope: 'workspace_members:read',
 		unlocks: 'Enterprise: choosing workspace members to give access'
-	}
+	},
+	{ scope: 'branches:read', unlocks: 'Enterprise: page branches, their status and conflicts' },
+	{ scope: 'branches:create', unlocks: 'Enterprise: making branches of pages' },
+	{ scope: 'branches:update', unlocks: 'Enterprise: updating branches with main' },
+	{ scope: 'branches:merge', unlocks: 'Enterprise: merging branches into main' },
+	{ scope: 'branches:publish', unlocks: 'Enterprise: publishing branch previews to staging' },
+	{ scope: 'branches:delete', unlocks: 'Enterprise: deleting branches' }
 ] as const;
 
 export type { SiteSummary };
@@ -172,7 +178,11 @@ export function enterpriseSummary(
 		indexing: policy.enterprise.indexing,
 		activity: policy.enterprise.activity,
 		members: policy.enterprise.members,
-		auditLog
+		auditLog,
+		// Page branching is a beta only some Enterprise workspaces have. A token without the scope
+		// can't tell, so the page says how to reconnect.
+		branches:
+			e.branches || e.missingScopes?.includes('branches:read') ? policy.enterprise.branches : 'none'
 	};
 }
 

@@ -28,7 +28,8 @@ export interface SiteSummary {
 	/**
 	 * Webflow Enterprise features, when the site is on Enterprise and the person may see some of
 	 * them: SEO settings (redirects; robots.txt, llms.txt, well-known files and the sitemap) and the
-	 * Webflow team (the site's activity log, its members, and for admins the workspace audit log).
+	 * Webflow team (the site's activity log, its members, and for admins the workspace audit log),
+	 * and page branches.
 	 */
 	enterprise?: {
 		redirects: 'none' | 'view' | 'edit';
@@ -37,6 +38,8 @@ export interface SiteSummary {
 		members?: 'none' | 'view' | 'edit';
 		/** The workspace's audit log, for owners and admins when the token can read it. */
 		auditLog?: boolean;
+		/** Page branches, when the site has them (or the token can't tell yet). */
+		branches?: 'none' | 'view' | 'edit';
 	} | null;
 	/** What the sidebar needs to know. */
 	can: {

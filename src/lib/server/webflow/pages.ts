@@ -16,6 +16,8 @@ export interface WebflowPage {
 	archived?: boolean;
 	draft?: boolean;
 	publishedPath?: string | null;
+	/** A page branch's copy of a page (Enterprise page branching): not a page of its own. */
+	isBranch?: boolean;
 	seo?: { title?: string | null; description?: string | null } | null;
 	openGraph?: {
 		title?: string | null;
