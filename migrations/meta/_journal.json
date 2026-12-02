@@ -169,6 +169,13 @@
       "when": 1796197535852,
       "tag": "0023_enterprise",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1796203548422,
+      "tag": "0024_webflow_app",
+      "breakpoints": true
     }
   ]
 }

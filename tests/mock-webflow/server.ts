@@ -61,6 +61,22 @@ const mock = createMockWebflow({
 			shop: process.env.MOCK_SHOP === '0' ? null : { currency: 'USD' }
 		}
 	],
+	// A Webflow app to authorize at http://localhost:8791/oauth/authorize, for custom code. Its
+	// client id and secret go in Hitchflow's Sites page.
+	apps: [
+		{
+			clientId: 'mock-client-id-0000000000000001',
+			clientSecret: 'mock-client-secret-00000000000001',
+			displayName: 'Acme Site Tools',
+			scopes: [
+				'sites:read',
+				'pages:read',
+				'custom_code:read',
+				'custom_code:write',
+				'authorized_user:read'
+			]
+		}
+	],
 	tokens: {
 		'mock-token-full-access-0000000000': {
 			scopes: [

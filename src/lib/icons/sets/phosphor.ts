@@ -22,6 +22,7 @@ import CheckCircleIcon from 'phosphor-svelte/lib/CheckCircle';
 import CheckIcon from 'phosphor-svelte/lib/Check';
 import CircleIcon from 'phosphor-svelte/lib/Circle';
 import ClockIcon from 'phosphor-svelte/lib/Clock';
+import CodeIcon from 'phosphor-svelte/lib/Code';
 import CopyIcon from 'phosphor-svelte/lib/Copy';
 import CubeIcon from 'phosphor-svelte/lib/Cube';
 import CursorClickIcon from 'phosphor-svelte/lib/CursorClick';
@@ -124,6 +125,7 @@ export default {
 	CircleDotIcon: RadioButtonIcon,
 	CircleIcon: CircleIcon,
 	ClockIcon: ClockIcon,
+	CodeIcon: CodeIcon,
 	CopyIcon: CopyIcon,
 	DatabaseIcon: DatabaseIcon,
 	DownloadIcon: DownloadIcon,

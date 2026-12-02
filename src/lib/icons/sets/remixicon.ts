@@ -24,6 +24,7 @@ import RiCheckboxCircleLine from 'remixicon-svelte/icons/checkbox-circle-line';
 import RiCircleLine from 'remixicon-svelte/icons/circle-line';
 import RiCloseCircleLine from 'remixicon-svelte/icons/close-circle-line';
 import RiCloseLine from 'remixicon-svelte/icons/close-line';
+import RiCodeLine from 'remixicon-svelte/icons/code-line';
 import RiComputerLine from 'remixicon-svelte/icons/computer-line';
 import RiCursorLine from 'remixicon-svelte/icons/cursor-line';
 import RiDashboardLine from 'remixicon-svelte/icons/dashboard-line';
@@ -122,6 +123,7 @@ export default {
 	CircleDotIcon: RiRadioButtonLine,
 	CircleIcon: RiCircleLine,
 	ClockIcon: RiTimeLine,
+	CodeIcon: RiCodeLine,
 	CopyIcon: RiFileCopyLine,
 	DatabaseIcon: RiDatabase2Line,
 	DownloadIcon: RiDownloadLine,

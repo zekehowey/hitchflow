@@ -25,9 +25,27 @@
 		saveUploadSettings,
 		uploadSettings
 	} from '#lib/remote/form-uploads.remote.js';
+	import { installUploadScript, uploadScriptStatus } from '#lib/remote/custom-code.remote.js';
 
 	const siteId = $derived(page.params.siteId!);
 	const data = $derived(uploadSettings(siteId));
+	// Whether the Webflow app can add the script to the site instead of pasting it.
+	const appQ = $derived(uploadScriptStatus(siteId));
+	let installing = $state(false);
+
+	async function install() {
+		installing = true;
+		try {
+			await installUploadScript(siteId);
+			toast.success(
+				'Added to the end of every page. It goes live the next time the site is published.'
+			);
+		} catch (e) {
+			toast.error(errorMessage(e));
+		} finally {
+			installing = false;
+		}
+	}
 	const recent = $derived(recentUploads(siteId));
 	const realtime = getRealtime();
 	live(
@@ -261,6 +279,25 @@
 					<Card.Content class="flex flex-col gap-3 text-sm">
 						{#if d.scriptPath}
 							{@const snippet = `<script src="${page.url.origin}${d.scriptPath}" defer></${'script'}>`}
+							{@const app = appQ.current}
+							{#if app?.installed}
+								<p class="flex items-start gap-2">
+									<Icon name="CircleCheckIcon" class="mt-0.5 size-4 shrink-0 text-emerald-600" />
+									<span>
+										The script is on every page through the Webflow app (live once the site is
+										published), so step 1 is done.
+									</span>
+								</p>
+							{:else if app?.connected && app.canInstall}
+								<div class="flex flex-wrap items-center gap-3 rounded-md border p-3">
+									<span class="min-w-0 flex-1">
+										The Webflow app can add the script to every page for you, instead of step 1.
+									</span>
+									<Button size="sm" onclick={install} disabled={installing}>
+										<Icon name="CodeIcon" />{installing ? 'Adding…' : 'Add it with the app'}
+									</Button>
+								</div>
+							{/if}
 							<ol class="flex list-decimal flex-col gap-3 ps-5">
 								<li>
 									Paste this into <strong>Site settings › Custom code › Footer</strong> (or an Embed

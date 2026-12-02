@@ -21,6 +21,7 @@ import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 import CircleDotIcon from '@lucide/svelte/icons/circle-dot';
 import CircleIcon from '@lucide/svelte/icons/circle';
 import ClockIcon from '@lucide/svelte/icons/clock';
+import CodeIcon from '@lucide/svelte/icons/code';
 import CopyIcon from '@lucide/svelte/icons/copy';
 import DatabaseIcon from '@lucide/svelte/icons/database';
 import DownloadIcon from '@lucide/svelte/icons/download';
@@ -125,6 +126,7 @@ export default {
 	CircleDotIcon: CircleDotIcon,
 	CircleIcon: CircleIcon,
 	ClockIcon: ClockIcon,
+	CodeIcon: CodeIcon,
 	CopyIcon: CopyIcon,
 	DatabaseIcon: DatabaseIcon,
 	DownloadIcon: DownloadIcon,

@@ -505,6 +505,35 @@
 			</Card.Root>
 		{/if}
 
+		{#if data.customCode || policy.customCode !== 'none'}
+			<Card.Root>
+				<Card.Header>
+					<Card.Title>Custom code</Card.Title>
+					<Card.Description>
+						Scripts added to the published site through the Webflow app.
+					</Card.Description>
+				</Card.Header>
+				<Card.Content class="grid gap-4 sm:grid-cols-2">
+					<div class="grid gap-1.5">
+						<Label for="custom-code-access">Custom code</Label>
+						<NativeSelect.Root id="custom-code-access" size="sm" bind:value={policy.customCode}>
+							<NativeSelect.Option value="none">Hidden</NativeSelect.Option>
+							<NativeSelect.Option value="view">See the site's scripts</NativeSelect.Option>
+							<NativeSelect.Option value="edit">
+								Register, add, change and remove scripts
+							</NativeSelect.Option>
+						</NativeSelect.Root>
+					</div>
+					{#if policy.customCode === 'edit'}
+						<p class="text-sm text-muted-foreground sm:self-end">
+							Scripts run for every visitor of the published site. Give this only to people you
+							trust with the site's code.
+						</p>
+					{/if}
+				</Card.Content>
+			</Card.Root>
+		{/if}
+
 		<Card.Root class={policy.modules.cms ? '' : 'opacity-60'}>
 			<Card.Header>
 				<Card.Title>CMS collections</Card.Title>
