@@ -1,3 +1,5 @@
+import { notify } from '../lib/server/notifications';
+import { siteUsers } from '../lib/server/site-users';
 import {
 	DurableObject,
 	WorkflowEntrypoint,
@@ -151,6 +153,22 @@ export class SiteSyncWorkflow extends WorkflowEntrypoint<Env, SiteSyncParams> {
 					status: 'error',
 					finishedAt: new Date(),
 					lastError: message.slice(0, 500)
+				});
+			});
+			await step.do('tell the managers', async () => {
+				const row = await db
+					.select({ name: schema.sites.name })
+					.from(schema.sites)
+					.where(eq(schema.sites.id, siteId))
+					.get();
+				const managers = await siteUsers(db, siteId, (policy, admin) => admin || policy.people);
+				await notify(db, {
+					userIds: managers.map((m) => m.id),
+					kind: 'sync_failed',
+					siteId,
+					title: `Copying ${row?.name ?? 'a site'} from Webflow failed`,
+					body: (error instanceof Error ? error.message : String(error)).slice(0, 300),
+					href: `/s/${siteId}/cms`
 				});
 			});
 			throw error;

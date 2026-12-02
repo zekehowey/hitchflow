@@ -15,6 +15,7 @@ import {
 	type CollectionRule,
 	type FieldMode,
 	type Policy,
+	mayApprove,
 	mayRequest,
 	type RequestKind
 } from '#lib/permissions/policy.js';
@@ -31,6 +32,18 @@ import { applyItemAction, createItem as create, saveItem as save } from '#lib/se
 import { clientForSite } from '#lib/server/webflow/access.js';
 import { WebflowApiError } from '#lib/server/webflow/client.js';
 import { topics } from '#lib/realtime/protocol.js';
+import { notify } from '#lib/server/notifications.js';
+import { siteUsers } from '#lib/server/site-users.js';
+
+const REQUEST_VERB: Record<RequestKind, string> = {
+	edit: 'edit',
+	create: 'create',
+	publish: 'publish',
+	unpublish: 'unpublish',
+	archive: 'archive',
+	unarchive: 'restore',
+	delete: 'delete'
+};
 import {
 	itemStatus,
 	referencedCollection,
@@ -473,6 +486,28 @@ async function requestChange(entry: {
 		data: { kind: entry.kind, item: entry.itemId }
 	});
 	await publish(`site:${entry.siteId}`, [topics.approvals(entry.siteId)], entry.userId);
+	const fields = Object.keys(fieldData);
+	const [approvers, requester] = await Promise.all([
+		siteUsers(db, entry.siteId, (policy) =>
+			mayApprove(policy, entry.kind, entry.collectionId, fields)
+		),
+		db
+			.select({ name: schema.users.name })
+			.from(schema.users)
+			.where(eq(schema.users.id, entry.userId))
+			.get()
+	]);
+	const itemName =
+		(typeof fieldData.name === 'string' && fieldData.name) || current?.name || 'an item';
+	await notify(db, {
+		userIds: approvers.map((u) => u.id),
+		kind: 'approval_requested',
+		siteId: entry.siteId,
+		title: `${requester?.name ?? 'Someone'} asked to ${REQUEST_VERB[entry.kind]} “${itemName}”`,
+		href: `/s/${entry.siteId}/approvals/${id}`,
+		actorId: entry.userId,
+		origin: getRequestEvent().url.origin
+	});
 	return id;
 }
 

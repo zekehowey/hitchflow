@@ -14,6 +14,7 @@ import { itemScopeSql } from '#lib/server/permissions.js';
 import { clientForSite } from '#lib/server/webflow/access.js';
 import { WebflowApiError } from '#lib/server/webflow/client.js';
 import { topics } from '#lib/realtime/protocol.js';
+import { notify } from '#lib/server/notifications.js';
 import { sameValue } from '#lib/cms/values.js';
 import {
 	canCms,
@@ -252,6 +253,23 @@ async function decided(
 		.set({ status, decidedBy: by, decidedAt: new Date(), note })
 		.where(eq(r.id, req.id));
 	await publish(`site:${siteId}`, [topics.approvals(siteId)], by);
+	if ((status === 'approved' || status === 'rejected') && req.requestedBy) {
+		const decider = await db()
+			.select({ name: schema.users.name })
+			.from(schema.users)
+			.where(eq(schema.users.id, by))
+			.get();
+		await notify(db(), {
+			userIds: [req.requestedBy],
+			kind: 'approval_decided',
+			siteId,
+			title: `${decider?.name ?? 'Someone'} ${status} your change to “${req.itemName}”`,
+			body: note,
+			href: `/s/${siteId}/approvals/${req.id}`,
+			actorId: by,
+			origin: getRequestEvent().url.origin
+		});
+	}
 	void listRequests({ siteId, status: 'pending' }).refresh();
 	void getRequest({ siteId, requestId: req.id }).refresh();
 }

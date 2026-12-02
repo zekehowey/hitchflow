@@ -11,6 +11,7 @@ import { handleWebhook } from './webhook-route';
 import { handleReviewProxy } from './review-proxy';
 import { handleFormUploads } from './form-uploads-route';
 import { cleanUpFormUploads } from '../lib/server/forms/uploads-cleanup';
+import { pruneNotifications, sendDigests } from '../lib/server/notifications';
 import { handleRealtime } from './realtime-route';
 
 export { WebflowGate } from './webflow-gate';
@@ -42,6 +43,13 @@ export default {
 				);
 			}
 		}
+		let digests: unknown = null;
+		try {
+			digests = await sendDigests(db);
+			await pruneNotifications(db);
+		} catch (error) {
+			console.error(JSON.stringify({ event: 'cron_notifications_failed', error: String(error) }));
+		}
 		let uploads: unknown = null;
 		try {
 			uploads = await cleanUpFormUploads(db, env.FILES);
@@ -49,7 +57,13 @@ export default {
 			console.error(JSON.stringify({ event: 'cron_uploads_cleanup_failed', error: String(error) }));
 		}
 		console.log(
-			JSON.stringify({ event: 'cron', cron: controller.cron, sites: sites.length, uploads })
+			JSON.stringify({
+				event: 'cron',
+				cron: controller.cron,
+				sites: sites.length,
+				uploads,
+				digests
+			})
 		);
 	}
 } satisfies ExportedHandler<Env>;

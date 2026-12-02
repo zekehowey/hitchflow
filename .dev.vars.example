@@ -4,3 +4,8 @@ APP_SECRET=generate-with-openssl-rand-hex-32
 # Optional: Cloudflare Turnstile for form file uploads (both keys, or neither).
 # TURNSTILE_SITE_KEY=
 # TURNSTILE_SECRET_KEY=
+# Optional: email notifications through Resend (both, or neither). APP_URL makes links in
+# digest emails absolute (e.g. https://app.example.com).
+# RESEND_API_KEY=
+# EMAIL_FROM=Hitchflow <notifications@example.com>
+# APP_URL=
