@@ -51,7 +51,8 @@ export async function verifyCanvasToken(
 
 /** Hosts that must never be fetched: localhost, IP literals and private ranges. */
 export function isPrivateHost(host: string): boolean {
-	const h = host.toLowerCase().replace(/:\d+$/, '');
+	// "localhost." and "localhost" are the same host.
+	const h = host.toLowerCase().replace(/:\d+$/, '').replace(/\.+$/, '');
 	if (
 		h === 'localhost' ||
 		h.endsWith('.localhost') ||
@@ -60,7 +61,8 @@ export function isPrivateHost(host: string): boolean {
 	)
 		return true;
 	if (/^\[?[0-9a-f:]+\]?$/i.test(h) && h.includes(':')) return true; // IPv6 literal
-	return /^\d{1,3}(\.\d{1,3}){3}$/.test(h); // IPv4 literal
+	// IPv4 in any form a URL accepts (127.0.0.1, 127.1, 0x7f.1, 2130706433): a numeric last label.
+	return /(^|\.)(0x[0-9a-f]*|\d+)$/.test(h);
 }
 
 /** www.example.com and example.com count as the same site (Webflow redirects between them). */

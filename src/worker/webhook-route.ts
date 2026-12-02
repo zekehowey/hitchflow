@@ -8,6 +8,7 @@ import { topics } from '../lib/realtime/protocol';
 import { notify } from '../lib/server/notifications';
 import { siteUsers } from '../lib/server/site-users';
 import { orderMoney } from '../lib/ecommerce';
+import { readCappedText } from '../lib/server/body';
 
 /** An Ecommerce webhook body, or null for anything else. Only a hint: screens re-read Webflow. */
 function parseShopDelivery(body: string) {
@@ -43,15 +44,18 @@ export async function handleWebhook(request: Request, env: Env): Promise<Respons
 	if (request.method !== 'POST') return new Response('Use POST', { status: 405 });
 	const [, , , , siteId, token] = new URL(request.url).pathname.split('/');
 	if (!siteId || !token) return new Response('Not found', { status: 404 });
-	const body = await request.text();
-	if (body.length > 512 * 1024) return new Response('Too large', { status: 413 });
+	const body = await readCappedText(request, 512 * 1024);
+	if (body === null) return new Response('Too large', { status: 413 });
 	const db = drizzle(env.DB, { schema });
-	const site = await verifyDelivery(db, siteId, token, body, request.headers);
-	if (!site) return new Response('Not accepted', { status: 401 });
+	const verified = await verifyDelivery(db, siteId, token, body, request.headers);
+	if (!verified) return new Response('Not accepted', { status: 401 });
+	const { site, trusted } = verified;
 
-	// A form submission goes straight into the forms copy.
+	// A form submission goes straight into the forms copy. An unsigned one, when deliveries are
+	// signed, only has open pages read the forms again from Webflow.
 	const form = parseFormDelivery(body);
-	if (form) {
+	if (form && !trusted) await publish(`site:${siteId}`, [topics.forms(siteId)]);
+	if (form && trusted) {
 		await recordDelivery(db, siteId, form);
 		await publish(`site:${siteId}`, [topics.forms(siteId)]);
 		const people = await siteUsers(db, siteId, (policy) => policy.modules.forms);
@@ -75,7 +79,7 @@ export async function handleWebhook(request: Request, env: Env): Promise<Respons
 	const shop = parseShopDelivery(body);
 	if (shop) {
 		await publish(`site:${siteId}`, [topics.shop(siteId)]);
-		if (shop.kind === 'ecomm_new_order' && shop.orderId) {
+		if (trusted && shop.kind === 'ecomm_new_order' && shop.orderId) {
 			const people = await siteUsers(db, siteId, (policy) => policy.ecommerce.orders !== 'none');
 			await notify(db, {
 				userIds: people.map((p) => p.id),
