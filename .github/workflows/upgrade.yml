@@ -1,0 +1,102 @@
+# Brings a new Hitchflow release into this deployment's repository as a pull request. Merging it
+# deploys the release (Cloudflare builds the repository on every push to the main branch).
+#
+# It runs every Monday and from Actions → Update Hitchflow → Run workflow. See docs/upgrading.md.
+name: Update Hitchflow
+
+on:
+  schedule:
+    - cron: '41 7 * * 1'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release to update to, like v1.2.0. Leave empty for the latest one.
+        required: false
+        default: ''
+      deploy:
+        description: Deploy right away (push to the main branch) instead of opening a pull request.
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: hitchflow-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    # Deployments only: Hitchflow's own repository publishes the releases.
+    if: github.repository != 'zekehowey/webflow-editor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Optional: a token that may change workflow files (see docs/upgrading.md). Without it,
+      # GitHub's built-in token is used and workflow files are left as they are.
+      UPDATE_TOKEN: ${{ secrets.HITCHFLOW_UPDATE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.HITCHFLOW_UPDATE_TOKEN || github.token }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # The update script needs one small package, not the whole app.
+      - name: Get the update script's dependency
+        run: npm install --prefix "$RUNNER_TEMP/hitchflow-tools" --no-audit --no-fund --silent jsonc-parser@3.3.1
+
+      - name: Merge the release
+        id: update
+        env:
+          HITCHFLOW_TOOLS: ${{ runner.temp }}/hitchflow-tools
+          VERSION: ${{ inputs.version }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          keep=''
+          if [ -z "$UPDATE_TOKEN" ]; then keep='--keep-workflows'; fi
+          node scripts/upgrade.mjs \
+            ${VERSION:+--version "$VERSION"} \
+            $keep \
+            --summary "$RUNNER_TEMP/hitchflow-update.md" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Deploy right away
+        if: steps.update.outputs.updated == 'true' && inputs.deploy
+        run: |
+          git push origin "HEAD:refs/heads/${{ github.event.repository.default_branch }}"
+          echo "Pushed Hitchflow ${{ steps.update.outputs.version }}: Cloudflare is deploying it." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open a pull request
+        if: steps.update.outputs.updated == 'true' && !inputs.deploy
+        env:
+          GH_TOKEN: ${{ secrets.HITCHFLOW_UPDATE_TOKEN || github.token }}
+          VERSION: ${{ steps.update.outputs.version }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          branch="hitchflow-update/$VERSION"
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            echo "The update to $VERSION is already waiting in the $branch branch." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git push origin "HEAD:refs/heads/$branch"
+          if gh pr create --base "$BASE" --head "$branch" \
+            --title "Update Hitchflow to $VERSION" --body-file "$RUNNER_TEMP/hitchflow-update.md"; then
+            echo "Opened a pull request for Hitchflow $VERSION." >> "$GITHUB_STEP_SUMMARY"
+          else
+            {
+              echo "The update is in the \`$branch\` branch, but GitHub didn't let this workflow open a pull request."
+              echo "Open one from that branch, or allow it under Settings → Actions → General → \"Allow GitHub Actions to create and approve pull requests\"."
+              echo
+              cat "$RUNNER_TEMP/hitchflow-update.md"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Nothing to do
+        if: steps.update.outputs.updated != 'true'
+        run: echo "This deployment is on the latest Hitchflow release." >> "$GITHUB_STEP_SUMMARY"
