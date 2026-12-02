@@ -64,7 +64,14 @@
 		pageExtra?: Snippet<[string]>;
 		/** Shown in an open thread (e.g. applying a suggestion to the CMS). */
 		threadExtra?: Snippet<[CanvasThread]>;
+		/**
+		 * Embed mode: this is the panel docked on the live site (the embed script's iframe), so
+		 * there is no frame here: the agent runs in the parent window.
+		 */
+		embed?: boolean;
+		mode?: Mode;
 	}
+	type Mode = 'browse' | 'comment' | 'edit';
 
 	let {
 		canvas,
@@ -85,7 +92,9 @@
 		update,
 		remove,
 		pageExtra,
-		threadExtra
+		threadExtra,
+		embed = false,
+		mode = $bindable('browse')
 	}: Props = $props();
 
 	const DEVICES = {
@@ -104,7 +113,6 @@
 	let path = $state(untrack(() => canvas.startPath.split('?')[0] || '/'));
 	let pageTitle = $state<string | null>(null);
 	let loading = $state(true);
-	let mode = $state<'browse' | 'comment' | 'edit'>('browse');
 	let device = $state<Device>('desktop');
 	let scope = $state<'page' | 'all'>('page');
 	let showResolved = $state(false);
@@ -154,8 +162,13 @@
 	const openCount = $derived(inRound.filter((t) => t.status !== 'resolved').length);
 	const labelSuggestions = $derived([...new Set(all.flatMap((t) => t.labels))].sort());
 
+	/** The window the agent runs in: the frame, or (embedded) the site around this panel. */
+	function peer() {
+		if (!embed) return frame?.contentWindow ?? null;
+		return window.parent === window ? null : window.parent;
+	}
 	function post(message: Record<string, unknown>) {
-		frame?.contentWindow?.postMessage({ ...message, source: 'hitchflow-app' }, '*');
+		peer()?.postMessage({ ...message, source: 'hitchflow-app' }, '*');
 	}
 
 	// Pins: only a number and status go into the frame (the site's own scripts can read them).
@@ -188,7 +201,8 @@
 	// Opening a thread from a link (the inbox): once, when the threads arrive.
 	let opened = false;
 	$effect(() => {
-		if (opened || !initialThread || !threads) return;
+		// Embedded, the page in view is known only once the agent says hello.
+		if (opened || !initialThread || !threads || (embed && loading)) return;
 		opened = true;
 		const thread = threads.find((t) => t.id === initialThread);
 		if (thread) {
@@ -222,7 +236,8 @@
 
 	onMount(() => {
 		const onMessage = (event: MessageEvent) => {
-			if (!frame || event.source !== frame.contentWindow) return;
+			const from = peer();
+			if (!from || event.source !== from) return;
 			const m = event.data as Record<string, unknown> | null;
 			if (!m || m.source !== 'hitchflow-agent' || typeof m.type !== 'string') return;
 			if (m.type === 'hello' && typeof m.path === 'string') {
@@ -294,16 +309,23 @@
 			}
 		};
 		addEventListener('message', onMessage);
+		// Embedded, the agent is already running: ask it to introduce itself.
+		if (embed) post({ type: 'ready' });
 		return () => {
 			removeEventListener('message', onMessage);
 			setPreview(null);
 		};
 	});
 
-	function navigate(to: string) {
+	function navigate(to: string, thread?: string) {
 		const target = to.startsWith('/') ? to : `/${to}`;
-		const url = base + target;
 		loading = true;
+		if (embed) {
+			// The site itself navigates (this panel reloads with it, opening the thread).
+			post({ type: 'navigate', path: target, ...(thread ? { thread } : {}) });
+			return;
+		}
+		const url = base + target;
 		// The frame may have moved away from `src` by itself: setting the same value again
 		// would be skipped, so navigate it directly.
 		if (src === url && frame) frame.src = url;
@@ -314,7 +336,7 @@
 		selectedId = thread.id;
 		if (thread.pagePath !== path) {
 			pendingFocus = thread.id;
-			navigate(thread.pagePath);
+			navigate(thread.pagePath, thread.id);
 		}
 	}
 
@@ -371,123 +393,140 @@
 	}
 </script>
 
-<div class="flex min-h-0 flex-1 flex-col lg:flex-row">
-	<!-- Canvas -->
-	<div class="flex min-h-[60svh] min-w-0 flex-1 flex-col border-b lg:border-e lg:border-b-0">
-		<div class="flex flex-wrap items-center gap-2 border-b p-2">
-			{#if canComment}
+{#snippet modes()}
+	{#if canComment}
+		<ToggleGroup.Root
+			type="single"
+			variant="outline"
+			size="sm"
+			value={mode}
+			onValueChange={(v: string) => {
+				if (v) mode = v as Mode;
+			}}
+			aria-label="Mode"
+		>
+			<ToggleGroup.Item value="browse" aria-label="Browse">
+				<Icon name="MousePointerClickIcon" /> Browse
+			</ToggleGroup.Item>
+			<ToggleGroup.Item value="comment" aria-label="Comment">
+				<Icon name="MessageSquareIcon" /> Comment
+			</ToggleGroup.Item>
+			<ToggleGroup.Item value="edit" aria-label="Edit text">
+				<Icon name="TypeIcon" /> Edit text
+			</ToggleGroup.Item>
+		</ToggleGroup.Root>
+	{/if}
+{/snippet}
+
+{#snippet modeHint()}
+	{#if mode === 'comment'}
+		<p class="border-b bg-primary/5 px-3 py-1.5 text-xs text-primary">
+			Click anything on the page to leave a comment there. Links don't open in comment mode.
+		</p>
+	{:else if mode === 'edit'}
+		<p class="border-b bg-primary/5 px-3 py-1.5 text-xs text-primary">
+			Click any text and type the change you'd like. Enter to finish, Esc to cancel. The page itself
+			doesn't change: your edit becomes a suggestion.
+		</p>
+	{/if}
+{/snippet}
+
+<div class={['flex min-h-0 flex-1 flex-col', !embed && 'lg:flex-row']}>
+	{#if !embed}
+		<!-- Canvas -->
+		<div class="flex min-h-[60svh] min-w-0 flex-1 flex-col border-b lg:border-e lg:border-b-0">
+			<div class="flex flex-wrap items-center gap-2 border-b p-2">
+				{@render modes()}
 				<ToggleGroup.Root
 					type="single"
 					variant="outline"
 					size="sm"
-					value={mode}
+					value={device}
 					onValueChange={(v: string) => {
-						if (v) mode = v as typeof mode;
+						if (v) device = v as Device;
 					}}
-					aria-label="Mode"
+					aria-label="Screen size"
 				>
-					<ToggleGroup.Item value="browse" aria-label="Browse">
-						<Icon name="MousePointerClickIcon" /> Browse
-					</ToggleGroup.Item>
-					<ToggleGroup.Item value="comment" aria-label="Comment">
-						<Icon name="MessageSquareIcon" /> Comment
-					</ToggleGroup.Item>
-					<ToggleGroup.Item value="edit" aria-label="Edit text">
-						<Icon name="TypeIcon" /> Edit text
-					</ToggleGroup.Item>
+					<Tooltip.Provider>
+						{#each Object.entries(DEVICES) as [key, d] (key)}
+							<Tooltip.Root>
+								<Tooltip.Trigger>
+									{#snippet child({ props })}
+										<ToggleGroup.Item {...props} value={key} aria-label={d.label}>
+											<Icon name={d.icon} />
+										</ToggleGroup.Item>
+									{/snippet}
+								</Tooltip.Trigger>
+								<Tooltip.Content>{d.label}{d.width ? ` (${d.width}px)` : ''}</Tooltip.Content>
+							</Tooltip.Root>
+						{/each}
+					</Tooltip.Provider>
 				</ToggleGroup.Root>
-			{/if}
-			<ToggleGroup.Root
-				type="single"
-				variant="outline"
-				size="sm"
-				value={device}
-				onValueChange={(v: string) => {
-					if (v) device = v as Device;
-				}}
-				aria-label="Screen size"
-			>
-				<Tooltip.Provider>
-					{#each Object.entries(DEVICES) as [key, d] (key)}
-						<Tooltip.Root>
-							<Tooltip.Trigger>
-								{#snippet child({ props })}
-									<ToggleGroup.Item {...props} value={key} aria-label={d.label}>
-										<Icon name={d.icon} />
-									</ToggleGroup.Item>
-								{/snippet}
-							</Tooltip.Trigger>
-							<Tooltip.Content>{d.label}{d.width ? ` (${d.width}px)` : ''}</Tooltip.Content>
-						</Tooltip.Root>
-					{/each}
-				</Tooltip.Provider>
-			</ToggleGroup.Root>
-			<form
-				class="flex min-w-48 flex-1 items-center gap-1"
-				onsubmit={(e) => {
-					e.preventDefault();
-					navigate(address.trim() || '/');
-				}}
-			>
-				<span class="hidden text-xs text-muted-foreground sm:inline">{host}</span>
-				<Input
-					class="h-8 font-mono text-xs"
-					bind:value={address}
-					aria-label="Page address"
-					spellcheck={false}
-				/>
-			</form>
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				aria-label="Reload"
-				onclick={() => navigate(address || '/')}
-			>
-				<Icon name="RefreshCwIcon" />
-			</Button>
-		</div>
-		{#if mode === 'comment'}
-			<p class="border-b bg-primary/5 px-3 py-1.5 text-xs text-primary">
-				Click anything on the page to leave a comment there. Links don't open in comment mode.
-			</p>
-		{:else if mode === 'edit'}
-			<p class="border-b bg-primary/5 px-3 py-1.5 text-xs text-primary">
-				Click any text and type the change you'd like. Enter to finish, Esc to cancel. The page
-				itself doesn't change: your edit becomes a suggestion.
-			</p>
-		{/if}
-		{@render pageExtra?.(path)}
-		<div class="relative flex min-h-0 flex-1 justify-center overflow-auto bg-muted/40">
-			<iframe
-				bind:this={frame}
-				{src}
-				title="Site under review"
-				sandbox="allow-scripts allow-popups"
-				referrerpolicy="no-referrer"
-				class="h-full min-h-[60svh] border-0 bg-white"
-				class:shadow-lg={device !== 'desktop'}
-				style:width={DEVICES[device].width ? `${DEVICES[device].width}px` : '100%'}
-				style:max-width="100%"
-				onload={() => {
-					// A page without the agent (an error page, an image) never says hello.
-					setTimeout(() => (loading = false), 1500);
-				}}
-			></iframe>
-			{#if loading}
-				<div class="pointer-events-none absolute inset-0 flex items-start justify-center p-8">
-					<div class="flex w-full max-w-3xl flex-col gap-4">
-						<Skeleton class="h-12 w-full" />
-						<Skeleton class="h-64 w-full" />
-						<Skeleton class="h-6 w-2/3" />
-						<Skeleton class="h-6 w-1/2" />
+				<form
+					class="flex min-w-48 flex-1 items-center gap-1"
+					onsubmit={(e) => {
+						e.preventDefault();
+						navigate(address.trim() || '/');
+					}}
+				>
+					<span class="hidden text-xs text-muted-foreground sm:inline">{host}</span>
+					<Input
+						class="h-8 font-mono text-xs"
+						bind:value={address}
+						aria-label="Page address"
+						spellcheck={false}
+					/>
+				</form>
+				<Button
+					variant="ghost"
+					size="icon-sm"
+					aria-label="Reload"
+					onclick={() => navigate(address || '/')}
+				>
+					<Icon name="RefreshCwIcon" />
+				</Button>
+			</div>
+			{@render modeHint()}
+			{@render pageExtra?.(path)}
+			<div class="relative flex min-h-0 flex-1 justify-center overflow-auto bg-muted/40">
+				<iframe
+					bind:this={frame}
+					{src}
+					title="Site under review"
+					sandbox="allow-scripts allow-popups"
+					referrerpolicy="no-referrer"
+					class="h-full min-h-[60svh] border-0 bg-white"
+					class:shadow-lg={device !== 'desktop'}
+					style:width={DEVICES[device].width ? `${DEVICES[device].width}px` : '100%'}
+					style:max-width="100%"
+					onload={() => {
+						// A page without the agent (an error page, an image) never says hello.
+						setTimeout(() => (loading = false), 1500);
+					}}
+				></iframe>
+				{#if loading}
+					<div class="pointer-events-none absolute inset-0 flex items-start justify-center p-8">
+						<div class="flex w-full max-w-3xl flex-col gap-4">
+							<Skeleton class="h-12 w-full" />
+							<Skeleton class="h-64 w-full" />
+							<Skeleton class="h-6 w-2/3" />
+							<Skeleton class="h-6 w-1/2" />
+						</div>
 					</div>
-				</div>
-			{/if}
+				{/if}
+			</div>
 		</div>
-	</div>
+	{/if}
 
 	<!-- Threads -->
-	<aside class="flex w-full shrink-0 flex-col lg:w-96" aria-label="Comments">
+	<aside
+		class={embed ? 'flex min-h-0 w-full flex-1 flex-col' : 'flex w-full shrink-0 flex-col lg:w-96'}
+		aria-label="Comments"
+	>
+		{#if embed && canComment}
+			<div class="flex items-center gap-2 border-b p-2">{@render modes()}</div>
+			{@render modeHint()}
+		{/if}
 		<div class="flex items-center gap-2 border-b p-2">
 			<ToggleGroup.Root
 				type="single"
