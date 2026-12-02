@@ -65,6 +65,18 @@
 		"phosphor": "CursorClickIcon",
 		"remixicon": "RiCursorLine"
 	},
+	"PackageCheckIcon": {
+		"tabler": "IconTruckDelivery",
+		"hugeicons": "PackageDeliveredIcon",
+		"phosphor": "TruckIcon",
+		"remixicon": "RiTruckLine"
+	},
+	"PackageIcon": {
+		"tabler": "IconPackage",
+		"hugeicons": "PackageIcon",
+		"phosphor": "PackageIcon",
+		"remixicon": "RiBox3Line"
+	},
 	"PauseIcon": {
 		"tabler": "IconPlayerPause",
 		"hugeicons": "PauseIcon",
@@ -88,6 +100,12 @@
 		"hugeicons": "QuoteDownIcon",
 		"phosphor": "QuotesIcon",
 		"remixicon": "RiDoubleQuotesL"
+	},
+	"ReceiptTextIcon": {
+		"tabler": "IconReceipt",
+		"hugeicons": "ReceiptTextIcon",
+		"phosphor": "ReceiptIcon",
+		"remixicon": "RiBillLine"
 	},
 	"Redo2Icon": {
 		"tabler": "IconArrowForwardUp",

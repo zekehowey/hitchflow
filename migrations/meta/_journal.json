@@ -148,6 +148,13 @@
       "when": 1796187889370,
       "tag": "0020_localization",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1796192032538,
+      "tag": "0021_ecommerce",
+      "breakpoints": true
     }
   ]
 }

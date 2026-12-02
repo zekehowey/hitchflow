@@ -3,6 +3,7 @@ import { command, query, getRequestEvent } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { siteLocales } from '#lib/server/locales.js';
+import { siteShop } from '#lib/server/ecommerce/webflow.js';
 import { clientForSite } from '#lib/server/webflow/access.js';
 import * as v from 'valibot';
 import { newId } from '#lib/server/crypto.js';
@@ -65,6 +66,15 @@ const PolicySchema = v.object({
 			)
 		]),
 		'all'
+	),
+	// Optional like `settings`: without it, the role keeps its preset's Ecommerce rights.
+	ecommerce: v.optional(
+		v.object({
+			products: v.picklist(['none', 'view', 'edit']),
+			stock: v.boolean(),
+			orders: v.picklist(['none', 'view', 'edit']),
+			refunds: v.boolean()
+		})
 	),
 	cms: v.object({ default: Rule, collections: v.record(Id, Rule) })
 });
@@ -151,7 +161,10 @@ export const getRole = query(v.object({ siteId: Id, roleId: Id }), async ({ site
 		policy: normalizePolicy(role.policy, role.base),
 		updatedAt: role.updatedAt.toISOString(),
 		collections,
-		locales: locales.map((l) => ({ tag: l.tag, displayName: l.displayName, primary: l.primary }))
+		locales: locales.map((l) => ({ tag: l.tag, displayName: l.displayName, primary: l.primary })),
+		// Whether the site has a shop, for the role's Ecommerce rights.
+		shop: !!(await siteShop(db(), site, () => clientForSite(site)).catch(() => site.shopCache))
+			?.enabled
 	};
 });
 
@@ -208,12 +221,20 @@ export const updateRole = command(
 		const where = and(eq(schema.roles.id, roleId), eq(schema.roles.siteId, siteId));
 		const role = await db().select().from(schema.roles).where(where).get();
 		if (!role) error(404, 'Role not found.');
+		// A tab opened before Ecommerce existed sends none: keep what the role had.
+		const stored = normalizePolicy(
+			{
+				...policy,
+				ecommerce: policy.ecommerce ?? normalizePolicy(role.policy, role.base).ecommerce
+			},
+			role.base
+		);
 		await db()
 			.update(schema.roles)
 			.set({
 				name,
 				description: description || null,
-				policy,
+				policy: stored,
 				updatedAt: new Date()
 			})
 			.where(where);

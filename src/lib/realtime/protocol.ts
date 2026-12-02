@@ -46,6 +46,8 @@ export const topics = {
 	assets: (siteId: string) => `site:${siteId}:assets`,
 	/** Forms and their submissions. */
 	forms: (siteId: string) => `site:${siteId}:forms`,
+	/** The shop: products, stock levels and orders (Webflow Ecommerce). */
+	shop: (siteId: string) => `site:${siteId}:shop`,
 	/** One person's notifications (published on the deployment hub). */
 	notifications: (userId: string) => `user:${userId}:notifications`,
 	/** A review project's threads (published to its `review:<id>` hub). */

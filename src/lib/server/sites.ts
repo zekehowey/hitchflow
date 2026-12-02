@@ -10,6 +10,8 @@ import { clientForToken } from './webflow/access';
 import { resolveSiteAccess } from './permissions';
 import type { WebflowRegion, WebflowSite } from './webflow/types';
 import type { SiteSummary } from '#lib/types.js';
+import type { SiteShop } from '#lib/ecommerce.js';
+import { seesShop, type Policy } from '#lib/permissions/policy.js';
 
 /** Scopes a token needs for each part of the app; shown when connecting a site. */
 export const SCOPE_GROUPS = [
@@ -26,7 +28,12 @@ export const SCOPE_GROUPS = [
 	{ scope: 'comments:read', unlocks: 'Webflow comment threads in the review inbox' },
 	{ scope: 'comments:write', unlocks: 'Replying to and resolving Webflow comments' },
 	{ scope: 'components:read', unlocks: 'Components inside rich text; components to translate' },
-	{ scope: 'components:write', unlocks: 'Translating components' }
+	{ scope: 'components:write', unlocks: 'Translating components' },
+	{ scope: 'ecommerce:read', unlocks: 'The shop’s products, stock and orders' },
+	{
+		scope: 'ecommerce:write',
+		unlocks: 'Editing products and stock; fulfilling and refunding orders'
+	}
 ] as const;
 
 export type { SiteSummary };
@@ -48,7 +55,8 @@ export async function sitesForUser(db: Db, user: SessionUser): Promise<SiteSumma
 		shortName: schema.sites.shortName,
 		previewUrl: schema.sites.previewUrl,
 		region: schema.sites.region,
-		localesCache: schema.sites.localesCache
+		localesCache: schema.sites.localesCache,
+		shopCache: schema.sites.shopCache
 	};
 	let rows;
 	if (isAdmin(user)) {
@@ -71,12 +79,13 @@ export async function sitesForUser(db: Db, user: SessionUser): Promise<SiteSumma
 			.orderBy(asc(schema.sites.name));
 	}
 	const out: SiteSummary[] = [];
-	for (const { localesCache, ...row } of rows) {
+	for (const { localesCache, shopCache, ...row } of rows) {
 		const access = await resolveSiteAccess(db, user, row.id);
 		if (!access) continue;
 		out.push({
 			...row,
 			languages: secondaryLocales(localesCache ?? []).length,
+			shop: shopSummary(shopCache, access.policy),
 			role: access.preset,
 			roleLabel: access.label,
 			can: {
@@ -90,6 +99,12 @@ export async function sitesForUser(db: Db, user: SessionUser): Promise<SiteSumma
 		});
 	}
 	return out;
+}
+
+/** What the sidebar shows of the shop: nothing without one, or without rights to any of it. */
+export function shopSummary(shop: SiteShop | null, policy: Policy): SiteSummary['shop'] {
+	if (!shop?.enabled || !seesShop(policy)) return null;
+	return { products: policy.ecommerce.products, orders: policy.ecommerce.orders };
 }
 
 export { clientForSite, clientForToken, gateFor } from './webflow/access';

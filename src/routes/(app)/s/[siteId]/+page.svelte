@@ -5,16 +5,30 @@
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import Icon from '#lib/components/icon.svelte';
 	import PageHeader from '#lib/components/app/page-header.svelte';
-	import { getSite } from '#lib/remote/app.remote.js';
+	import { getMySites, getSite } from '#lib/remote/app.remote.js';
 	import { errorMessage } from '#lib/errors.js';
 	import type { IconName } from '#lib/icons/names.js';
 
 	const site = $derived(getSite(page.params.siteId!));
 
+	// The overview reads the site's languages and shop afresh; when the sidebar's copy is
+	// older (a shop switched on in Webflow, say), bring it up to date.
+	const mySites = getMySites();
+	$effect(() => {
+		const fresh = site.current;
+		const listed = mySites.current?.find((s) => s.id === fresh?.id);
+		if (!fresh || !listed) return;
+		const same =
+			fresh.languages === listed.languages &&
+			JSON.stringify(fresh.shop ?? null) === JSON.stringify(listed.shop ?? null);
+		if (!same) void mySites.refresh();
+	});
+
 	type Module = { title: string; icon: IconName; description: string; href: string };
 	// The parts of the site this person can open, as in the sidebar.
 	const modules = $derived.by((): Module[] => {
 		const can = site.current?.can;
+		const shop = site.current?.shop;
 		if (!can) return [];
 		const all: (Module & { show: boolean })[] = [
 			{
@@ -51,6 +65,20 @@
 				description: 'Browse and export form submissions.',
 				href: 'forms',
 				show: can.modules.forms
+			},
+			{
+				title: 'Products',
+				icon: 'PackageIcon',
+				description: 'Product details, prices and stock for the site’s shop.',
+				href: 'products',
+				show: !!shop && shop.products !== 'none'
+			},
+			{
+				title: 'Orders',
+				icon: 'ReceiptTextIcon',
+				description: 'Track, fulfil and refund the shop’s orders.',
+				href: 'orders',
+				show: !!shop && shop.orders !== 'none'
 			},
 			{
 				title: 'Review',

@@ -12,6 +12,7 @@ import RiArrowUpDownLine from 'remixicon-svelte/icons/arrow-up-down-line';
 import RiArrowUpLine from 'remixicon-svelte/icons/arrow-up-line';
 import RiArrowUpSLine from 'remixicon-svelte/icons/arrow-up-s-line';
 import RiAttachmentLine from 'remixicon-svelte/icons/attachment-line';
+import RiBillLine from 'remixicon-svelte/icons/bill-line';
 import RiBold from 'remixicon-svelte/icons/bold';
 import RiBox3Line from 'remixicon-svelte/icons/box-3-line';
 import RiCalendarLine from 'remixicon-svelte/icons/calendar-line';
@@ -82,6 +83,7 @@ import RiTabletLine from 'remixicon-svelte/icons/tablet-line';
 import RiTimeLine from 'remixicon-svelte/icons/time-line';
 import RiToggleLine from 'remixicon-svelte/icons/toggle-line';
 import RiTranslate from 'remixicon-svelte/icons/translate';
+import RiTruckLine from 'remixicon-svelte/icons/truck-line';
 import RiUploadLine from 'remixicon-svelte/icons/upload-line';
 import RiUserLine from 'remixicon-svelte/icons/user-line';
 import RiVideoLine from 'remixicon-svelte/icons/video-line';
@@ -138,6 +140,8 @@ export default {
 	MoreHorizontalIcon: RiMoreLine,
 	MousePointerClickIcon: RiCursorLine,
 	OctagonXIcon: RiErrorWarningLine,
+	PackageCheckIcon: RiTruckLine,
+	PackageIcon: RiBox3Line,
 	PaletteIcon: RiPaletteLine,
 	PanelLeftIcon: RiSideBarLine,
 	PaperclipIcon: RiAttachmentLine,
@@ -147,6 +151,7 @@ export default {
 	PlayIcon: RiPlayLine,
 	PlusIcon: RiAddLine,
 	QuoteIcon: RiDoubleQuotesL,
+	ReceiptTextIcon: RiBillLine,
 	Redo2Icon: RiArrowGoForwardLine,
 	RefreshCwIcon: RiRefreshLine,
 	RotateCcwIcon: RiArrowGoBackLine,
