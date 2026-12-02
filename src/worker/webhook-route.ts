@@ -7,6 +7,33 @@ import { publish } from '../lib/server/realtime';
 import { topics } from '../lib/realtime/protocol';
 import { notify } from '../lib/server/notifications';
 import { siteUsers } from '../lib/server/site-users';
+import { orderMoney } from '../lib/ecommerce';
+
+/** An Ecommerce webhook body, or null for anything else. Only a hint: screens re-read Webflow. */
+function parseShopDelivery(body: string) {
+	let parsed: { triggerType?: unknown; payload?: Record<string, unknown> };
+	try {
+		parsed = JSON.parse(body) as typeof parsed;
+	} catch {
+		return null;
+	}
+	const kind = parsed.triggerType;
+	if (
+		kind !== 'ecomm_new_order' &&
+		kind !== 'ecomm_order_changed' &&
+		kind !== 'ecomm_inventory_changed'
+	) {
+		return null;
+	}
+	const p = parsed.payload ?? {};
+	const orderId =
+		typeof p.orderId === 'string' && /^[A-Za-z0-9-]{1,40}$/.test(p.orderId) ? p.orderId : null;
+	const info = p.customerInfo as { fullName?: unknown } | undefined;
+	const customer = typeof info?.fullName === 'string' ? info.fullName.slice(0, 120) : null;
+	const paid = p.customerPaid as Parameters<typeof orderMoney>[0];
+	const total = paid && typeof paid === 'object' ? orderMoney(paid).slice(0, 40) : null;
+	return { kind, orderId, customer, total: total === '—' ? null : total };
+}
 
 /**
  * POST /api/webhooks/webflow/<siteId>/<token>: a delivery from Webflow. Checked, then handed
@@ -42,6 +69,24 @@ export async function handleWebhook(request: Request, env: Env): Promise<Respons
 			href: `/s/${siteId}/forms/${form.formId}`,
 			origin: new URL(request.url).origin
 		});
+	}
+
+	// Shop events: open order and product screens refresh; new orders notify whoever sees them.
+	const shop = parseShopDelivery(body);
+	if (shop) {
+		await publish(`site:${siteId}`, [topics.shop(siteId)]);
+		if (shop.kind === 'ecomm_new_order' && shop.orderId) {
+			const people = await siteUsers(db, siteId, (policy) => policy.ecommerce.orders !== 'none');
+			await notify(db, {
+				userIds: people.map((p) => p.id),
+				kind: 'new_order',
+				siteId,
+				title: `New order #${shop.orderId} on ${site.name}`,
+				body: [shop.customer, shop.total].filter(Boolean).join(' · ') || null,
+				href: `/s/${siteId}/orders/${shop.orderId}`,
+				origin: new URL(request.url).origin
+			});
+		}
 	}
 
 	const change = parseDelivery(body);

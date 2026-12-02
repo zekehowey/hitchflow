@@ -15,6 +15,8 @@ export interface SiteSummary {
 	roleLabel: string;
 	/** Languages besides the primary (Webflow Localization), as last read; 0 without it. */
 	languages?: number;
+	/** The shop (Webflow Ecommerce), when the site has one and the person may see part of it. */
+	shop?: { products: 'none' | 'view' | 'edit'; orders: 'none' | 'view' | 'edit' } | null;
 	/** What the sidebar needs to know. */
 	can: {
 		people: boolean;

@@ -50,6 +50,8 @@ import MoonIcon from '@lucide/svelte/icons/moon';
 import MoreHorizontalIcon from '@lucide/svelte/icons/more-horizontal';
 import MousePointerClickIcon from '@lucide/svelte/icons/mouse-pointer-click';
 import OctagonXIcon from '@lucide/svelte/icons/octagon-x';
+import PackageCheckIcon from '@lucide/svelte/icons/package-check';
+import PackageIcon from '@lucide/svelte/icons/package';
 import PaletteIcon from '@lucide/svelte/icons/palette';
 import PanelLeftIcon from '@lucide/svelte/icons/panel-left';
 import PaperclipIcon from '@lucide/svelte/icons/paperclip';
@@ -59,6 +61,7 @@ import PhoneIcon from '@lucide/svelte/icons/phone';
 import PlayIcon from '@lucide/svelte/icons/play';
 import PlusIcon from '@lucide/svelte/icons/plus';
 import QuoteIcon from '@lucide/svelte/icons/quote';
+import ReceiptTextIcon from '@lucide/svelte/icons/receipt-text';
 import Redo2Icon from '@lucide/svelte/icons/redo-2';
 import RefreshCwIcon from '@lucide/svelte/icons/refresh-cw';
 import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
@@ -140,6 +143,8 @@ export default {
 	MoreHorizontalIcon: MoreHorizontalIcon,
 	MousePointerClickIcon: MousePointerClickIcon,
 	OctagonXIcon: OctagonXIcon,
+	PackageCheckIcon: PackageCheckIcon,
+	PackageIcon: PackageIcon,
 	PaletteIcon: PaletteIcon,
 	PanelLeftIcon: PanelLeftIcon,
 	PaperclipIcon: PaperclipIcon,
@@ -149,6 +154,7 @@ export default {
 	PlayIcon: PlayIcon,
 	PlusIcon: PlusIcon,
 	QuoteIcon: QuoteIcon,
+	ReceiptTextIcon: ReceiptTextIcon,
 	Redo2Icon: Redo2Icon,
 	RefreshCwIcon: RefreshCwIcon,
 	RotateCcwIcon: RotateCcwIcon,

@@ -22,6 +22,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { cmsOps, localizedItem, type MockCollection, type MockLocale } from './cms.ts';
 import { settingsOps } from './settings.ts';
+import { shopOps } from './shop.ts';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Schema = Record<string, unknown>;
@@ -122,6 +123,8 @@ export interface MockSite {
 	previewUrl?: string;
 	/** Localization; sites without it answer null, as Webflow does. */
 	locales?: { primary: MockLocale; secondary: MockLocale[] } | null;
+	/** Webflow Ecommerce; sites without it answer 409 ecommerce_not_enabled. */
+	shop?: { currency: string } | null;
 }
 
 export interface MockToken {
@@ -436,6 +439,7 @@ export function createMockWebflow(options: MockOptions = {}) {
 		json(status, { code, message, externalReference: null, details: [] }, headers);
 
 	const settings = settingsOps(json, error);
+	const shop = shopOps(json, error, options.sites ?? [], collections, notifyPayload, now);
 
 	const sampleResponse = (route: Route | undefined) => {
 		if (!route) return null;
@@ -1122,6 +1126,14 @@ export function createMockWebflow(options: MockOptions = {}) {
 		const storage = (await handleStorage(request, url)) ?? (await settings.storage(request, url));
 		if (storage) return storage;
 		// A visitor submitting a form on the published site (no token).
+		// Test helper, not Webflow: a visitor checks out (an order, a webhook, a notification).
+		const checkout = url.pathname.match(/^\/mock\/shop\/([^/]+)\/orders$/);
+		if (checkout && request.method === 'POST') {
+			const order = shop.placeOrder(decodeURIComponent(checkout[1]));
+			return order
+				? json(201, order)
+				: error(409, 'ecommerce_not_enabled', 'Ecommerce is not enabled for this site');
+		}
 		const visitor = url.pathname.match(/^\/site\/forms\/([^/]+)$/);
 		if (visitor && request.method === 'POST') {
 			const name = decodeURIComponent(visitor[1]);
@@ -1288,6 +1300,8 @@ export function createMockWebflow(options: MockOptions = {}) {
 				: error(404, 'resource_not_found', 'Site not found', rateHeaders);
 		}
 
+		const ecom = await shop.handle(request, url, route.template, params, grant, rateHeaders);
+		if (ecom) return ecom;
 		const cms = await handleCms(request, url, route.template, params, grant, rateHeaders);
 		if (cms) return cms;
 		const setting = await settings.handle(request, url, route.template, params, rateHeaders);
@@ -1303,6 +1317,7 @@ export function createMockWebflow(options: MockOptions = {}) {
 	return {
 		log,
 		sites,
+		shop,
 		collections,
 		assets,
 		webhooks,

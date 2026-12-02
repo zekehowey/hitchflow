@@ -43,6 +43,26 @@ export interface CollectionRule {
 export const MODULES = ['cms', 'assets', 'pages', 'forms', 'review'] as const;
 export type Module = (typeof MODULES)[number];
 
+/**
+ * Webflow Ecommerce. Products: see them (view) or change them, their prices and their variants
+ * (edit). Stock: change inventory levels. Orders hold customers' names and addresses: see them
+ * (view), or also add tracking and notes and mark them fulfilled (edit). Refunds: refund orders
+ * through Stripe or PayPal, which can't be undone.
+ */
+export interface EcommerceRights {
+	products: Access;
+	stock: boolean;
+	orders: Access;
+	refunds: boolean;
+}
+
+export const NO_ECOMMERCE: EcommerceRights = {
+	products: 'none',
+	stock: false,
+	orders: 'none',
+	refunds: false
+};
+
 export interface Policy {
 	modules: Record<Module, boolean>;
 	/** Add, remove and re-role people on the site. */
@@ -63,6 +83,7 @@ export interface Policy {
 	 * it is. Reading is not limited.
 	 */
 	locales: 'all' | string[];
+	ecommerce: EcommerceRights;
 	cms: { default: CollectionRule; collections: Record<string, CollectionRule> };
 }
 
@@ -125,6 +146,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				settings: true,
 				siteDomains: 'all',
 				locales: 'all',
+				ecommerce: { products: 'edit', stock: true, orders: 'edit', refunds: true },
 				cms: {
 					default: rule({
 						access: 'edit',
@@ -146,6 +168,8 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				settings: false,
 				siteDomains: 'all',
 				locales: 'all',
+				// Products are content; orders (customers' details) are for site managers.
+				ecommerce: { products: 'edit', stock: true, orders: 'none', refunds: false },
 				cms: {
 					default: rule({ access: 'edit', create: true, publish: true, archive: true }),
 					collections: {}
@@ -161,6 +185,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				settings: false,
 				siteDomains: 'all',
 				locales: 'all',
+				ecommerce: { ...NO_ECOMMERCE },
 				cms: {
 					default: rule({
 						access: 'edit',
@@ -181,6 +206,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				settings: false,
 				siteDomains: 'all',
 				locales: 'all',
+				ecommerce: { ...NO_ECOMMERCE },
 				cms: { default: rule({ access: 'view' }), collections: {} }
 			};
 		case 'viewer':
@@ -193,6 +219,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				settings: false,
 				siteDomains: 'all',
 				locales: 'all',
+				ecommerce: { ...NO_ECOMMERCE, products: 'view' },
 				cms: { default: rule({ access: 'view' }), collections: {} }
 			};
 	}
@@ -209,6 +236,7 @@ export function emptyPolicy(): Policy {
 		settings: false,
 		siteDomains: 'staging',
 		locales: [],
+		ecommerce: { ...NO_ECOMMERCE },
 		cms: { default: rule(), collections: {} }
 	};
 }
@@ -281,6 +309,12 @@ export function mergePolicies(policies: Policy[]): Policy {
 				acc.locales === 'all' || p.locales === 'all'
 					? 'all'
 					: [...new Set([...acc.locales, ...p.locales])],
+			ecommerce: {
+				products: most(ACCESS_ORDER, acc.ecommerce.products, p.ecommerce.products),
+				stock: acc.ecommerce.stock || p.ecommerce.stock,
+				orders: most(ACCESS_ORDER, acc.ecommerce.orders, p.ecommerce.orders),
+				refunds: acc.ecommerce.refunds || p.ecommerce.refunds
+			},
 			cms: { default: mergeRules(acc.cms.default, p.cms.default), collections }
 		};
 	}, emptyPolicy());
@@ -409,6 +443,8 @@ export function normalizePolicy(raw: unknown, base: Preset = 'viewer'): Policy {
 		locales: Array.isArray(p.locales)
 			? [...new Set(p.locales.filter((l): l is string => typeof l === 'string' && !!l))]
 			: fallback.locales,
+		// Roles saved before Ecommerce existed get their preset's rights.
+		ecommerce: normalizeEcommerce(p.ecommerce, fallback.ecommerce),
 		cms: {
 			default: def,
 			collections: Object.fromEntries(
@@ -464,3 +500,23 @@ export function mayApprove(
 	if (right !== 'edit' && !r[right]) return false;
 	return fieldSlugs.every((slug) => fieldMode(r, slug) === 'edit');
 }
+
+function normalizeEcommerce(raw: unknown, fallback: EcommerceRights): EcommerceRights {
+	if (!raw || typeof raw !== 'object') return fallback;
+	const e = raw as Partial<Record<keyof EcommerceRights, unknown>>;
+	const access = (x: unknown, d: Access): Access =>
+		x === 'none' || x === 'view' || x === 'edit' ? x : d;
+	const products = access(e.products, fallback.products);
+	const orders = access(e.orders, fallback.orders);
+	return {
+		products,
+		// Changing stock needs at least sight of the products; refunds need sight of the orders.
+		stock: products !== 'none' && (typeof e.stock === 'boolean' ? e.stock : fallback.stock),
+		orders,
+		refunds: orders !== 'none' && (typeof e.refunds === 'boolean' ? e.refunds : fallback.refunds)
+	};
+}
+
+/** Whether a policy shows the shop at all. */
+export const seesShop = (policy: Pick<Policy, 'ecommerce'>) =>
+	policy.ecommerce.products !== 'none' || policy.ecommerce.orders !== 'none';

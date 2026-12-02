@@ -49,6 +49,7 @@ import { MoonIcon } from '@hugeicons/core-free-icons';
 import { MoreHorizontalCircle01Icon } from '@hugeicons/core-free-icons';
 import { MultiplicationSignCircleIcon } from '@hugeicons/core-free-icons';
 import { NotificationIcon } from '@hugeicons/core-free-icons';
+import { PackageDeliveredIcon } from '@hugeicons/core-free-icons';
 import { PackageIcon } from '@hugeicons/core-free-icons';
 import { PaintBoardIcon } from '@hugeicons/core-free-icons';
 import { PauseIcon } from '@hugeicons/core-free-icons';
@@ -56,6 +57,7 @@ import { PlayIcon } from '@hugeicons/core-free-icons';
 import { PlusSignIcon } from '@hugeicons/core-free-icons';
 import { QuoteDownIcon } from '@hugeicons/core-free-icons';
 import { RadioButtonIcon } from '@hugeicons/core-free-icons';
+import { ReceiptTextIcon } from '@hugeicons/core-free-icons';
 import { RedoIcon } from '@hugeicons/core-free-icons';
 import { RefreshIcon } from '@hugeicons/core-free-icons';
 import { RotateLeft01Icon } from '@hugeicons/core-free-icons';
@@ -139,6 +141,8 @@ export default {
 	MoreHorizontalIcon: MoreHorizontalCircle01Icon,
 	MousePointerClickIcon: CursorPointer01Icon,
 	OctagonXIcon: MultiplicationSignCircleIcon,
+	PackageCheckIcon: PackageDeliveredIcon,
+	PackageIcon: PackageIcon,
 	PaletteIcon: PaintBoardIcon,
 	PanelLeftIcon: SidebarLeftIcon,
 	PaperclipIcon: AttachmentIcon,
@@ -148,6 +152,7 @@ export default {
 	PlayIcon: PlayIcon,
 	PlusIcon: PlusSignIcon,
 	QuoteIcon: QuoteDownIcon,
+	ReceiptTextIcon: ReceiptTextIcon,
 	Redo2Icon: RedoIcon,
 	RefreshCwIcon: RefreshIcon,
 	RotateCcwIcon: RotateLeft01Icon,

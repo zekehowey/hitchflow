@@ -16,6 +16,7 @@ import { publish } from '../lib/server/realtime';
 import { topics } from '../lib/realtime/protocol';
 import { refreshItems } from '../lib/server/cms/sync';
 import { secondaryLocales, siteLocales } from '../lib/server/locales';
+import { siteShop } from '../lib/server/ecommerce/webflow';
 import { recordRevision } from '../lib/server/cms/history';
 import type { ItemChange } from '../lib/server/webflow/webhooks';
 
@@ -122,6 +123,11 @@ export class SiteSyncWorkflow extends WorkflowEntrypoint<Env, SiteSyncParams> {
 				} catch {
 					return null;
 				}
+			});
+			// Whether the site has a shop (Webflow Ecommerce), for the sidebar. Never fails the sync.
+			await step.do('shop', async () => {
+				const s = await site();
+				await siteShop(db, s, () => clientForSite(s), { fresh: true }).catch(() => null);
 			});
 
 			// Step results are replayed after a restart, so this running total stays exact.

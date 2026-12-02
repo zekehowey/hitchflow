@@ -53,6 +53,7 @@ import IconMail from '@tabler/icons-svelte/icons/mail';
 import IconMessage from '@tabler/icons-svelte/icons/message';
 import IconMinus from '@tabler/icons-svelte/icons/minus';
 import IconMoon from '@tabler/icons-svelte/icons/moon';
+import IconPackage from '@tabler/icons-svelte/icons/package';
 import IconPalette from '@tabler/icons-svelte/icons/palette';
 import IconPaperclip from '@tabler/icons-svelte/icons/paperclip';
 import IconPencil from '@tabler/icons-svelte/icons/pencil';
@@ -62,6 +63,7 @@ import IconPlayerPause from '@tabler/icons-svelte/icons/player-pause';
 import IconPlayerPlay from '@tabler/icons-svelte/icons/player-play';
 import IconPlus from '@tabler/icons-svelte/icons/plus';
 import IconQuote from '@tabler/icons-svelte/icons/quote';
+import IconReceipt from '@tabler/icons-svelte/icons/receipt';
 import IconRefresh from '@tabler/icons-svelte/icons/refresh';
 import IconRotate from '@tabler/icons-svelte/icons/rotate';
 import IconSearch from '@tabler/icons-svelte/icons/search';
@@ -77,6 +79,7 @@ import IconSuperscript from '@tabler/icons-svelte/icons/superscript';
 import IconTable from '@tabler/icons-svelte/icons/table';
 import IconToggleLeft from '@tabler/icons-svelte/icons/toggle-left';
 import IconTrash from '@tabler/icons-svelte/icons/trash';
+import IconTruckDelivery from '@tabler/icons-svelte/icons/truck-delivery';
 import IconTypography from '@tabler/icons-svelte/icons/typography';
 import IconUnlink from '@tabler/icons-svelte/icons/unlink';
 import IconUpload from '@tabler/icons-svelte/icons/upload';
@@ -139,6 +142,8 @@ export default {
 	MoreHorizontalIcon: IconDots,
 	MousePointerClickIcon: IconClick,
 	OctagonXIcon: IconAlertOctagon,
+	PackageCheckIcon: IconTruckDelivery,
+	PackageIcon: IconPackage,
 	PaletteIcon: IconPalette,
 	PanelLeftIcon: IconLayoutSidebar,
 	PaperclipIcon: IconPaperclip,
@@ -148,6 +153,7 @@ export default {
 	PlayIcon: IconPlayerPlay,
 	PlusIcon: IconPlus,
 	QuoteIcon: IconQuote,
+	ReceiptTextIcon: IconReceipt,
 	Redo2Icon: IconArrowForwardUp,
 	RefreshCwIcon: IconRefresh,
 	RotateCcwIcon: IconRotate,

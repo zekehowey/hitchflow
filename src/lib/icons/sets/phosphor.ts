@@ -49,6 +49,7 @@ import MagnifyingGlassIcon from 'phosphor-svelte/lib/MagnifyingGlass';
 import MinusIcon from 'phosphor-svelte/lib/Minus';
 import MonitorIcon from 'phosphor-svelte/lib/Monitor';
 import MoonIcon from 'phosphor-svelte/lib/Moon';
+import PackageIcon from 'phosphor-svelte/lib/Package';
 import PaletteIcon from 'phosphor-svelte/lib/Palette';
 import PaperPlaneTiltIcon from 'phosphor-svelte/lib/PaperPlaneTilt';
 import PaperclipIcon from 'phosphor-svelte/lib/Paperclip';
@@ -59,6 +60,7 @@ import PlayIcon from 'phosphor-svelte/lib/Play';
 import PlusIcon from 'phosphor-svelte/lib/Plus';
 import QuotesIcon from 'phosphor-svelte/lib/Quotes';
 import RadioButtonIcon from 'phosphor-svelte/lib/RadioButton';
+import ReceiptIcon from 'phosphor-svelte/lib/Receipt';
 import ShieldIcon from 'phosphor-svelte/lib/Shield';
 import ShuffleIcon from 'phosphor-svelte/lib/Shuffle';
 import SidebarIcon from 'phosphor-svelte/lib/Sidebar';
@@ -78,6 +80,7 @@ import ToggleLeftIcon from 'phosphor-svelte/lib/ToggleLeft';
 import TranslateIcon from 'phosphor-svelte/lib/Translate';
 import TrashIcon from 'phosphor-svelte/lib/Trash';
 import TrayIcon from 'phosphor-svelte/lib/Tray';
+import TruckIcon from 'phosphor-svelte/lib/Truck';
 import UploadIcon from 'phosphor-svelte/lib/Upload';
 import UserIcon from 'phosphor-svelte/lib/User';
 import UsersIcon from 'phosphor-svelte/lib/Users';
@@ -139,6 +142,8 @@ export default {
 	MoreHorizontalIcon: DotsThreeOutlineIcon,
 	MousePointerClickIcon: CursorClickIcon,
 	OctagonXIcon: XCircleIcon,
+	PackageCheckIcon: TruckIcon,
+	PackageIcon: PackageIcon,
 	PaletteIcon: PaletteIcon,
 	PanelLeftIcon: SidebarIcon,
 	PaperclipIcon: PaperclipIcon,
@@ -148,6 +153,7 @@ export default {
 	PlayIcon: PlayIcon,
 	PlusIcon: PlusIcon,
 	QuoteIcon: QuotesIcon,
+	ReceiptTextIcon: ReceiptIcon,
 	Redo2Icon: ArrowUUpRightIcon,
 	RefreshCwIcon: ArrowClockwiseIcon,
 	RotateCcwIcon: ArrowCounterClockwiseIcon,
