@@ -22,6 +22,7 @@ import RiCircleLine from 'remixicon-svelte/icons/circle-line';
 import RiCloseCircleLine from 'remixicon-svelte/icons/close-circle-line';
 import RiCloseLine from 'remixicon-svelte/icons/close-line';
 import RiComputerLine from 'remixicon-svelte/icons/computer-line';
+import RiCursorLine from 'remixicon-svelte/icons/cursor-line';
 import RiDashboardLine from 'remixicon-svelte/icons/dashboard-line';
 import RiDatabase2Line from 'remixicon-svelte/icons/database-2-line';
 import RiDeleteBinLine from 'remixicon-svelte/icons/delete-bin-line';
@@ -53,8 +54,10 @@ import RiMailLine from 'remixicon-svelte/icons/mail-line';
 import RiMoonLine from 'remixicon-svelte/icons/moon-line';
 import RiMoreLine from 'remixicon-svelte/icons/more-line';
 import RiPaletteLine from 'remixicon-svelte/icons/palette-line';
+import RiPauseLine from 'remixicon-svelte/icons/pause-line';
 import RiPencilLine from 'remixicon-svelte/icons/pencil-line';
 import RiPhoneLine from 'remixicon-svelte/icons/phone-line';
+import RiPlayLine from 'remixicon-svelte/icons/play-line';
 import RiRadioButtonLine from 'remixicon-svelte/icons/radio-button-line';
 import RiRefreshLine from 'remixicon-svelte/icons/refresh-line';
 import RiSaveLine from 'remixicon-svelte/icons/save-line';
@@ -64,12 +67,14 @@ import RiSettingsLine from 'remixicon-svelte/icons/settings-line';
 import RiShieldLine from 'remixicon-svelte/icons/shield-line';
 import RiShuffleLine from 'remixicon-svelte/icons/shuffle-line';
 import RiSideBarLine from 'remixicon-svelte/icons/side-bar-line';
+import RiSmartphoneLine from 'remixicon-svelte/icons/smartphone-line';
 import RiSparklingLine from 'remixicon-svelte/icons/sparkling-line';
 import RiStackLine from 'remixicon-svelte/icons/stack-line';
 import RiSubscript from 'remixicon-svelte/icons/subscript';
 import RiSubtractLine from 'remixicon-svelte/icons/subtract-line';
 import RiSunLine from 'remixicon-svelte/icons/sun-line';
 import RiSuperscript from 'remixicon-svelte/icons/superscript';
+import RiTabletLine from 'remixicon-svelte/icons/tablet-line';
 import RiTimeLine from 'remixicon-svelte/icons/time-line';
 import RiToggleLine from 'remixicon-svelte/icons/toggle-line';
 import RiUploadLine from 'remixicon-svelte/icons/upload-line';
@@ -123,12 +128,15 @@ export default {
 	MonitorIcon: RiComputerLine,
 	MoonIcon: RiMoonLine,
 	MoreHorizontalIcon: RiMoreLine,
+	MousePointerClickIcon: RiCursorLine,
 	OctagonXIcon: RiErrorWarningLine,
 	PaletteIcon: RiPaletteLine,
 	PanelLeftIcon: RiSideBarLine,
 	PaperclipIcon: RiAttachmentLine,
+	PauseIcon: RiPauseLine,
 	PencilIcon: RiPencilLine,
 	PhoneIcon: RiPhoneLine,
+	PlayIcon: RiPlayLine,
 	PlusIcon: RiAddLine,
 	QuoteIcon: RiDoubleQuotesL,
 	Redo2Icon: RiArrowGoForwardLine,
@@ -140,10 +148,12 @@ export default {
 	SettingsIcon: RiSettingsLine,
 	ShieldIcon: RiShieldLine,
 	ShuffleIcon: RiShuffleLine,
+	SmartphoneIcon: RiSmartphoneLine,
 	SparklesIcon: RiSparklingLine,
 	SubscriptIcon: RiSubscript,
 	SunIcon: RiSunLine,
 	SuperscriptIcon: RiSuperscript,
+	TabletIcon: RiTabletLine,
 	ToggleLeftIcon: RiToggleLine,
 	Trash2Icon: RiDeleteBinLine,
 	TriangleAlertIcon: RiCloseCircleLine,

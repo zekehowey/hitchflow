@@ -45,12 +45,15 @@ import MinusIcon from '@lucide/svelte/icons/minus';
 import MonitorIcon from '@lucide/svelte/icons/monitor';
 import MoonIcon from '@lucide/svelte/icons/moon';
 import MoreHorizontalIcon from '@lucide/svelte/icons/more-horizontal';
+import MousePointerClickIcon from '@lucide/svelte/icons/mouse-pointer-click';
 import OctagonXIcon from '@lucide/svelte/icons/octagon-x';
 import PaletteIcon from '@lucide/svelte/icons/palette';
 import PanelLeftIcon from '@lucide/svelte/icons/panel-left';
 import PaperclipIcon from '@lucide/svelte/icons/paperclip';
+import PauseIcon from '@lucide/svelte/icons/pause';
 import PencilIcon from '@lucide/svelte/icons/pencil';
 import PhoneIcon from '@lucide/svelte/icons/phone';
+import PlayIcon from '@lucide/svelte/icons/play';
 import PlusIcon from '@lucide/svelte/icons/plus';
 import QuoteIcon from '@lucide/svelte/icons/quote';
 import Redo2Icon from '@lucide/svelte/icons/redo-2';
@@ -62,10 +65,12 @@ import SendIcon from '@lucide/svelte/icons/send';
 import SettingsIcon from '@lucide/svelte/icons/settings';
 import ShieldIcon from '@lucide/svelte/icons/shield';
 import ShuffleIcon from '@lucide/svelte/icons/shuffle';
+import SmartphoneIcon from '@lucide/svelte/icons/smartphone';
 import SparklesIcon from '@lucide/svelte/icons/sparkles';
 import SubscriptIcon from '@lucide/svelte/icons/subscript';
 import SunIcon from '@lucide/svelte/icons/sun';
 import SuperscriptIcon from '@lucide/svelte/icons/superscript';
+import TabletIcon from '@lucide/svelte/icons/tablet';
 import ToggleLeftIcon from '@lucide/svelte/icons/toggle-left';
 import Trash2Icon from '@lucide/svelte/icons/trash-2';
 import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
@@ -125,12 +130,15 @@ export default {
 	MonitorIcon: MonitorIcon,
 	MoonIcon: MoonIcon,
 	MoreHorizontalIcon: MoreHorizontalIcon,
+	MousePointerClickIcon: MousePointerClickIcon,
 	OctagonXIcon: OctagonXIcon,
 	PaletteIcon: PaletteIcon,
 	PanelLeftIcon: PanelLeftIcon,
 	PaperclipIcon: PaperclipIcon,
+	PauseIcon: PauseIcon,
 	PencilIcon: PencilIcon,
 	PhoneIcon: PhoneIcon,
+	PlayIcon: PlayIcon,
 	PlusIcon: PlusIcon,
 	QuoteIcon: QuoteIcon,
 	Redo2Icon: Redo2Icon,
@@ -142,10 +150,12 @@ export default {
 	SettingsIcon: SettingsIcon,
 	ShieldIcon: ShieldIcon,
 	ShuffleIcon: ShuffleIcon,
+	SmartphoneIcon: SmartphoneIcon,
 	SparklesIcon: SparklesIcon,
 	SubscriptIcon: SubscriptIcon,
 	SunIcon: SunIcon,
 	SuperscriptIcon: SuperscriptIcon,
+	TabletIcon: TabletIcon,
 	ToggleLeftIcon: ToggleLeftIcon,
 	Trash2Icon: Trash2Icon,
 	TriangleAlertIcon: TriangleAlertIcon,

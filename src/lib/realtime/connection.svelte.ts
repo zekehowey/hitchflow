@@ -32,10 +32,13 @@ export class RealtimeConnection {
 	#focus: string | null = null;
 	readonly scope: Scope;
 	#onAccessChanged: () => void;
+	#params: Record<string, string>;
 
-	constructor(scope: Scope, onAccessChanged: () => void) {
+	/** `params` are extra query parameters, e.g. a review guest's canvas token and name. */
+	constructor(scope: Scope, onAccessChanged: () => void, params: Record<string, string> = {}) {
 		this.scope = scope;
 		this.#onAccessChanged = onAccessChanged;
+		this.#params = params;
 		this.#connect();
 	}
 
@@ -45,6 +48,7 @@ export class RealtimeConnection {
 		const url = new URL('/api/realtime', location.href);
 		url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
 		url.searchParams.set('scope', this.scope);
+		for (const [key, value] of Object.entries(this.#params)) url.searchParams.set(key, value);
 		const socket = new WebSocket(url);
 		this.#socket = socket;
 

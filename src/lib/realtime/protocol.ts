@@ -5,7 +5,7 @@
 // changed; the browser re-fetches those with remote functions, so every read still goes
 // through the same permission checks.
 
-export type Scope = 'deployment' | `site:${string}`;
+export type Scope = 'deployment' | `site:${string}` | `review:${string}`;
 
 export interface PresenceEntry {
 	userId: string;
@@ -40,6 +40,8 @@ export const topics = {
 	roles: (siteId: string) => `site:${siteId}:roles`,
 	approvals: (siteId: string) => `site:${siteId}:approvals`,
 	publishing: (siteId: string) => `site:${siteId}:publishing`,
+	/** A review project's threads (published to its `review:<id>` hub). */
+	reviewThreads: (projectId: string) => `review:${projectId}:threads`,
 	groups: 'groups',
 	/** The site's collections, their item counts and the sync status. */
 	cms: (siteId: string) => `site:${siteId}:cms`,
