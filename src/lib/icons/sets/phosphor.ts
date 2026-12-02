@@ -16,6 +16,7 @@ import CaretLeftIcon from 'phosphor-svelte/lib/CaretLeft';
 import CaretRightIcon from 'phosphor-svelte/lib/CaretRight';
 import CaretUpDownIcon from 'phosphor-svelte/lib/CaretUpDown';
 import CaretUpIcon from 'phosphor-svelte/lib/CaretUp';
+import ChartLineIcon from 'phosphor-svelte/lib/ChartLine';
 import ChatCircleIcon from 'phosphor-svelte/lib/ChatCircle';
 import CheckCircleIcon from 'phosphor-svelte/lib/CheckCircle';
 import CheckIcon from 'phosphor-svelte/lib/Check';
@@ -33,6 +34,7 @@ import EnvelopeIcon from 'phosphor-svelte/lib/Envelope';
 import EyeIcon from 'phosphor-svelte/lib/Eye';
 import EyeSlashIcon from 'phosphor-svelte/lib/EyeSlash';
 import FileTextIcon from 'phosphor-svelte/lib/FileText';
+import FlaskIcon from 'phosphor-svelte/lib/Flask';
 import FloppyDiskIcon from 'phosphor-svelte/lib/FloppyDisk';
 import GearIcon from 'phosphor-svelte/lib/Gear';
 import GlobeIcon from 'phosphor-svelte/lib/Globe';
@@ -40,6 +42,7 @@ import HashIcon from 'phosphor-svelte/lib/Hash';
 import ImageIcon from 'phosphor-svelte/lib/Image';
 import InfoIcon from 'phosphor-svelte/lib/Info';
 import KeyIcon from 'phosphor-svelte/lib/Key';
+import LightbulbIcon from 'phosphor-svelte/lib/Lightbulb';
 import LinkBreakIcon from 'phosphor-svelte/lib/LinkBreak';
 import LinkIcon from 'phosphor-svelte/lib/Link';
 import ListIcon from 'phosphor-svelte/lib/List';
@@ -80,6 +83,9 @@ import ToggleLeftIcon from 'phosphor-svelte/lib/ToggleLeft';
 import TranslateIcon from 'phosphor-svelte/lib/Translate';
 import TrashIcon from 'phosphor-svelte/lib/Trash';
 import TrayIcon from 'phosphor-svelte/lib/Tray';
+import TrendDownIcon from 'phosphor-svelte/lib/TrendDown';
+import TrendUpIcon from 'phosphor-svelte/lib/TrendUp';
+import TrophyIcon from 'phosphor-svelte/lib/Trophy';
 import TruckIcon from 'phosphor-svelte/lib/Truck';
 import UploadIcon from 'phosphor-svelte/lib/Upload';
 import UserIcon from 'phosphor-svelte/lib/User';
@@ -101,6 +107,7 @@ export default {
 	BoldIcon: TextBIcon,
 	BoxIcon: CubeIcon,
 	CalendarIcon: CalendarBlankIcon,
+	ChartLineIcon: ChartLineIcon,
 	CheckIcon: CheckIcon,
 	ChevronDownIcon: CaretDownIcon,
 	ChevronLeftIcon: CaretLeftIcon,
@@ -118,6 +125,7 @@ export default {
 	EyeIcon: EyeIcon,
 	EyeOffIcon: EyeSlashIcon,
 	FileTextIcon: FileTextIcon,
+	FlaskConicalIcon: FlaskIcon,
 	GlobeIcon: GlobeIcon,
 	HashIcon: HashIcon,
 	ImageIcon: ImageIcon,
@@ -128,6 +136,7 @@ export default {
 	LanguagesIcon: TranslateIcon,
 	LayersIcon: StackIcon,
 	LayoutDashboardIcon: SquaresFourIcon,
+	LightbulbIcon: LightbulbIcon,
 	LinkIcon: LinkIcon,
 	ListIcon: ListIcon,
 	ListOrderedIcon: ListNumbersIcon,
@@ -172,7 +181,10 @@ export default {
 	TabletIcon: DeviceTabletIcon,
 	ToggleLeftIcon: ToggleLeftIcon,
 	Trash2Icon: TrashIcon,
+	TrendingDownIcon: TrendDownIcon,
+	TrendingUpIcon: TrendUpIcon,
 	TriangleAlertIcon: WarningIcon,
+	TrophyIcon: TrophyIcon,
 	TypeIcon: TextAaIcon,
 	Undo2Icon: ArrowUUpLeftIcon,
 	UnlinkIcon: LinkBreakIcon,

@@ -17,6 +17,7 @@ import { topics } from '../lib/realtime/protocol';
 import { refreshItems } from '../lib/server/cms/sync';
 import { secondaryLocales, siteLocales } from '../lib/server/locales';
 import { siteShop } from '../lib/server/ecommerce/webflow';
+import { siteAnalytics } from '../lib/server/analytics/webflow';
 import { recordRevision } from '../lib/server/cms/history';
 import type { ItemChange } from '../lib/server/webflow/webhooks';
 
@@ -128,6 +129,11 @@ export class SiteSyncWorkflow extends WorkflowEntrypoint<Env, SiteSyncParams> {
 			await step.do('shop', async () => {
 				const s = await site();
 				await siteShop(db, s, () => clientForSite(s), { fresh: true }).catch(() => null);
+			});
+			// Which analytics products it has (Analyze, AEO, Optimize). Never fails the sync.
+			await step.do('analytics', async () => {
+				const s = await site();
+				await siteAnalytics(db, s, () => clientForSite(s), { fresh: true }).catch(() => null);
 			});
 
 			// Step results are replayed after a restart, so this running total stays exact.

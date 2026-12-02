@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import type { CmsField } from '../../cms/types';
 import type { SiteLocale } from '../../locales';
 import type { SiteShop } from '../../ecommerce';
+import type { SiteAnalytics } from '../../analytics';
 import type { Policy, Preset } from '../../permissions/policy';
 import {
 	index,
@@ -109,6 +110,9 @@ export const sites = sqliteTable(
 		/** Whether the site has Webflow Ecommerce, and its currency, cached. Null until read. */
 		shopCache: text('shop_cache', { mode: 'json' }).$type<SiteShop>(),
 		shopAt: integer('shop_at', { mode: 'timestamp_ms' }),
+		/** Which of Webflow's analytics products (Analyze, AEO, Optimize) the site has, cached. */
+		analyticsCache: text('analytics_cache', { mode: 'json' }).$type<SiteAnalytics>(),
+		analyticsAt: integer('analytics_at', { mode: 'timestamp_ms' }),
 		/** When the asset mirror was last refreshed from Webflow. */
 		assetsSyncedAt: integer('assets_synced_at', { mode: 'timestamp_ms' }),
 		/** When forms and their submissions were last copied from Webflow. */
@@ -342,6 +346,23 @@ export const syncState = sqliteTable('sync_state', {
 	collectionsDone: integer('collections_done').notNull().default(0),
 	itemsCopied: integer('items_copied').notNull().default(0)
 });
+
+/**
+ * Webflow analytics reports, kept for a few minutes: Webflow answers one analytics request per
+ * token at a time, and the numbers change slowly. `key` is a hash of the request.
+ */
+export const reportCache = sqliteTable(
+	'report_cache',
+	{
+		siteId: text('site_id')
+			.notNull()
+			.references(() => sites.id, { onDelete: 'cascade' }),
+		key: text('key').notNull(),
+		data: text('data', { mode: 'json' }).notNull(),
+		fetchedAt: integer('fetched_at', { mode: 'timestamp_ms' }).notNull()
+	},
+	(t) => [primaryKey({ columns: [t.siteId, t.key] }), index('report_cache_fetched').on(t.fetchedAt)]
+);
 
 /** Webhooks Hitchflow registered with Webflow for a site (so they can be removed again). */
 export const webhooks = sqliteTable(

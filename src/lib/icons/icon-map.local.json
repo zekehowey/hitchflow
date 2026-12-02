@@ -11,11 +11,23 @@
 		"phosphor": "ArrowsDownUpIcon",
 		"remixicon": "RiArrowUpDownLine"
 	},
+	"BotIcon": {
+		"tabler": "IconRobot",
+		"hugeicons": "BotIcon",
+		"phosphor": "RobotIcon",
+		"remixicon": "RiRobot2Line"
+	},
 	"BoxIcon": {
 		"tabler": "IconBox",
 		"hugeicons": "PackageIcon",
 		"phosphor": "CubeIcon",
 		"remixicon": "RiBox3Line"
+	},
+	"ChartLineIcon": {
+		"tabler": "IconChartLine",
+		"hugeicons": "ChartLineData01Icon",
+		"phosphor": "ChartLineIcon",
+		"remixicon": "RiLineChartLine"
 	},
 	"CircleDotIcon": {
 		"tabler": "IconCircleDot",
@@ -28,6 +40,12 @@
 		"hugeicons": "DatabaseIcon",
 		"phosphor": "DatabaseIcon",
 		"remixicon": "RiDatabase2Line"
+	},
+	"FlaskConicalIcon": {
+		"tabler": "IconFlask",
+		"hugeicons": "TestTube01Icon",
+		"phosphor": "FlaskIcon",
+		"remixicon": "RiFlaskLine"
 	},
 	"GripVerticalIcon": {
 		"tabler": "IconGripVertical",
@@ -52,6 +70,12 @@
 		"hugeicons": "Layers01Icon",
 		"phosphor": "StackIcon",
 		"remixicon": "RiStackLine"
+	},
+	"LightbulbIcon": {
+		"tabler": "IconBulb",
+		"hugeicons": "Idea01Icon",
+		"phosphor": "LightbulbIcon",
+		"remixicon": "RiLightbulbLine"
 	},
 	"ListOrderedIcon": {
 		"tabler": "IconListNumbers",
@@ -154,6 +178,24 @@
 		"hugeicons": "ToggleOffIcon",
 		"phosphor": "ToggleLeftIcon",
 		"remixicon": "RiToggleLine"
+	},
+	"TrendingDownIcon": {
+		"tabler": "IconTrendingDown",
+		"hugeicons": "ChartDecreaseIcon",
+		"phosphor": "TrendDownIcon",
+		"remixicon": "RiArrowRightDownLine"
+	},
+	"TrendingUpIcon": {
+		"tabler": "IconTrendingUp",
+		"hugeicons": "ChartIncreaseIcon",
+		"phosphor": "TrendUpIcon",
+		"remixicon": "RiArrowRightUpLine"
+	},
+	"TrophyIcon": {
+		"tabler": "IconTrophy",
+		"hugeicons": "ChampionIcon",
+		"phosphor": "TrophyIcon",
+		"remixicon": "RiTrophyLine"
 	},
 	"TypeIcon": {
 		"tabler": "IconTypography",

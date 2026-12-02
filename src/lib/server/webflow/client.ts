@@ -55,7 +55,11 @@ export interface ClientOptions {
 }
 
 export interface RequestOptions {
-	query?: Record<string, string | number | boolean | undefined | null>;
+	/** Arrays repeat the key (`status=live&status=draft`), as Webflow's list filters expect. */
+	query?: Record<
+		string,
+		string | number | boolean | undefined | null | readonly (string | number)[]
+	>;
 	/** Call Webflow's beta API (same paths, under /beta instead of /v2). */
 	beta?: boolean;
 	body?: unknown;
@@ -108,7 +112,8 @@ export function createWebflowClient(options: ClientOptions) {
 		const priority = req.priority ?? 'interactive';
 		const url = new URL((req.beta ? base.replace(/\/v2$/, '/beta') : base) + path);
 		for (const [k, v] of Object.entries(req.query ?? {})) {
-			if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
+			if (Array.isArray(v)) for (const each of v) url.searchParams.append(k, String(each));
+			else if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
 		}
 
 		for (let attempt = 0; ; attempt++) {
