@@ -114,9 +114,10 @@ export async function signWebhook(secret: string, timestamp: string, body: strin
 }
 
 /**
- * Checks a delivery. The URL secret must match. If the delivery is signed, the signature must
- * match one of the site's webhook secrets and be under five minutes old; unsigned deliveries
- * (webhooks added by hand) are accepted on the URL secret alone.
+ * Checks a delivery. The URL secret must match. A signed delivery must be under five minutes old
+ * and, when the site's webhooks have signing secrets, match one of them. An unsigned delivery
+ * (from a webhook added by hand) is accepted on the URL secret alone, but once any webhook has a
+ * secret it is only `trusted` as a hint to re-read Webflow, never for the data it carries.
  */
 export async function verifyDelivery(
 	db: Db,
@@ -125,24 +126,25 @@ export async function verifyDelivery(
 	body: string,
 	headers: Headers,
 	now = Date.now()
-): Promise<schema.Site | null> {
+): Promise<{ site: schema.Site; trusted: boolean } | null> {
 	const site = await db.select().from(schema.sites).where(eq(schema.sites.id, siteId)).get();
 	if (!site?.hookTokenHash || !(await safeEqual(await sha256(token), site.hookTokenHash)))
 		return null;
-	const signature = headers.get('x-webflow-signature');
-	const timestamp = headers.get('x-webflow-timestamp');
-	if (!signature) return site;
-	if (!timestamp || Math.abs(now - Number(timestamp)) > 5 * 60 * 1000) return null;
 	const hooks = await db
 		.select({ secret: schema.webhooks.secretCiphertext })
 		.from(schema.webhooks)
 		.where(and(eq(schema.webhooks.siteId, siteId)));
 	const secrets = hooks.map((h) => h.secret).filter((s): s is string => !!s);
-	if (!secrets.length) return site;
+	const signature = headers.get('x-webflow-signature');
+	const timestamp = headers.get('x-webflow-timestamp');
+	if (!signature) return { site, trusted: secrets.length === 0 };
+	const at = Number(timestamp);
+	if (!timestamp || !Number.isFinite(at) || Math.abs(now - at) > 5 * 60 * 1000) return null;
+	if (!secrets.length) return { site, trusted: true };
 	const key = await webflowTokenKey();
 	for (const encrypted of secrets) {
 		const expected = await signWebhook(await decryptString(key, encrypted), timestamp, body);
-		if (await safeEqual(expected, signature)) return site;
+		if (await safeEqual(expected, signature)) return { site, trusted: true };
 	}
 	return null;
 }

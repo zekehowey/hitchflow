@@ -3,6 +3,7 @@ import { drizzle } from 'drizzle-orm/d1';
 import * as schema from '../lib/server/db/schema';
 import { bareHost, isPrivateHost, verifyCanvasToken } from '../lib/server/review/tokens';
 import { agentScript } from '../lib/review/agent';
+import { readCappedText } from '../lib/server/body';
 
 /**
  * GET /_r/<token>/<host>/<path>: a page or asset of a review project's site, for the review
@@ -12,6 +13,17 @@ import { agentScript } from '../lib/review/agent';
  */
 const PREFIX = '/_r/';
 const MAX_BYTES = 15 * 1024 * 1024;
+const KEEP_HEADERS = [
+	'content-type',
+	'content-language',
+	'content-disposition',
+	'content-range',
+	'accept-ranges',
+	'last-modified',
+	'etag',
+	'date',
+	'vary'
+];
 
 const projectHosts = new Map<string, { hosts: string[]; protocol: string; at: number }>();
 
@@ -140,26 +152,17 @@ export async function handleReviewProxy(request: Request, env: Env): Promise<Res
 		return new Response('The site could not be reached.', { status: 502 });
 	}
 
-	const headers = new Headers(upstream.headers);
-	for (const h of [
-		'x-frame-options',
-		'content-security-policy',
-		'content-security-policy-report-only',
-		'set-cookie',
-		'strict-transport-security',
-		'content-length',
-		'content-encoding',
-		'cross-origin-opener-policy',
-		'cross-origin-embedder-policy',
-		'cross-origin-resource-policy'
-	]) {
-		headers.delete(h);
+	// Only headers that describe the content: anything else the site sends (cookies, Clear-Site-
+	// Data, Refresh, reporting endpoints, policies) would act on the app's own origin.
+	const headers = new Headers();
+	for (const name of KEEP_HEADERS) {
+		const value = upstream.headers.get(name);
+		if (value) headers.set(name, value);
 	}
 	// The proxy shares the app's origin: even opened directly in a tab, the site's own scripts
 	// must run in an opaque origin, with no access to the app's cookies, storage or functions.
 	headers.set('content-security-policy', 'sandbox allow-scripts allow-popups');
 	headers.set('access-control-allow-origin', '*');
-	headers.delete('access-control-allow-credentials');
 	headers.set('x-robots-tag', 'noindex, nofollow');
 	headers.set('referrer-policy', 'no-referrer');
 	headers.set('cache-control', 'private, max-age=60');
@@ -174,7 +177,9 @@ export async function handleReviewProxy(request: Request, env: Env): Promise<Res
 
 	const type = upstream.headers.get('content-type') ?? '';
 	if (type.includes('text/css')) {
-		return new Response(rewriteCss(await upstream.text(), upstreamUrl), {
+		const css = await readCappedText(upstream, MAX_BYTES);
+		if (css === null) return new Response('Too large to review', { status: 413 });
+		return new Response(rewriteCss(css, upstreamUrl), {
 			status: upstream.status,
 			headers
 		});

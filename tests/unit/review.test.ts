@@ -54,11 +54,24 @@ describe('hosts', () => {
 			'127.0.0.1',
 			'10.0.0.8:80',
 			'[::1]',
-			'169.254.169.254'
+			'169.254.169.254',
+			// Trailing dots, and IPv4 written the other ways a URL accepts.
+			'localhost.',
+			'db.internal.',
+			'127.1',
+			'0x7f.0.0.1',
+			'2130706433',
+			'0177.0.0.1:80'
 		]) {
 			expect(isPrivateHost(h), h).toBe(true);
 		}
-		for (const h of ['example.com', 'acme.webflow.io', 'www.acme.com:443']) {
+		for (const h of [
+			'example.com',
+			'acme.webflow.io',
+			'www.acme.com:443',
+			'web3.example.com',
+			'v2.io'
+		]) {
 			expect(isPrivateHost(h), h).toBe(false);
 		}
 	});

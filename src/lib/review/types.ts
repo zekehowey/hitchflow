@@ -158,3 +158,13 @@ export const MAX_REVIEW_FILE_BYTES = 30 * 1024 * 1024;
 /** How a thread's page reads: its address, or for a file review the file's name. */
 export const pageLabel = (t: { pagePath: string; pageTitle: string | null }) =>
 	t.pagePath.startsWith('/file/') && t.pageTitle ? t.pageTitle : t.pagePath;
+
+/** A thread's page on the reviewed site, or null for a path that would lead to another host. */
+export function pageOnSite(path: string, baseUrl: string): string | null {
+	try {
+		const url = new URL(path, baseUrl);
+		return url.origin === new URL(baseUrl).origin ? url.href : null;
+	} catch {
+		return null;
+	}
+}
