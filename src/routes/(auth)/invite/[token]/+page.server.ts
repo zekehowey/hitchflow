@@ -11,6 +11,7 @@ import {
 	completeInvite,
 	findInviteByToken,
 	findUserByEmail,
+	inviterAllows,
 	inviteStatus
 } from '#lib/server/invites.js';
 import type { Actions, PageServerLoad } from './$types';
@@ -20,6 +21,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 	if (!invite) return { status: 'invalid' as const };
 	const status = inviteStatus(invite);
 	if (status !== 'pending') return { status };
+	if (!(await inviterAllows(locals.db, invite))) return { status: 'invalid' as const };
 	const [inviter, sites, existing] = await Promise.all([
 		invite.invitedBy
 			? locals.db
@@ -58,6 +60,8 @@ const finish = (
 	extra: Parameters<typeof runBatch>[1]
 ) => completeInvite(locals.db, invite, userId, extra);
 
+const NO_LONGER = 'This invite is no longer valid. Ask the person who invited you for a new link.';
+
 const CreateSchema = v.object({
 	name: v.pipe(v.string(), v.trim(), v.minLength(1, 'Enter your name.'), v.maxLength(100)),
 	password: v.string()
@@ -82,12 +86,13 @@ export const actions: Actions = {
 		}
 		const userId = newId();
 		const hash = await hashPassword(parsed.output.password, await passwordPepper());
-		await finish(locals, invite, userId, [
+		const done = await finish(locals, invite, userId, [
 			locals.db
 				.insert(schema.users)
 				.values({ id: userId, email: invite.email, name: parsed.output.name, role: invite.role }),
 			locals.db.insert(schema.passwordCredentials).values({ userId, hash })
 		]);
+		if (!done) return fail(400, { error: NO_LONGER });
 		await createSession(locals.db, cookies, url, userId, {
 			ip: getClientAddress(),
 			userAgent: request.headers.get('user-agent')
@@ -115,7 +120,9 @@ export const actions: Actions = {
 					.where(eq(schema.users.id, locals.user.id))
 			);
 		}
-		await finish(locals, invite, locals.user.id, statements);
+		if (!(await finish(locals, invite, locals.user.id, statements))) {
+			return fail(400, { error: NO_LONGER });
+		}
 		redirect(303, '/');
 	}
 };

@@ -85,13 +85,20 @@ export function toSessionUser(row: SessionRow): SessionUser {
 	return user;
 }
 
-/** Reads the session token from a raw Cookie header (either cookie name). */
-export function tokenFromCookieHeader(header: string | null): string | null {
+/**
+ * Reads the session token from a raw Cookie header: only the cookie name this request's protocol
+ * uses (see sessionCookieName), so a plain-named cookie can't stand in for the `__Host-` one.
+ */
+export function tokenFromCookieHeader(header: string | null, url: URL): string | null {
 	if (!header) return null;
+	const wanted = sessionCookieName(url);
 	for (const part of header.split(';')) {
 		const [name, ...rest] = part.trim().split('=');
-		if (name === '__Host-hitchflow_session' || name === 'hitchflow_session') {
-			return decodeURIComponent(rest.join('='));
+		if (name !== wanted) continue;
+		try {
+			return decodeURIComponent(rest.join('=')) || null;
+		} catch {
+			return null;
 		}
 	}
 	return null;

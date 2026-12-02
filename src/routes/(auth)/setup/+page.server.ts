@@ -6,6 +6,7 @@ import { appSecret, passwordPepper } from '#lib/server/secrets.js';
 import { newId } from '#lib/server/crypto.js';
 import { hashPassword, passwordProblem } from '#lib/server/auth/password.js';
 import { createSession } from '#lib/server/auth/session.js';
+import { createFirstOwner } from '#lib/server/auth/first-owner.js';
 import { formText } from '#lib/server/forms.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -40,21 +41,14 @@ export const actions: Actions = {
 
 		const userId = newId();
 		const hash = await hashPassword(parsed.output.password, await passwordPepper());
-		await locals.db.batch([
-			locals.db.insert(schema.users).values({
-				id: userId,
-				email: parsed.output.email,
-				name: parsed.output.name,
-				role: 'owner'
-			}),
-			locals.db.insert(schema.passwordCredentials).values({ userId, hash }),
-			locals.db.insert(schema.auditLog).values({
-				id: newId(),
-				actorUserId: userId,
-				action: 'deployment.setup',
-				ip: getClientAddress()
-			})
-		]);
+		const created = await createFirstOwner(locals.db, {
+			id: userId,
+			email: parsed.output.email,
+			name: parsed.output.name,
+			hash,
+			ip: getClientAddress()
+		});
+		if (!created) redirect(303, '/login');
 		await createSession(locals.db, cookies, url, userId, {
 			ip: getClientAddress(),
 			userAgent: request.headers.get('user-agent')

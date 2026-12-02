@@ -5,7 +5,7 @@ import { passwordPepper } from '#lib/server/secrets.js';
 import { hashPassword, verifyPassword } from '#lib/server/auth/password.js';
 import { createSession } from '#lib/server/auth/session.js';
 import { formText } from '#lib/server/forms.js';
-import { clear, hit, limited, SIGN_IN } from '#lib/server/throttle.js';
+import { clear, hit, release, SIGN_IN } from '#lib/server/throttle.js';
 import { audit } from '#lib/server/audit.js';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -36,10 +36,19 @@ export const actions: Actions = {
 
 		const ip = getClientAddress();
 		const emailKey = SIGN_IN.emailKey(email);
+		const emailIpKey = SIGN_IN.emailIpKey(email, ip);
 		const ipKey = SIGN_IN.ipKey(ip);
+		// Every attempt counts before the password is checked, so attempts racing each other
+		// can't slip past the limits; a successful one is taken back.
+		const [byEmailIp, byEmail, byIp] = await Promise.all([
+			hit(locals.db, emailIpKey, SIGN_IN.windowMs),
+			hit(locals.db, emailKey, SIGN_IN.windowMs),
+			hit(locals.db, ipKey, SIGN_IN.windowMs)
+		]);
 		if (
-			(await limited(locals.db, emailKey, SIGN_IN.maxPerEmail)) ||
-			(await limited(locals.db, ipKey, SIGN_IN.maxPerIp))
+			byEmailIp.count > SIGN_IN.maxPerEmailAndIp ||
+			byEmail.count > SIGN_IN.maxPerEmail ||
+			byIp.count > SIGN_IN.maxPerIp
 		) {
 			return fail(429, {
 				email,
@@ -63,11 +72,7 @@ export const actions: Actions = {
 		dummyHash ??= hashPassword('not-a-real-password', pepper);
 		const ok = await verifyPassword(password, pepper, user?.hash ?? (await dummyHash));
 		if (!user || !user.hash || !ok || user.disabledAt) {
-			const [byEmail] = await Promise.all([
-				hit(locals.db, emailKey, SIGN_IN.windowMs),
-				hit(locals.db, ipKey, SIGN_IN.windowMs)
-			]);
-			if (byEmail.count === SIGN_IN.maxPerEmail) {
+			if (byEmailIp.count === SIGN_IN.maxPerEmailAndIp || byEmail.count === SIGN_IN.maxPerEmail) {
 				await audit(locals.db, {
 					actorUserId: user?.id ?? null,
 					action: 'signin.locked',
@@ -77,7 +82,11 @@ export const actions: Actions = {
 			}
 			return fail401();
 		}
-		await clear(locals.db, emailKey);
+		await Promise.all([
+			clear(locals.db, emailIpKey),
+			clear(locals.db, emailKey),
+			release(locals.db, ipKey)
+		]);
 
 		await createSession(locals.db, cookies, url, user.id, {
 			ip: getClientAddress(),

@@ -20,6 +20,7 @@ import {
 } from '#lib/server/auth/passkeys.js';
 import {
 	completeInvite,
+	inviterAllows,
 	findInviteByToken,
 	findUserByEmail,
 	inviteStatus
@@ -145,6 +146,12 @@ async function throttled() {
 export const startPasskeyLogin = command(async () => {
 	allowAnonymous();
 	await throttled();
+	// Each start stores a challenge, so starts are capped per address too.
+	const ip = clientAddress() ?? 'unknown';
+	const starts = await hit(event().locals.db, SIGN_IN.passkeyStartKey(ip), SIGN_IN.windowMs);
+	if (starts.count > SIGN_IN.maxPasskeyStarts) {
+		error(429, 'Too many attempts. Wait 15 minutes and try again.');
+	}
 	return loginOptions(event().locals.db, event().url);
 });
 
@@ -182,7 +189,13 @@ const InviteInput = v.object({
 
 async function pendingInvite(token: string) {
 	const invite = await findInviteByToken(event().locals.db, token);
-	if (!invite || inviteStatus(invite) !== 'pending') error(400, 'This invite is no longer valid.');
+	if (
+		!invite ||
+		inviteStatus(invite) !== 'pending' ||
+		!(await inviterAllows(event().locals.db, invite))
+	) {
+		error(400, 'This invite is no longer valid.');
+	}
 	if (await findUserByEmail(event().locals.db, invite.email)) {
 		error(400, 'An account with this email already exists. Sign in to accept.');
 	}
@@ -216,7 +229,7 @@ export const finishInvitePasskey = command(
 		);
 		if (!verified) error(400, "The passkey couldn't be verified. Try again.");
 		const userId = challenge.userId;
-		await completeInvite(db, invite, userId, [
+		const done = await completeInvite(db, invite, userId, [
 			db
 				.insert(schema.users)
 				.values({ id: userId, email: invite.email, name: challenge.name, role: invite.role }),
@@ -226,6 +239,7 @@ export const finishInvitePasskey = command(
 				name: passkeyName(event().request.headers.get('user-agent'))
 			})
 		]);
+		if (!done) error(400, 'This invite is no longer valid.');
 		await createSession(db, event().cookies, event().url, userId, {
 			ip: clientAddress(),
 			userAgent: event().request.headers.get('user-agent')
