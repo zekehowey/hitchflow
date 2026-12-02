@@ -4,7 +4,8 @@
 // token "mock-token-full-access-0000000000" (or "mock-token-read-only-00000000000"). The first
 // site has Authors, Categories and 120 Blog Posts covering every common field type; the second
 // has Team Members and Case Studies. The first site is in English, French and German, with a
-// few posts translated, and has Analyze, AEO and Optimize data. State lives in memory until the
+// few posts translated, has Analyze, AEO and Optimize data, and is on Enterprise (redirects,
+// robots.txt, llms.txt, well-known files, sitemap settings). State lives in memory until the
 // server restarts.
 // A small sample website is served at http://localhost:8791/site/ for trying reviews (set
 // REVIEW_ALLOW_PRIVATE=true in .dev.vars so the review proxy may open localhost).
@@ -41,7 +42,13 @@ const mock = createMockWebflow({
 							optimize: true,
 							recommendations: true,
 							brand: process.env.MOCK_BRAND === '0' ? null : 'Acme'
-						}
+						},
+			// An Enterprise site: redirects, robots.txt, llms.txt, well-known files and sitemap
+			// settings. MOCK_ENTERPRISE=0 makes it an ordinary site.
+			enterprise:
+				process.env.MOCK_ENTERPRISE === '0'
+					? null
+					: { sitemap: true, llms: true, robotsContent: true }
 		},
 		{
 			id: '6407f0b1a6d5cba5bd2a1e84',
@@ -73,7 +80,9 @@ const mock = createMockWebflow({
 				'comments:write',
 				'ecommerce:read',
 				'ecommerce:write',
-				'recommendations:read'
+				'recommendations:read',
+				'site_config:read',
+				'site_config:write'
 			],
 			siteIds: ['6407f0b1a6d5cba5bd2a1e83', '6407f0b1a6d5cba5bd2a1e84'],
 			rateLimit: 120

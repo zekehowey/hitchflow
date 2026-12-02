@@ -18,6 +18,7 @@ import { refreshItems } from '../lib/server/cms/sync';
 import { secondaryLocales, siteLocales } from '../lib/server/locales';
 import { siteShop } from '../lib/server/ecommerce/webflow';
 import { siteAnalytics } from '../lib/server/analytics/webflow';
+import { siteEnterprise } from '../lib/server/enterprise/webflow';
 import { recordRevision } from '../lib/server/cms/history';
 import type { ItemChange } from '../lib/server/webflow/webhooks';
 
@@ -134,6 +135,11 @@ export class SiteSyncWorkflow extends WorkflowEntrypoint<Env, SiteSyncParams> {
 			await step.do('analytics', async () => {
 				const s = await site();
 				await siteAnalytics(db, s, () => clientForSite(s), { fresh: true }).catch(() => null);
+			});
+			// Whether it's on Enterprise, and which betas it has. Never fails the sync.
+			await step.do('enterprise', async () => {
+				const s = await site();
+				await siteEnterprise(db, s, () => clientForSite(s), { fresh: true }).catch(() => null);
 			});
 
 			// Step results are replayed after a restart, so this running total stays exact.

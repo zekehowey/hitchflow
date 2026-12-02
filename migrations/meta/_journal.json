@@ -162,6 +162,13 @@
       "when": 1796194189098,
       "tag": "0022_analytics",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1796197535852,
+      "tag": "0023_enterprise",
+      "breakpoints": true
     }
   ]
 }

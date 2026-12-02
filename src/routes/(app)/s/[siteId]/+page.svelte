@@ -11,7 +11,7 @@
 
 	const site = $derived(getSite(page.params.siteId!));
 
-	// The overview reads the site's languages, shop and analytics afresh; when the sidebar's copy
+	// The overview reads the site's languages, shop, analytics and plan afresh; when the sidebar's copy
 	// is older (a shop switched on in Webflow, say), bring it up to date.
 	const mySites = getMySites();
 	$effect(() => {
@@ -21,7 +21,8 @@
 		const same =
 			fresh.languages === listed.languages &&
 			JSON.stringify(fresh.shop ?? null) === JSON.stringify(listed.shop ?? null) &&
-			JSON.stringify(fresh.analytics ?? null) === JSON.stringify(listed.analytics ?? null);
+			JSON.stringify(fresh.analytics ?? null) === JSON.stringify(listed.analytics ?? null) &&
+			JSON.stringify(fresh.enterprise ?? null) === JSON.stringify(listed.enterprise ?? null);
 		if (!same) void mySites.refresh();
 	});
 
@@ -31,6 +32,7 @@
 		const can = site.current?.can;
 		const shop = site.current?.shop;
 		const analytics = site.current?.analytics;
+		const enterprise = site.current?.enterprise;
 		if (!can) return [];
 		const all: (Module & { show: boolean })[] = [
 			{
@@ -102,6 +104,13 @@
 				description: 'Results of the site’s A/B tests and personalizations.',
 				href: 'optimize',
 				show: !!analytics?.optimize
+			},
+			{
+				title: 'SEO settings',
+				icon: 'FileSearchIcon',
+				description: 'Redirects, robots.txt, llms.txt, the sitemap and well-known files.',
+				href: 'seo',
+				show: !!enterprise
 			},
 			{
 				title: 'Review',

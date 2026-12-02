@@ -27,6 +27,8 @@ export type IconName =
 	| 'ExternalLinkIcon'
 	| 'EyeIcon'
 	| 'EyeOffIcon'
+	| 'FileCodeIcon'
+	| 'FileSearchIcon'
 	| 'FileTextIcon'
 	| 'FlaskConicalIcon'
 	| 'GlobeIcon'

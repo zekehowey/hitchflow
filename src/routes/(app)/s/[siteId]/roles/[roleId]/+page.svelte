@@ -26,6 +26,7 @@
 		type Module,
 		type Policy,
 		type WriteMode,
+		seesEnterprise,
 		seesShop
 	} from '#lib/permissions/policy.js';
 
@@ -381,6 +382,48 @@
 					{#if policy.ecommerce.orders !== 'none'}
 						<p class="text-sm text-muted-foreground sm:col-span-2">
 							Orders include customers' names, emails and addresses.
+						</p>
+					{/if}
+				</Card.Content>
+			</Card.Root>
+		{/if}
+
+		{#if data.enterprise || seesEnterprise(policy)}
+			<Card.Root>
+				<Card.Header>
+					<Card.Title>SEO settings</Card.Title>
+					<Card.Description>
+						Webflow Enterprise settings for search engines and AI crawlers.{data.enterprise
+							? ''
+							: " This site isn't on Enterprise at the moment, so these rights do nothing yet."}
+					</Card.Description>
+				</Card.Header>
+				<Card.Content class="grid gap-4 sm:grid-cols-2">
+					<div class="grid gap-1.5">
+						<Label for="seo-redirects">Redirects</Label>
+						<NativeSelect.Root
+							id="seo-redirects"
+							size="sm"
+							bind:value={policy.enterprise.redirects}
+						>
+							<NativeSelect.Option value="none">Hidden</NativeSelect.Option>
+							<NativeSelect.Option value="view">See redirects</NativeSelect.Option>
+							<NativeSelect.Option value="edit">
+								Add, change and remove redirects
+							</NativeSelect.Option>
+						</NativeSelect.Root>
+					</div>
+					<div class="grid gap-1.5">
+						<Label for="seo-indexing">robots.txt, llms.txt, sitemap and well-known files</Label>
+						<NativeSelect.Root id="seo-indexing" size="sm" bind:value={policy.enterprise.indexing}>
+							<NativeSelect.Option value="none">Hidden</NativeSelect.Option>
+							<NativeSelect.Option value="view">See them</NativeSelect.Option>
+							<NativeSelect.Option value="edit">Change them</NativeSelect.Option>
+						</NativeSelect.Root>
+					</div>
+					{#if policy.enterprise.indexing === 'edit'}
+						<p class="text-sm text-muted-foreground sm:col-span-2">
+							A mistake in robots.txt can keep search engines away from the whole site.
 						</p>
 					{/if}
 				</Card.Content>
