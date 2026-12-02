@@ -42,6 +42,9 @@ const mock = createMockWebflow({
 				'assets:read',
 				'assets:write',
 				'forms:read',
+				'forms:write',
+				'custom_code:read',
+				'custom_code:write',
 				'comments:read',
 				'comments:write'
 			],
@@ -68,7 +71,13 @@ async function respond(req: http.IncomingMessage, res: http.ServerResponse) {
 		if (latency) await new Promise((r) => setTimeout(r, latency));
 		// A sample published site at /site/, for the review tool.
 		const response =
-			sampleSite(new URL(req.url ?? '/', 'http://localhost').pathname, mock.collections.values()) ??
+			// Form posts on the sample site go to the mock (it records them and fires webhooks).
+			(new URL(req.url ?? '/', 'http://localhost').pathname.startsWith('/site/forms/')
+				? null
+				: sampleSite(
+						new URL(req.url ?? '/', 'http://localhost').pathname,
+						mock.collections.values()
+					)) ??
 			(await mock.fetch(`http://localhost:${port}${req.url}`, {
 				method: req.method,
 				headers: req.headers as Record<string, string>,

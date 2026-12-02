@@ -18,7 +18,9 @@ export const LIVE_TRIGGERS = [
 	'collection_item_changed',
 	'collection_item_deleted',
 	'collection_item_published',
-	'collection_item_unpublished'
+	'collection_item_unpublished',
+	// Last: if the token can't read forms, the item webhooks above still work.
+	'form_submission'
 ] as const;
 
 export const hookUrl = (origin: string, siteId: string, token: string) =>

@@ -76,7 +76,15 @@ function setup() {
 		sites: [{ id: WF_SITE, displayName: 'Acme' }],
 		tokens: {
 			t: {
-				scopes: ['sites:read', 'cms:read', 'cms:write', 'assets:read', 'assets:write'],
+				scopes: [
+					'sites:read',
+					'cms:read',
+					'cms:write',
+					'assets:read',
+					'assets:write',
+					'forms:read',
+					'forms:write'
+				],
 				siteIds: [WF_SITE],
 				rateLimit: 10_000
 			}

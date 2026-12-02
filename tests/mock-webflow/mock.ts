@@ -6,6 +6,7 @@
 // the endpoints Hitchflow depends on. Tests pass `mock.fetch` to the Webflow client;
 // tests/mock-webflow/server.ts serves it over HTTP for local development.
 import { buildMockPages, pageJson, type MockPage } from './pages.ts';
+import { buildMockForms, formJson, submissionJson } from './forms.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -222,6 +223,7 @@ export function createMockWebflow(options: MockOptions = {}) {
 	>();
 	const deliveries: { url: string; triggerType: string; itemId: string }[] = [];
 	const lastPublish = new Map<string, number>();
+	const formStore = buildMockForms(options.sites ?? [], now);
 	const pages = buildMockPages(
 		(options.sites ?? []).map((s) => ({
 			id: s.id,
@@ -322,6 +324,32 @@ export function createMockWebflow(options: MockOptions = {}) {
 		return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
 	}
 
+	/** Tells registered webhooks about anything, signed the way Webflow signs them. */
+	function notifyPayload(siteId: string, triggerType: string, payload: Record<string, unknown>) {
+		const send = options.deliver ?? ((url: string, init: RequestInit) => fetch(url, init));
+		for (const hook of webhooks.values()) {
+			if (hook.siteId !== siteId || hook.triggerType !== triggerType) continue;
+			const body = JSON.stringify({ triggerType, payload });
+			const timestamp = String(now());
+			deliveries.push({
+				url: hook.url,
+				triggerType,
+				itemId: typeof payload.id === 'string' ? payload.id : ''
+			});
+			void hmac(hook.secretKey, `${timestamp}:${body}`).then((signature) =>
+				send(hook.url, {
+					method: 'POST',
+					headers: {
+						'content-type': 'application/json',
+						'x-webflow-timestamp': timestamp,
+						'x-webflow-signature': signature
+					},
+					body
+				}).catch(() => {})
+			);
+		}
+	}
+
 	/** Tells registered webhooks about item changes, signed the way Webflow signs them. */
 	function notify(
 		siteId: string,
@@ -393,6 +421,65 @@ export function createMockWebflow(options: MockOptions = {}) {
 		grant: MockToken,
 		headers: Record<string, string>
 	): Promise<Response | null> {
+		if (template === '/sites/{site_id}/forms' && request.method === 'GET') {
+			const list = [...formStore.forms.values()]
+				.filter((f) => f.siteId === params.site_id)
+				.map(formJson);
+			return json(
+				200,
+				{ forms: list, pagination: { limit: 100, offset: 0, total: list.length } },
+				headers
+			);
+		}
+		if (template === '/forms/{form_id}' && request.method === 'GET') {
+			const form = formStore.forms.get(params.form_id);
+			if (!form || !grant.siteIds.includes(form.siteId)) {
+				return error(404, 'resource_not_found', 'Form not found', headers);
+			}
+			return json(200, formJson(form), headers);
+		}
+		if (template === '/sites/{site_id}/forms/{form_id}/submissions' && request.method === 'GET') {
+			const offset = Number(url.searchParams.get('offset') ?? 0);
+			const limit = Math.min(100, Number(url.searchParams.get('limit') ?? 100));
+			const list = [...formStore.submissions.values()]
+				.filter((x) => x.siteId === params.site_id && x.formId === params.form_id)
+				.sort((a, b) => b.dateSubmitted.localeCompare(a.dateSubmitted))
+				.map(submissionJson);
+			return json(
+				200,
+				{
+					formSubmissions: list.slice(offset, offset + limit),
+					pagination: { limit, offset, total: list.length }
+				},
+				headers
+			);
+		}
+		if (template === '/sites/{site_id}/form_submissions/{form_submission_id}') {
+			const sub = formStore.submissions.get(params.form_submission_id);
+			if (!sub || sub.siteId !== params.site_id) {
+				return error(404, 'resource_not_found', 'Form submission not found', headers);
+			}
+			if (request.method === 'DELETE') {
+				formStore.submissions.delete(sub.id);
+				return new Response(null, { status: 204, headers });
+			}
+			if (request.method === 'PATCH') {
+				const body = (await request.json()) as { formSubmissionData?: Record<string, unknown> };
+				const form = formStore.forms.get(sub.formId)!;
+				const hidden = new Set(
+					Object.values(form.fields)
+						.filter((f) => !f.userVisible)
+						.map((f) => f.displayName)
+				);
+				for (const [key, value] of Object.entries(body.formSubmissionData ?? {})) {
+					if (!hidden.has(key)) {
+						return error(400, 'validation_error', `${key} is not a hidden field`, headers);
+					}
+					sub.formResponse[key] = value;
+				}
+			}
+			return json(200, submissionJson(sub), headers);
+		}
 		if (template === '/sites/{site_id}/pages' && request.method === 'GET') {
 			const list = [...pages.values()].filter((p) => p.siteId === params.site_id).map(pageJson);
 			const offset = Number(url.searchParams.get('offset') ?? 0);
@@ -817,6 +904,40 @@ export function createMockWebflow(options: MockOptions = {}) {
 		const url = new URL(request.url);
 		const storage = await handleStorage(request, url);
 		if (storage) return storage;
+		// A visitor submitting a form on the published site (no token).
+		const visitor = url.pathname.match(/^\/site\/forms\/([^/]+)$/);
+		if (visitor && request.method === 'POST') {
+			const name = decodeURIComponent(visitor[1]);
+			const siteId = (options.sites ?? [])[0]?.id;
+			const form = [...formStore.forms.values()].find(
+				(f) => f.siteId === siteId && f.displayName.toLowerCase() === name.toLowerCase()
+			);
+			if (!form) return error(404, 'resource_not_found', 'Form not found');
+			const type = request.headers.get('content-type') ?? '';
+			const response: Record<string, unknown> = type.includes('application/json')
+				? ((await request.json()) as Record<string, unknown>)
+				: Object.fromEntries(
+						[...(await request.formData()).entries()].map(([k, v]) => [
+							k,
+							typeof v === 'string' ? v : v.name
+						])
+					);
+			const sub = formStore.add(form, response);
+			notifyPayload(form.siteId, 'form_submission', {
+				name: form.displayName,
+				siteId: form.siteId,
+				data: response,
+				submittedAt: sub.dateSubmitted,
+				id: sub.id,
+				formId: form.id,
+				formElementId: `el-${form.id}`,
+				pageId: form.pageId
+			});
+			const back = request.headers.get('referer');
+			return back
+				? new Response(null, { status: 303, headers: { location: back } })
+				: json(200, { ok: true, id: sub.id });
+		}
 		const path = url.pathname.replace(/^\/v2/, '');
 		const token = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
 		const grant = tokens[token];
