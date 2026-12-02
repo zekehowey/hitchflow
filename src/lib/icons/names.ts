@@ -85,4 +85,5 @@ export type IconName =
 	| 'UserIcon'
 	| 'UsersIcon'
 	| 'VideoIcon'
+	| 'WebhookIcon'
 	| 'XIcon';

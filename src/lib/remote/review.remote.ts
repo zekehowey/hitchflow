@@ -22,6 +22,7 @@ import { notify } from '#lib/server/notifications.js';
 import { matchCmsPage, suggestionTarget as findTarget } from '#lib/server/review/cms-match.js';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { topics } from '#lib/realtime/protocol.js';
+import { emitReviewEvent, type ReviewEventInput } from '#lib/server/review/events.js';
 
 const db = () => getRequestEvent().locals.db;
 const Id = v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]{8,64}$/));
@@ -119,6 +120,21 @@ async function requireLink(token: string, proof: { password?: string; canvas?: s
 
 const announce = (projectId: string, by: string | null) =>
 	publish(`review:${projectId}`, [topics.reviewThreads(projectId)], by);
+
+/** Tells the site's outbound webhooks, after the response when the platform allows. */
+async function emit(input: ReviewEventInput) {
+	const event = getRequestEvent();
+	const job = emitReviewEvent(event.locals.db, event.url.origin, input);
+	const ctx = event.platform?.ctx;
+	if (ctx) ctx.waitUntil(job);
+	else await job;
+}
+const teamActor = (user: { id: string; name: string }) => ({
+	id: user.id,
+	name: user.name,
+	guest: false
+});
+const guestActor = (name: string) => ({ id: null, name, guest: true });
 
 /** The images and PDFs of a `files` review, each a page at /file/<id>, with signed URLs. */
 async function filesOf(projectId: string) {
@@ -509,6 +525,7 @@ async function insertThread(input: {
 			.where(eq(schema.reviewThreads.projectId, input.projectId))
 			.get();
 		const id = newId();
+		const commentId = newId();
 		try {
 			await db().batch([
 				db()
@@ -532,7 +549,7 @@ async function insertThread(input: {
 				db()
 					.insert(schema.reviewComments)
 					.values({
-						id: newId(),
+						id: commentId,
 						threadId: id,
 						body: input.body,
 						authorUserId: input.authorUserId,
@@ -542,7 +559,7 @@ async function insertThread(input: {
 						mentions: input.mentions ?? []
 					})
 			]);
-			return { id, number: (row?.n ?? 0) + 1 };
+			return { id, number: (row?.n ?? 0) + 1, commentId };
 		} catch (e) {
 			// Two pins at once took the same number: try the next one.
 			if (attempt === 4 || !String(e).includes('UNIQUE')) throw e;
@@ -578,8 +595,15 @@ export const createThread = command(
 		});
 		await announce(input.projectId, user.id);
 		await tellMentioned(mentioned, user, input.siteId, project, result.id, input.body);
+		await emit({
+			type: 'review.thread.created',
+			projectId: project.id,
+			threadId: result.id,
+			commentId: result.commentId,
+			actor: teamActor(user)
+		});
 		void listThreads({ siteId: input.siteId, projectId: input.projectId }).refresh();
-		return result;
+		return { id: result.id, number: result.number };
 	}
 );
 
@@ -611,10 +635,11 @@ export const replyToThread = command(
 		if (project.archivedAt) error(400, 'This review is archived.');
 		await threadIn(projectId, threadId);
 		const mentioned = await mentionsFor(siteId, mentions);
+		const commentId = newId();
 		await db()
 			.insert(schema.reviewComments)
 			.values({
-				id: newId(),
+				id: commentId,
 				threadId,
 				body,
 				internal,
@@ -628,6 +653,13 @@ export const replyToThread = command(
 			.set({ updatedAt: new Date() })
 			.where(eq(schema.reviewThreads.id, threadId));
 		await announce(projectId, user.id);
+		await emit({
+			type: 'review.comment.created',
+			projectId,
+			threadId,
+			commentId,
+			actor: teamActor(user)
+		});
 		void listThreads({ siteId, projectId }).refresh();
 	}
 );
@@ -689,6 +721,24 @@ export const updateThread = command(
 				href: `/s/${siteId}/review/${projectId}?thread=${threadId}`,
 				actorId: user.id,
 				origin: getRequestEvent().url.origin
+			});
+		}
+		if (status && status !== before.status) {
+			await emit({
+				type: 'review.thread.status_changed',
+				projectId,
+				threadId,
+				actor: teamActor(user),
+				change: { field: 'status', from: before.status, to: status }
+			});
+		}
+		if (assigneeUserId !== undefined && assigneeUserId !== before.assigneeUserId) {
+			await emit({
+				type: 'review.thread.assigned',
+				projectId,
+				threadId,
+				actor: teamActor(user),
+				change: { field: 'assignee', from: before.assigneeUserId, to: assigneeUserId }
 			});
 		}
 		void listThreads({ siteId, projectId }).refresh();
@@ -822,6 +872,11 @@ export const closeRound = command(
 		const project = await projectOf(siteId, projectId);
 		if (project.archivedAt) error(400, 'This review is archived.');
 		const t = schema.reviewThreads;
+		const carried = await db()
+			.select({ n: sql<number>`count(*)` })
+			.from(t)
+			.where(and(eq(t.projectId, projectId), eq(t.round, project.round), ne(t.status, 'resolved')))
+			.get();
 		await db().batch([
 			db()
 				.insert(schema.reviewRounds)
@@ -852,6 +907,12 @@ export const closeRound = command(
 			data: { round: project.round, name }
 		});
 		await announce(projectId, user.id);
+		await emit({
+			type: 'review.round.closed',
+			projectId,
+			actor: teamActor(user),
+			round: { closed: project.round, next: project.round + 1, carriedOver: carried?.n ?? 0 }
+		});
 		void openProject({ siteId, projectId }).refresh();
 		void listThreads({ siteId, projectId }).refresh();
 		return { round: project.round + 1 };
@@ -1033,8 +1094,15 @@ export const guestCreateThread = command(
 			suggestion: input.suggestion
 		});
 		await announce(project.id, null);
+		await emit({
+			type: 'review.thread.created',
+			projectId: project.id,
+			threadId: result.id,
+			commentId: result.commentId,
+			actor: guestActor(input.name)
+		});
 		void guestThreads({ token: input.token, canvas: input.canvas }).refresh();
-		return result;
+		return { id: result.id, number: result.number };
 	}
 );
 
@@ -1045,10 +1113,11 @@ export const guestReply = command(
 		const { project } = await requireGuestWrite(token, canvas);
 		const thread = await threadIn(project.id, threadId);
 		if (thread.visibility !== 'public') error(404, 'Thread not found.');
+		const commentId = newId();
 		await db()
 			.insert(schema.reviewComments)
 			.values({
-				id: newId(),
+				id: commentId,
 				threadId,
 				body,
 				guestName: name,
@@ -1060,6 +1129,13 @@ export const guestReply = command(
 			.set({ updatedAt: new Date() })
 			.where(eq(schema.reviewThreads.id, threadId));
 		await announce(project.id, null);
+		await emit({
+			type: 'review.comment.created',
+			projectId: project.id,
+			threadId,
+			commentId,
+			actor: guestActor(name)
+		});
 		void guestThreads({ token, canvas }).refresh();
 	}
 );
@@ -1068,7 +1144,7 @@ export const guestSetStatus = command(
 	v.object({ ...GuestAuth, threadId: Id, status: v.picklist(['open', 'resolved']) }),
 	async ({ token, canvas, threadId, status }) => {
 		allowAnonymous();
-		const { project } = await requireGuestWrite(token, canvas);
+		const { link, project } = await requireGuestWrite(token, canvas);
 		const thread = await threadIn(project.id, threadId);
 		if (thread.visibility !== 'public') error(404, 'Thread not found.');
 		await db()
@@ -1076,6 +1152,15 @@ export const guestSetStatus = command(
 			.set({ status, resolvedAt: status === 'resolved' ? new Date() : null, updatedAt: new Date() })
 			.where(eq(schema.reviewThreads.id, threadId));
 		await announce(project.id, null);
+		if (status !== thread.status) {
+			await emit({
+				type: 'review.thread.status_changed',
+				projectId: project.id,
+				threadId,
+				actor: guestActor(`A guest (${link.label} link)`),
+				change: { field: 'status', from: thread.status, to: status }
+			});
+		}
 		void guestThreads({ token, canvas }).refresh();
 	}
 );
