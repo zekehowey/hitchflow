@@ -38,7 +38,7 @@ Three settings in your repository on GitHub:
 
 Comments in the file stay where they are.
 
-Secrets (like `APP_SECRET`) live in Cloudflare, not in the repository, so updates never touch them. Neither do your data, files and settings in the app.
+Secrets (like `APP_SECRET`) and variables set in the Cloudflare dashboard live in Cloudflare, not in the repository, so updates never touch them. Neither do your data, files and settings in the app.
 
 If a release needs a new Cloudflare resource, the pull request says so, and the release notes explain how to set it up.
 

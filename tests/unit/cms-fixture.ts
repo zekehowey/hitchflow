@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { drizzle } from 'drizzle-orm/sqlite-proxy';
+import { SQLiteRaw } from 'drizzle-orm/sqlite-core/query-builders/raw';
 import * as schema from '../../src/lib/server/db/schema';
 import { finishCollection, syncCollections, syncItemsPage } from '../../src/lib/server/cms/sync';
 import { createWebflowClient } from '../../src/lib/server/webflow/client';
@@ -66,6 +67,18 @@ export function database(stopBefore?: string) {
 		},
 		{ schema }
 	);
+	// D1 can't batch raw SQL that has parameters (`db.run(sql`…${x}`)`): it fails at run time, while
+	// this proxy would accept it. Refuse it here too, so tests catch it.
+	const batch = db.batch.bind(db);
+	const guarded: typeof db.batch = (queries) => {
+		for (const q of queries) {
+			if (q instanceof SQLiteRaw && q.getQuery().params.length > 0) {
+				throw new TypeError('D1 batches cannot take raw SQL with parameters: use a query builder.');
+			}
+		}
+		return batch(queries);
+	};
+	db.batch = guarded;
 	return { sqlite, db: db as unknown as Parameters<typeof syncCollections>[0] };
 }
 
