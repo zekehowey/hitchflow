@@ -83,6 +83,9 @@
 
 <PageHeader title="Account">
 	{#snippet actions()}
+		<Button size="sm" variant="outline" href="/account/api-tokens">
+			<Icon name="KeyIcon" />API tokens
+		</Button>
 		<Button size="sm" variant="outline" href="/account/notifications">
 			<Icon name="BellIcon" />Notifications
 		</Button>

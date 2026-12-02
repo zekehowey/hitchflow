@@ -860,3 +860,37 @@ export type ReviewLink = typeof reviewLinks.$inferSelect;
 export type ReviewThread = typeof reviewThreads.$inferSelect;
 export type Group = typeof groups.$inferSelect;
 export type OutboundHook = typeof outboundHooks.$inferSelect;
+
+/**
+ * Personal API tokens: they act as their person, with that person's permissions, and only on the
+ * MCP endpoint. The token itself is shown once; only its SHA-256 is kept.
+ */
+export const apiTokens = sqliteTable(
+	'api_tokens',
+	{
+		id: text('id').primaryKey(),
+		userId: text('user_id')
+			.notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
+		name: text('name').notNull(),
+		tokenHash: text('token_hash').notNull(),
+		/** The first characters, so people can tell their tokens apart. */
+		prefix: text('prefix').notNull(),
+		/** `read` can look; `write` can also reply to threads and change their status. */
+		access: text('access', { enum: ['read', 'write'] })
+			.notNull()
+			.default('read'),
+		/** Only these sites; null for every site the person can open. */
+		siteIds: text('site_ids', { mode: 'json' }).$type<string[] | null>(),
+		expiresAt: integer('expires_at', { mode: 'timestamp_ms' }),
+		lastUsedAt: integer('last_used_at', { mode: 'timestamp_ms' }),
+		revokedAt: integer('revoked_at', { mode: 'timestamp_ms' }),
+		createdAt: timestamps.createdAt
+	},
+	(t) => [
+		uniqueIndex('api_tokens_hash_idx').on(t.tokenHash),
+		index('api_tokens_user_idx').on(t.userId)
+	]
+);
+
+export type ApiToken = typeof apiTokens.$inferSelect;
