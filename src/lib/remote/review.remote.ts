@@ -16,6 +16,7 @@ import { hit, limited } from '#lib/server/throttle.js';
 import { isPrivateHost, signCanvasToken, verifyCanvasToken } from '#lib/server/review/tokens.js';
 import { filePrefix, signedFileUrl } from '#lib/server/review/files.js';
 import { reviewPeople } from '#lib/server/review/people.js';
+import { matchCmsPage, suggestionTarget as findTarget } from '#lib/server/review/cms-match.js';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { topics } from '#lib/realtime/protocol.js';
 
@@ -36,6 +37,13 @@ const Attachments = v.optional(
 );
 const Mentions = v.optional(v.pipe(v.array(Id), v.maxLength(20)), []);
 const Label = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(30));
+/** A suggested text change from Edit text mode. */
+const Suggestion = v.optional(
+	v.object({
+		before: v.pipe(v.string(), v.maxLength(5000)),
+		after: v.pipe(v.string(), v.maxLength(5000))
+	})
+);
 
 const Anchor = v.object({
 	selector: v.nullable(v.pipe(v.string(), v.maxLength(2000))),
@@ -315,6 +323,7 @@ async function threadsOf(projectId: string, team: boolean) {
 			dueAt: t.dueAt?.toISOString() ?? null,
 			labels: t.labels,
 			screenshotUrl: t.screenshotKey ? await fileUrl(t.screenshotKey) : null,
+			suggestion: t.suggestion ?? null,
 			comments: await Promise.all(
 				(byThread.get(t.id) ?? []).map(async (c) => ({
 					id: c.id,
@@ -380,6 +389,7 @@ async function insertThread(input: {
 	round: number;
 	attachments?: schema.ReviewAttachment[];
 	mentions?: string[];
+	suggestion?: { before: string; after: string };
 }) {
 	for (let attempt = 0; attempt < 5; attempt++) {
 		const row = await db()
@@ -403,7 +413,10 @@ async function insertThread(input: {
 						authorUserId: input.authorUserId,
 						guestName: input.guestName ?? null,
 						guestEmail: input.guestEmail ?? null,
-						round: input.round
+						round: input.round,
+						suggestion: input.suggestion
+							? { before: input.suggestion.before, after: input.suggestion.after }
+							: null
 					}),
 				db()
 					.insert(schema.reviewComments)
@@ -437,7 +450,8 @@ export const createThread = command(
 		body: Body,
 		visibility: v.picklist(['public', 'internal']),
 		attachments: Attachments,
-		mentions: Mentions
+		mentions: Mentions,
+		suggestion: Suggestion
 	}),
 	async (input) => {
 		const { user } = await requireReview(input.siteId);
@@ -564,6 +578,106 @@ export const deleteThread = command(
 		if (!canManage && thread.authorUserId !== user.id)
 			error(403, 'Only its author or a site manager can delete a thread.');
 		await db().delete(schema.reviewThreads).where(eq(schema.reviewThreads.id, threadId));
+		await announce(projectId, user.id);
+		void listThreads({ siteId, projectId }).refresh();
+	}
+);
+
+// ------------------------------------------------------------------ CMS links and suggestions
+
+/** The CMS item a page shows (collection pages), when the person may see it. */
+export const cmsPage = query(v.object({ siteId: Id, path: Path }), async ({ siteId, path }) => {
+	const { user, policy } = await requireReview(siteId);
+	if (!policy.modules.cms) return null;
+	const match = await matchCmsPage(db(), policy, user.id, siteId, path);
+	return match
+		? { ...match, href: `/s/${siteId}/cms/${match.collectionId}/${match.itemId}` }
+		: null;
+});
+
+/** Where a thread's suggested text change would go in the CMS, if it can be found there. */
+export const suggestionTarget = query(
+	v.object({ siteId: Id, projectId: Id, threadId: Id }),
+	async ({ siteId, projectId, threadId }) => {
+		const { user, policy } = await requireReview(siteId);
+		await projectOf(siteId, projectId);
+		const thread = await threadIn(projectId, threadId);
+		if (!thread.suggestion) error(400, 'This comment has no suggested change.');
+		if (!policy.modules.cms) return { kind: 'no-cms' as const };
+		const { match, location, writeMode } = await findTarget(
+			db(),
+			policy,
+			user.id,
+			siteId,
+			thread.pagePath,
+			thread.suggestion.before,
+			thread.suggestion.after
+		);
+		if (!match) return { kind: 'static' as const };
+		const item = { ...match, href: `/s/${siteId}/cms/${match.collectionId}/${match.itemId}` };
+		if (!location?.found) {
+			return { kind: 'unmatched' as const, item, reason: location?.reason ?? 'not-found' };
+		}
+		return {
+			kind: 'cms' as const,
+			item,
+			field: location.field,
+			base: location.base,
+			proposed: location.proposed,
+			editable: location.editable,
+			writeMode: writeMode ?? 'direct'
+		};
+	}
+);
+
+/** Records what happened when someone applied a suggestion (the CMS change went through saveItem). */
+export const recordSuggestion = command(
+	v.object({
+		siteId: Id,
+		projectId: Id,
+		threadId: Id,
+		outcome: v.picklist(['applied', 'requested', 'draft']),
+		requestId: v.optional(Id),
+		target: v.object({
+			collectionId: Id,
+			itemId: Id,
+			itemName: v.pipe(v.string(), v.maxLength(300)),
+			field: v.pipe(v.string(), v.maxLength(200))
+		})
+	}),
+	async ({ siteId, projectId, threadId, outcome, requestId, target }) => {
+		const { user } = await requireReview(siteId);
+		await projectOf(siteId, projectId);
+		const thread = await threadIn(projectId, threadId);
+		if (!thread.suggestion) error(400, 'This comment has no suggested change.');
+		const note =
+			outcome === 'applied'
+				? `Applied to the CMS: ${target.itemName} › ${target.field}.`
+				: outcome === 'draft'
+					? `Saved as a draft in the CMS: ${target.itemName} › ${target.field}.`
+					: `Sent for approval: ${target.itemName} › ${target.field}.`;
+		await db().batch([
+			db()
+				.update(schema.reviewThreads)
+				.set({
+					suggestion: {
+						...thread.suggestion,
+						outcome,
+						appliedBy: user.name,
+						appliedAt: new Date().toISOString(),
+						requestId,
+						target
+					},
+					...(outcome === 'applied'
+						? { status: 'resolved' as const, resolvedAt: new Date(), resolvedBy: user.id }
+						: { status: 'in_progress' as const }),
+					updatedAt: new Date()
+				})
+				.where(eq(schema.reviewThreads.id, threadId)),
+			db()
+				.insert(schema.reviewComments)
+				.values({ id: newId(), threadId, body: note, authorUserId: user.id })
+		]);
 		await announce(projectId, user.id);
 		void listThreads({ siteId, projectId }).refresh();
 	}
@@ -767,7 +881,8 @@ export const guestCreateThread = command(
 		pageTitle: v.nullable(v.pipe(v.string(), v.maxLength(300))),
 		anchor: Anchor,
 		body: Body,
-		attachments: Attachments
+		attachments: Attachments,
+		suggestion: Suggestion
 	}),
 	async (input) => {
 		allowAnonymous();
@@ -783,7 +898,8 @@ export const guestCreateThread = command(
 			guestName: input.name,
 			guestEmail: input.email || null,
 			round: project.round,
-			attachments: await attachmentsFor(project.id, input.attachments)
+			attachments: await attachmentsFor(project.id, input.attachments),
+			suggestion: input.suggestion
 		});
 		await announce(project.id, null);
 		void guestThreads({ token: input.token, canvas: input.canvas }).refresh();

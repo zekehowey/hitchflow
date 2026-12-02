@@ -54,6 +54,9 @@
 	description="Leave comments right on the site's pages, with your team or with clients through a share link."
 >
 	{#snippet actions()}
+		<Button size="sm" variant="ghost" href="/s/{siteId}/review/webflow">
+			<Icon name="MessageSquareIcon" /><span class="hidden sm:inline">Webflow comments</span>
+		</Button>
 		{#if projects.current?.canManage}
 			<Button size="sm" onclick={start}><Icon name="PlusIcon" />New review</Button>
 		{/if}

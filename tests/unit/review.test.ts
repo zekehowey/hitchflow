@@ -11,6 +11,8 @@ const { agentScript } = await import('../../src/lib/review/agent');
 const { signedFileUrl, verifyFileSignature } = await import('../../src/lib/server/review/files');
 const { csvCell, threadsToCsv, threadsToMarkdown } = await import('../../src/lib/review/export');
 import type { CanvasThread } from '../../src/lib/review/types';
+const { locateText } = await import('../../src/lib/server/review/cms-match');
+const { wordDiff } = await import('../../src/lib/review/diff');
 
 describe('canvas tokens', () => {
 	it('round-trips the project and the share link', async () => {
@@ -122,6 +124,7 @@ describe('export', () => {
 		dueAt: '2026-12-05T17:00:00.000Z',
 		labels: ['copy'],
 		screenshotUrl: null,
+		suggestion: null,
 		comments: [
 			{
 				id: 'c1',
@@ -179,5 +182,111 @@ describe('export', () => {
 		expect(md).toContain('- [ ] **[#1](https://app.test/t/t1)** Make it "bigger", please');
 		expect(md).toContain('High, @Max, due 2026-12-05, `copy`');
 		expect(md).toContain('  - Max (team note): On it');
+	});
+});
+
+describe('agent escapes', () => {
+	it('keeps regex escapes through the template string', () => {
+		const html = agentScript({ base: '/_r/t/acme.com', host: 'acme.com' });
+		expect(html).toContain("replace(/\\s+/g,' ')");
+		expect(html).not.toContain("replace(/s+/g,' ')");
+		expect(html).toContain('replace(/^www\\./,');
+	});
+});
+
+describe('suggested edits', () => {
+	const field = (slug: string, type: string, isEditable = true) => ({
+		id: slug,
+		slug,
+		displayName: slug[0].toUpperCase() + slug.slice(1),
+		type,
+		isRequired: false,
+		isEditable,
+		helpText: null,
+		validations: null
+	});
+	const fields = [
+		field('name', 'PlainText'),
+		field('slug', 'PlainText'),
+		field('summary', 'PlainText'),
+		field('body', 'RichText'),
+		field('secret', 'PlainText')
+	];
+	const data = {
+		name: 'Launch week',
+		slug: 'launch-week',
+		summary: 'Five days of   new features.',
+		body: '<h2>Day one</h2><p>We ship the editor &amp; the API.</p><p>More <strong>soon</strong>.</p>',
+		secret: 'internal note'
+	};
+	const modes = (slug: string): 'hidden' | 'edit' => (slug === 'secret' ? 'hidden' : 'edit');
+
+	it('finds plain text, even when spacing differs', () => {
+		const hit = locateText(
+			fields,
+			data,
+			modes,
+			'Five days of new features.',
+			'Five days of launches.'
+		);
+		expect(hit).toMatchObject({
+			found: true,
+			field: { slug: 'summary' },
+			proposed: 'Five days of launches.',
+			editable: true
+		});
+	});
+
+	it('finds text inside rich text and escapes the replacement', () => {
+		const hit = locateText(
+			fields,
+			data,
+			modes,
+			'We ship the editor & the API.',
+			'We ship the editor & the <API>.'
+		);
+		expect(hit.found).toBe(true);
+		if (hit.found) {
+			expect(hit.field.slug).toBe('body');
+			expect(hit.proposed).toContain('<p>We ship the editor &amp; the &lt;API&gt;.</p>');
+			expect(hit.proposed).toContain('<h2>Day one</h2>');
+		}
+	});
+
+	it('never searches hidden fields or the slug, and reports what it cannot place', () => {
+		expect(locateText(fields, data, modes, 'internal note', 'x')).toEqual({
+			found: false,
+			reason: 'not-found'
+		});
+		expect(locateText(fields, data, modes, 'launch-week', 'x').found).toBe(false);
+		expect(locateText(fields, data, modes, 'More soon.', 'x')).toEqual({
+			found: false,
+			reason: 'not-found'
+		});
+		expect(locateText(fields, { ...data, summary: 'Day one' }, modes, 'Day one', 'x')).toEqual({
+			found: false,
+			reason: 'ambiguous'
+		});
+		expect(locateText(fields, data, modes, '  ', 'x')).toEqual({ found: false, reason: 'empty' });
+	});
+
+	it('marks read-only fields as not editable', () => {
+		const hit = locateText(
+			fields,
+			data,
+			(s) => (s === 'name' ? 'read' : 'edit'),
+			'Launch week',
+			'Launch month'
+		);
+		expect(hit).toMatchObject({ found: true, field: { slug: 'name' }, editable: false });
+	});
+
+	it('diffs by word', () => {
+		expect(wordDiff('Make it pop', 'Make it shine')).toEqual([
+			{ text: 'Make it ', kind: 'same' },
+			{ text: 'pop', kind: 'del' },
+			{ text: 'shine', kind: 'add' }
+		]);
+		expect(wordDiff('same', 'same')).toEqual([{ text: 'same', kind: 'same' }]);
 	});
 });

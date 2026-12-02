@@ -18,6 +18,18 @@ export interface ReviewAnchor {
 }
 
 export type ThreadStatus = 'open' | 'in_progress' | 'resolved';
+
+/** A suggested text change (Edit text mode), and what became of it. */
+export interface ReviewSuggestion {
+	before: string;
+	after: string;
+	/** Set once someone applied it to the CMS (or sent it for approval). */
+	outcome?: 'applied' | 'requested' | 'draft';
+	appliedBy?: string;
+	appliedAt?: string;
+	requestId?: string;
+	target?: { collectionId: string; itemId: string; itemName: string; field: string };
+}
 export type ThreadPriority = 'none' | 'low' | 'medium' | 'high' | 'urgent';
 export const PRIORITIES: ThreadPriority[] = ['none', 'low', 'medium', 'high', 'urgent'];
 
@@ -58,6 +70,7 @@ export interface CanvasThread {
 	dueAt: string | null;
 	labels: string[];
 	screenshotUrl: string | null;
+	suggestion: ReviewSuggestion | null;
 	comments: CanvasComment[];
 }
 
@@ -90,6 +103,7 @@ export interface CommentExtras {
 }
 
 export interface NewThread extends CommentExtras {
+	suggestion?: { before: string; after: string };
 	pagePath: string;
 	pageTitle: string | null;
 	anchor: ReviewAnchor;

@@ -477,8 +477,8 @@ export const reviewLinks = sqliteTable(
 	]
 );
 
-export type { ReviewAnchor, ReviewAttachment } from '../../review/types';
-import type { ReviewAnchor, ReviewAttachment } from '../../review/types';
+export type { ReviewAnchor, ReviewAttachment, ReviewSuggestion } from '../../review/types';
+import type { ReviewAnchor, ReviewAttachment, ReviewSuggestion } from '../../review/types';
 
 /** A pinned comment thread on a page. */
 export const reviewThreads = sqliteTable(
@@ -515,6 +515,8 @@ export const reviewThreads = sqliteTable(
 		labels: text('labels', { mode: 'json' }).$type<string[]>().notNull().default([]),
 		/** R2 key of the screenshot taken when it was pinned. */
 		screenshotKey: text('screenshot_key'),
+		/** A suggested text change (Edit text mode). */
+		suggestion: text('suggestion', { mode: 'json' }).$type<ReviewSuggestion>(),
 		resolvedBy: text('resolved_by'),
 		resolvedAt: integer('resolved_at', { mode: 'timestamp_ms' }),
 		...timestamps

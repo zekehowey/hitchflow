@@ -6,13 +6,15 @@
 	import Icon from '#lib/components/icon.svelte';
 	import PageHeader from '#lib/components/app/page-header.svelte';
 	import ReviewCanvas from '#lib/components/review/review-canvas.svelte';
-	import type { CommentExtras, NewThread, ThreadPatch } from '#lib/review/types.js';
+	import type { CanvasThread, CommentExtras, NewThread, ThreadPatch } from '#lib/review/types.js';
 	import { uploadAttachment, uploadScreenshot } from '#lib/review/upload.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import ShareLinks from '#lib/components/review/share-links.svelte';
+	import CmsPageLink from '#lib/components/review/cms-page-link.svelte';
+	import SuggestionApply from '#lib/components/review/suggestion-apply.svelte';
 	import { errorMessage } from '#lib/errors.js';
 	import { RealtimeConnection, live } from '#lib/realtime/connection.svelte.js';
 	import { topics } from '#lib/realtime/protocol.js';
@@ -143,7 +145,14 @@
 				{reply}
 				{update}
 				{remove}
-			/>
+			>
+				{#snippet pageExtra(path: string)}
+					<CmsPageLink {siteId} {path} />
+				{/snippet}
+				{#snippet threadExtra(thread: CanvasThread)}
+					<SuggestionApply {siteId} {projectId} {thread} />
+				{/snippet}
+			</ReviewCanvas>
 		{/key}
 	{/if}
 </div>

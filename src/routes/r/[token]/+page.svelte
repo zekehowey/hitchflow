@@ -151,7 +151,8 @@
 			pageTitle: input.pageTitle,
 			anchor: input.anchor,
 			body: input.body,
-			attachments: input.attachments
+			attachments: input.attachments,
+			suggestion: input.suggestion
 		});
 	const reply = (threadId: string, body: string, _internal: boolean, extras: CommentExtras) =>
 		guestReply({ ...auth!, ...who(), threadId, body, attachments: extras.attachments });

@@ -1,6 +1,11 @@
 // A small published website for trying the review tool locally (served under /site/ by the mock
 // server). It does the awkward things real sites do: refuses framing, uses storage and cookies,
-// mixes relative and absolute links, and has a form.
+// mixes relative and absolute links, and has a form. Collection pages (/site/<collection>/<item>)
+// render the mock CMS, so suggested edits can be traced back to item fields.
+import type { MockCollection } from './cms.ts';
+
+const escape = (text: string) =>
+	text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const page = (title: string, body: string) => `<!doctype html>
 <html lang="en">
 <head>
@@ -84,9 +89,35 @@ const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circl
 const BG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="200" height="200"><rect width="100" height="100" rx="20" fill="#ddd6fe"/></svg>`;
 
 /** The sample site's response for a path under /site/, or null for anything else. */
-export function sampleSite(pathname: string): Response | null {
+export function sampleSite(
+	pathname: string,
+	collections: Iterable<MockCollection> = []
+): Response | null {
 	if (!pathname.startsWith('/site')) return null;
 	const path = pathname === '/site' ? '/site/' : pathname;
+	const [, , collectionSlug, itemSlug] = path.split('/');
+	if (collectionSlug && itemSlug) {
+		for (const collection of collections) {
+			if (collection.slug !== collectionSlug) continue;
+			const item = collection.items.find(
+				(i) => i.fieldData.slug === decodeURIComponent(itemSlug) && !i.isArchived
+			);
+			if (!item) break;
+			const data = item.fieldData as Record<string, unknown>;
+			const text = (key: string) => (typeof data[key] === 'string' ? (data[key] as string) : '');
+			const html = page(
+				item.fieldData.name,
+				`<article class="hero" data-w-id="item-${item.id}">
+  <h1 class="item-name">${escape(item.fieldData.name)}</h1>
+  <p class="summary">${escape(text('summary') || text('description') || text('result'))}</p>
+  <div class="body">${text('body') || text('story') || text('bio')}</div>
+</article>`
+			);
+			return new Response(html, {
+				headers: { 'content-type': 'text/html; charset=utf-8', 'x-frame-options': 'DENY' }
+			});
+		}
+	}
 	const strict = { 'x-frame-options': 'DENY', 'set-cookie': 'tracking=1; Path=/' };
 	if (PAGES[path]) {
 		return new Response(PAGES[path], {
