@@ -9,7 +9,7 @@
 import http from 'node:http';
 import { buildMockCms } from './cms.ts';
 import { createMockWebflow } from './mock.ts';
-import { sampleSite } from './site.ts';
+import { privateSite, sampleSite } from './site.ts';
 
 const port = Number(process.env.PORT ?? 8791);
 // Simulated network latency per request, e.g. MOCK_LATENCY_MS=300 to watch loading states.
@@ -70,7 +70,9 @@ async function respond(req: http.IncomingMessage, res: http.ServerResponse) {
 		const body = chunks.length ? Buffer.concat(chunks) : undefined;
 		if (latency) await new Promise((r) => setTimeout(r, latency));
 		// A sample published site at /site/, for the review tool.
+		const url = new URL(req.url ?? '/', 'http://localhost');
 		const response =
+			privateSite(req.method ?? 'GET', url, req.headers.cookie ?? '', body) ??
 			// Form posts on the sample site go to the mock (it records them and fires webhooks).
 			(new URL(req.url ?? '/', 'http://localhost').pathname.startsWith('/site/forms/')
 				? null

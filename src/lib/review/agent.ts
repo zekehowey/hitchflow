@@ -3,19 +3,30 @@
 // element under the pointer, captures anchors, draws pins (so they scroll with the page), blocks
 // form submissions and reports navigation. All comment UI lives in the parent app.
 //
+// Embed mode runs the same agent on the live site (loaded by the embed script), next to a panel
+// iframe served by the app: no proxy, so no URL rewriting, and forms work as usual.
+//
 // Kept as plain ES2017 in a string so the proxy can inline it without a build step.
 
-export function agentScript(config: {
-	/** `/_r/<token>/<host>`: the proxy path of the page's host. */
+export interface AgentConfig {
+	/** `/_r/<token>/<host>`: the proxy path of the page's host (empty in embed mode). */
 	base: string;
 	host: string;
 	/** Every host the project may show (www and apex count as one). */
 	hosts?: string[];
 	/** The site's protocol (https: except for local development). */
 	protocol?: string;
-}): string {
-	return `<script data-hitchflow-agent>(function(){
-var CFG=${JSON.stringify(config).replace(/</g, '\\u003c')};
+	/** Embed mode: the app's origin, which serves the panel and the screenshot library. */
+	app?: string;
+}
+
+/**
+ * The agent as a function expression taking `peer`, a function returning the window it talks to
+ * (the canvas's frame parent, or the embed panel).
+ */
+export function agentCode(config: AgentConfig): string {
+	return `function(PEER){
+var CFG=${JSON.stringify(config).replace(/</g, '\\u003c')};var EMBED=!!CFG.app;
 /* Opaque origins have no storage or cookies: in-memory stand-ins keep site scripts running. */
 function mem(){var d=Object.create(null);return{getItem:function(k){return k in d?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d=Object.create(null)},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}}
 function patch(n){try{window[n].length}catch(e){Object.defineProperty(window,n,{value:mem(),configurable:true})}}
@@ -23,23 +34,23 @@ patch('localStorage');patch('sessionStorage');
 try{document.cookie}catch(e){var jar='';Object.defineProperty(Document.prototype,'cookie',{get:function(){return jar},set:function(v){var kv=String(v).split(';')[0];jar=jar?jar+'; '+kv:kv},configurable:true})}
 
 var mode='browse',pins=[],layer=null,box=null,focusId=null;
-function send(m){m.source='hitchflow-agent';try{parent.postMessage(m,'*')}catch(e){}}
+function send(m){m.source='hitchflow-agent';try{PEER().postMessage(m,EMBED?CFG.app:'*')}catch(e){}}
 var PREFIX=CFG.base.slice(0,CFG.base.length-CFG.host.length),HOSTS=CFG.hosts&&CFG.hosts.length?CFG.hosts:[CFG.host];
-function realPath(){var p=location.pathname;if(p.indexOf(PREFIX)!==0)return p;var rest=p.slice(PREFIX.length),i=rest.indexOf('/');return i<0?'/':rest.slice(i)}
+function realPath(){var p=location.pathname;if(EMBED||p.indexOf(PREFIX)!==0)return p;var rest=p.slice(PREFIX.length),i=rest.indexOf('/');return i<0?'/':rest.slice(i)}
 function bare(h){return String(h).toLowerCase().replace(/^www\\./,'')}
 function ours(h){h=bare(h);for(var i=0;i<HOSTS.length;i++)if(bare(HOSTS[i])===h)return true;return false}
 /* Where the page "really" is, so relative and root-relative URLs resolve against the site. */
 function virt(){return(CFG.protocol||'https:')+'//'+CFG.host+realPath()+location.search+location.hash}
 /* A URL the site's scripts use, mapped into the proxy when it points at one of the project's hosts. */
-function mapUrl(u){if(u==null)return u;var s=String(u);if(!s||s.charAt(0)==='#'||/^(data|blob|javascript|mailto|tel|about):/i.test(s))return u;
+function mapUrl(u){if(EMBED||u==null)return u;var s=String(u);if(!s||s.charAt(0)==='#'||/^(data|blob|javascript|mailto|tel|about):/i.test(s))return u;
   if(s.indexOf(PREFIX)===0||s.indexOf(location.origin+PREFIX)===0)return u;
   var t;try{t=new URL(s,virt())}catch(e){return u}
   if((t.protocol!=='http:'&&t.protocol!=='https:')||!ours(t.host))return u;
   return PREFIX+t.host+t.pathname+t.search+t.hash}
 /* Keep script-driven requests and navigation inside the proxy. */
 (function(){
-  var of=window.fetch;if(of)window.fetch=function(input,init){try{if(typeof input==='string'||(window.URL&&input instanceof URL))input=mapUrl(String(input));else if(input&&input.url){var m=mapUrl(input.url);if(m!==input.url)input=new Request(m,input)}}catch(e){}return of.call(this,input,init)};
-  if(window.XMLHttpRequest){var oo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(){if(arguments.length>1)arguments[1]=mapUrl(arguments[1]);return oo.apply(this,arguments)}}
+  if(!EMBED){var of=window.fetch;if(of)window.fetch=function(input,init){try{if(typeof input==='string'||(window.URL&&input instanceof URL))input=mapUrl(String(input));else if(input&&input.url){var m=mapUrl(input.url);if(m!==input.url)input=new Request(m,input)}}catch(e){}return of.call(this,input,init)};
+  if(window.XMLHttpRequest){var oo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(){if(arguments.length>1)arguments[1]=mapUrl(arguments[1]);return oo.apply(this,arguments)}}}
   ['pushState','replaceState'].forEach(function(n){var o=history[n];if(!o)return;history[n]=function(st,ti,u){var r=o.call(history,st,ti,u==null?u:mapUrl(u));setTimeout(function(){if(document.body)hello()},0);return r}});
   addEventListener('popstate',function(){setTimeout(function(){if(document.body)hello()},0)});
 })();
@@ -75,14 +86,14 @@ function render(){if(!document.body)return;ensure();layer.innerHTML='';var detac
 var t=null;function later(){clearTimeout(t);t=setTimeout(render,120)}
 addEventListener('resize',later);
 document.addEventListener('click',function(e){if(mode==='comment')return;var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;var h=a.getAttribute('href'),m=mapUrl(h);if(m!==h)a.setAttribute('href',m)},true);
-document.addEventListener('submit',function(e){e.preventDefault();e.stopPropagation();send({type:'blocked',what:'form'})},true);
+document.addEventListener('submit',function(e){if(EMBED)return;e.preventDefault();e.stopPropagation();send({type:'blocked',what:'form'})},true);
 function under(e){var el=document.elementFromPoint(e.clientX,e.clientY);if(!el||el.closest('[data-hitchflow-ui]'))return null;return el}
 document.addEventListener('mousemove',function(e){if((mode!=='comment'&&mode!=='edit')||!box||editing)return;var el=under(e);if(!el){box.style.display='none';return}var r=el.getBoundingClientRect();box.style.display='block';box.style.left=r.left+'px';box.style.top=r.top+'px';box.style.width=r.width+'px';box.style.height=r.height+'px'},true);
 /* Screenshots: the viewport as it looks now, with a marker where the pin goes. */
 var libWait=[],shotSeq=0;
 function loadLib(cb){if(window.modernScreenshot)return cb(window.modernScreenshot);libWait.push(cb);if(libWait.length>1)return;
   var done=function(){var w=libWait;libWait=[];w.forEach(function(f){f(window.modernScreenshot||null)})};
-  var sc=document.createElement('script');sc.src=location.origin+'/api/review-capture';sc.setAttribute('data-hitchflow-ui','');sc.onload=done;sc.onerror=done;(document.head||document.documentElement).appendChild(sc)}
+  var sc=document.createElement('script');sc.src=(CFG.app||location.origin)+'/api/review-capture';sc.setAttribute('data-hitchflow-ui','');sc.onload=done;sc.onerror=done;(document.head||document.documentElement).appendChild(sc)}
 /* The library reads browser-default styles from a helper iframe; in this sandboxed page that iframe
    would be cross-origin, so it gets a hidden shadow root with the same defaults instead. */
 function defaultsBox(){var host=document.createElement('div');host.setAttribute('data-hitchflow-ui','');
@@ -117,8 +128,9 @@ function startEdit(el,e){endEdit(true);var id=++shotSeq;
   var r=document.createRange();r.selectNodeContents(el);var sel=getSelection();if(sel){sel.removeAllRanges();sel.addRange(r)}}
 document.addEventListener('click',function(e){if(mode!=='edit')return;var el=under(e);if(!el)return;if(editing&&editing.el.contains(el))return;e.preventDefault();e.stopPropagation();if(box)box.style.display='none';var t=textTarget(el);if(t)startEdit(t,e);else send({type:'notext'})},true);
 document.addEventListener('click',function(e){if(mode!=='comment')return;var el=under(e);if(!el)return;e.preventDefault();e.stopPropagation();if(box)box.style.display='none';var id=++shotSeq;send({type:'place',anchor:anchorFor(el,e.clientX,e.clientY),path:realPath(),title:document.title,shot:id});setTimeout(function(){capture(e.clientX,e.clientY,id)},30)},true);
-addEventListener('message',function(e){if(e.source!==parent||!e.data||e.data.source!=='hitchflow-app')return;var m=e.data;
-  if(m.type==='mode'){if(m.mode!=='edit')endEdit(false);mode=m.mode;if(box)box.style.display='none';document.documentElement.style.cursor=mode==='comment'?'crosshair':mode==='edit'?'text':''}
+addEventListener('message',function(e){if(e.source!==PEER()||(EMBED&&e.origin!==CFG.app)||!e.data||e.data.source!=='hitchflow-app')return;var m=e.data;
+  if(m.type==='ready'){if(document.body)hello()}
+  else if(m.type==='mode'){if(m.mode!=='edit')endEdit(false);mode=m.mode;if(box)box.style.display='none';document.documentElement.style.cursor=mode==='comment'?'crosshair':mode==='edit'?'text':''}
   else if(m.type==='pins'){pins=m.pins||[];render()}
   else if(m.type==='focus'){focusId=m.id;render();var p=pins.filter(function(x){return x.id===m.id})[0];if(p){var at=resolve(p.anchor);scrollTo({top:Math.max(0,at.y-innerHeight/3),behavior:'smooth'})}}
 });
@@ -126,5 +138,9 @@ var mo=null;function hello(){send({type:'hello',path:realPath()+location.search,
   if(!mo&&window.MutationObserver){mo=new MutationObserver(function(ms){for(var i=0;i<ms.length;i++){var n=ms[i].target;if(n&&n.closest&&n.closest('[data-hitchflow-ui]'))continue;later();return}});mo.observe(document.body,{childList:true,subtree:true,attributes:false})}}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',hello);else hello();
 addEventListener('load',later);
-})();</script>`;
+}`;
+}
+
+export function agentScript(config: AgentConfig): string {
+	return `<script data-hitchflow-agent>(${agentCode(config)})(function(){return parent});</script>`;
 }

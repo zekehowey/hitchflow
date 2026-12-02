@@ -161,3 +161,93 @@ ${script}`
 		headers: { 'content-type': 'text/html; charset=utf-8' }
 	});
 }
+
+// A password-protected part of the site (like a Webflow site password), which the review proxy
+// can't fetch: /site/private/. The password is "letmein". Its pages load the review embed script
+// from the app (http://localhost:5173 unless ?app=<origin> said otherwise, remembered in a cookie).
+const PRIVATE_PASSWORD = 'letmein';
+const privatePage = (title: string, body: string, app: string) =>
+	page(title, body).replace(
+		'</head>',
+		`<script src="${app}/api/review-embed/script" async></script>\n</head>`
+	);
+
+export function privateSite(
+	method: string,
+	url: URL,
+	cookie: string,
+	body: Buffer | undefined
+): Response | null {
+	if (!url.pathname.startsWith('/site/private')) return null;
+	const cookies = new Map(
+		cookie
+			.split(';')
+			.map((c) => c.trim().split('='))
+			.filter((kv) => kv.length === 2) as [string, string][]
+	);
+	const headers: Record<string, string> = { 'content-type': 'text/html; charset=utf-8' };
+	const appParam = url.searchParams.get('app');
+	const app =
+		appParam && /^https?:\/\/[\w.:-]+$/.test(appParam)
+			? appParam
+			: decodeURIComponent(cookies.get('hf_app') ?? '') || 'http://localhost:5173';
+	if (appParam) headers['set-cookie'] = `hf_app=${encodeURIComponent(app)}; Path=/site/private`;
+
+	if (url.pathname === '/site/private/__password' && method === 'POST') {
+		const form = new URLSearchParams(body?.toString('utf8') ?? '');
+		const back = form.get('path') ?? '/site/private/';
+		if (form.get('pass') === PRIVATE_PASSWORD) {
+			return new Response(null, {
+				status: 303,
+				headers: {
+					location: back.startsWith('/site/private') ? back : '/site/private/',
+					'set-cookie': 'wf_pw=ok; Path=/site/private; HttpOnly'
+				}
+			});
+		}
+		return passwordPage(back, true);
+	}
+	if (cookies.get('wf_pw') !== 'ok') {
+		return passwordPage(url.pathname + url.search, false, headers);
+	}
+	const path = url.pathname.replace(/\/$/, '') || '/site/private';
+	if (path === '/site/private') {
+		return new Response(
+			privatePage(
+				'Launch plan',
+				`<section class="hero" data-w-id="private-hero">
+  <h1 id="private-headline">Secret launch plan</h1>
+  <p class="lead">Only people with the password can see this page.</p>
+  <a class="button" href="/site/private/team">Meet the team</a>
+</section>`,
+				app
+			),
+			{ headers }
+		);
+	}
+	if (path === '/site/private/team') {
+		return new Response(
+			privatePage(
+				'Team',
+				`<section class="hero"><h1 id="team-headline">The launch team</h1><p class="lead">Five people, one goal.</p></section>`,
+				app
+			),
+			{ headers }
+		);
+	}
+	return new Response('<h1>Not found</h1>', { status: 404, headers });
+}
+
+function passwordPage(back: string, wrong: boolean, headers: Record<string, string> = {}) {
+	return new Response(
+		`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Protected page</title></head>
+<body><h1>This page is password protected</h1>
+<form method="post" action="/site/private/__password">
+<input type="hidden" name="path" value="${escape(back).replace(/"/g, '&quot;')}">
+<label>Password <input type="password" name="pass" autofocus></label>
+<button type="submit">Submit</button>
+${wrong ? '<p role="alert">Incorrect password.</p>' : ''}
+</form></body></html>`,
+		{ status: 401, headers: { ...headers, 'content-type': 'text/html; charset=utf-8' } }
+	);
+}
