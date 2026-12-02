@@ -26,10 +26,18 @@ export interface SiteSummary {
 		recommendations?: boolean;
 	} | null;
 	/**
-	 * Webflow Enterprise configuration (redirects, robots.txt, llms.txt, well-known files,
-	 * sitemap), when the site is on Enterprise and the person may see some of it.
+	 * Webflow Enterprise features, when the site is on Enterprise and the person may see some of
+	 * them: SEO settings (redirects; robots.txt, llms.txt, well-known files and the sitemap) and the
+	 * Webflow team (the site's activity log, its members, and for admins the workspace audit log).
 	 */
-	enterprise?: { redirects: 'none' | 'view' | 'edit'; indexing: 'none' | 'view' | 'edit' } | null;
+	enterprise?: {
+		redirects: 'none' | 'view' | 'edit';
+		indexing: 'none' | 'view' | 'edit';
+		activity?: boolean;
+		members?: 'none' | 'view' | 'edit';
+		/** The workspace's audit log, for owners and admins when the token can read it. */
+		auditLog?: boolean;
+	} | null;
 	/** What the sidebar needs to know. */
 	can: {
 		people: boolean;

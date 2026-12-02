@@ -43,10 +43,32 @@ import {
 } from '../../src/lib/server/enterprise/webflow';
 import { enterpriseSummary } from '../../src/lib/server/sites';
 import {
+	grantSiteAccess,
+	listActivity,
+	listAudit,
+	listSiteMembers,
+	listWorkspaceMembers,
+	removeSiteAccess,
+	setSiteRole,
+	siteMember,
+	siteMemberByEmail
+} from '../../src/lib/server/enterprise/team';
+import {
+	actorLabel,
+	describeAudit,
+	eventGroup,
+	eventLabel,
+	sameRole,
+	viaLabel
+} from '../../src/lib/webflow-team';
+import { CUSTOM_ROLES } from '../mock-webflow/team';
+import {
 	mergePolicies,
 	normalizePolicy,
 	presetPolicy,
-	seesEnterprise
+	seesEnterprise,
+	seesSeo,
+	seesTeam
 } from '../../src/lib/permissions/policy';
 
 const ACME = '6407f0b1a6d5cba5bd2a1e83';
@@ -73,6 +95,7 @@ function setup(
 				id: ACME,
 				displayName: 'Acme',
 				shortName: 'acme',
+				workspaceId: 'ws1',
 				enterprise: {
 					sitemap: true,
 					llms: true,
@@ -236,6 +259,12 @@ describe('which Enterprise parts a site has', () => {
 			llms: true,
 			sitemap: true,
 			plan: 'CMS Hosting',
+			// This token wasn't given the team's scopes, so those are named as missing.
+			activity: false,
+			members: false,
+			workspaceMembers: false,
+			auditLog: false,
+			missingScopes: ['site_activity:read', 'site_access:read'],
 			v: ENTERPRISE_PROBES
 		});
 	});
@@ -383,11 +412,29 @@ describe('against the mock', () => {
 
 describe('who sees SEO settings', () => {
 	it('gives presets their rights', () => {
-		expect(presetPolicy('manager').enterprise).toEqual({ redirects: 'edit', indexing: 'edit' });
-		expect(presetPolicy('editor').enterprise).toEqual({ redirects: 'edit', indexing: 'view' });
-		expect(presetPolicy('viewer').enterprise).toEqual({ redirects: 'view', indexing: 'view' });
+		expect(presetPolicy('manager').enterprise).toEqual({
+			redirects: 'edit',
+			indexing: 'edit',
+			activity: true,
+			members: 'edit'
+		});
+		expect(presetPolicy('editor').enterprise).toEqual({
+			redirects: 'edit',
+			indexing: 'view',
+			activity: true,
+			members: 'none'
+		});
+		expect(presetPolicy('viewer').enterprise).toEqual({
+			redirects: 'view',
+			indexing: 'view',
+			activity: false,
+			members: 'none'
+		});
 		expect(seesEnterprise(presetPolicy('author'))).toBe(false);
 		expect(seesEnterprise(presetPolicy('reviewer'))).toBe(false);
+		expect(seesTeam(presetPolicy('editor'))).toBe(true);
+		expect(seesTeam(presetPolicy('viewer'))).toBe(false);
+		expect(seesSeo(presetPolicy('viewer'))).toBe(true);
 	});
 
 	it("gives roles saved before their preset's rights, one by one", () => {
@@ -395,39 +442,262 @@ describe('who sees SEO settings', () => {
 		delete old.enterprise;
 		expect(normalizePolicy(old, 'editor').enterprise).toEqual({
 			redirects: 'edit',
-			indexing: 'view'
+			indexing: 'view',
+			activity: true,
+			members: 'none'
 		});
 		expect(normalizePolicy(old, 'author').enterprise).toEqual({
 			redirects: 'none',
-			indexing: 'none'
+			indexing: 'none',
+			activity: false,
+			members: 'none'
 		});
+		// Saved with 7e-1's rights only: the new ones come from the preset.
 		expect(
-			normalizePolicy({ ...old, enterprise: { redirects: 'none' } }, 'manager').enterprise
-		).toEqual({ redirects: 'none', indexing: 'edit' });
+			normalizePolicy({ ...old, enterprise: { redirects: 'none', indexing: 'view' } }, 'manager')
+				.enterprise
+		).toEqual({ redirects: 'none', indexing: 'view', activity: true, members: 'edit' });
 		expect(
-			normalizePolicy({ ...old, enterprise: { redirects: 'bogus' } }, 'viewer').enterprise
-		).toEqual({ redirects: 'view', indexing: 'view' });
+			normalizePolicy(
+				{ ...old, enterprise: { redirects: 'bogus', activity: 'yes', members: 'all' } },
+				'viewer'
+			).enterprise
+		).toEqual({ redirects: 'view', indexing: 'view', activity: false, members: 'none' });
+		expect(
+			normalizePolicy({ ...old, enterprise: { activity: false, members: 'view' } }, 'manager')
+				.enterprise
+		).toEqual({ redirects: 'edit', indexing: 'edit', activity: false, members: 'view' });
 	});
 
 	it('merges to the most of each', () => {
 		const a = {
 			...presetPolicy('author'),
-			enterprise: { redirects: 'edit' as const, indexing: 'none' as const }
+			enterprise: {
+				redirects: 'edit' as const,
+				indexing: 'none' as const,
+				activity: false,
+				members: 'view' as const
+			}
 		};
 		expect(mergePolicies([a, presetPolicy('viewer')]).enterprise).toEqual({
 			redirects: 'edit',
-			indexing: 'view'
+			indexing: 'view',
+			activity: false,
+			members: 'view'
 		});
+		expect(mergePolicies([a, presetPolicy('editor')]).enterprise.activity).toBe(true);
 	});
 
-	it('shows the sidebar entry only on Enterprise sites', () => {
+	it('shows the sidebar entries only on Enterprise sites', () => {
 		const on = { ...NOT_ENTERPRISE, enterprise: true };
 		expect(enterpriseSummary(on, presetPolicy('editor'))).toEqual({
 			redirects: 'edit',
-			indexing: 'view'
+			indexing: 'view',
+			activity: true,
+			members: 'none',
+			auditLog: false
 		});
 		expect(enterpriseSummary(NOT_ENTERPRISE, presetPolicy('manager'))).toBeNull();
 		expect(enterpriseSummary(null, presetPolicy('manager'))).toBeNull();
 		expect(enterpriseSummary(on, presetPolicy('author'))).toBeNull();
+		// The workspace audit log is for admins, when the token can read it.
+		expect(enterpriseSummary({ ...on, auditLog: true }, presetPolicy('author'), true)).toEqual({
+			redirects: 'none',
+			indexing: 'none',
+			activity: false,
+			members: 'none',
+			auditLog: true
+		});
+		expect(enterpriseSummary(on, presetPolicy('author'), true)).toBeNull();
+	});
+});
+
+const TEAM_SCOPES = [
+	'sites:read',
+	'site_config:read',
+	'site_activity:read',
+	'site_access:read',
+	'site_access:write',
+	'workspace_members:read',
+	'workspace_activity:read'
+];
+
+describe('the Webflow team', () => {
+	it('detects the activity log, members and the workspace', async () => {
+		const db = await sites();
+		const { client } = setup(TEAM_SCOPES);
+		expect(
+			await readEnterprise(db, 'acme', client, ACME, null, 'ws1').then(
+				({ activity, members, workspaceMembers, auditLog, missingScopes }) => ({
+					activity,
+					members,
+					workspaceMembers,
+					auditLog,
+					missingScopes
+				})
+			)
+		).toEqual({
+			activity: true,
+			members: true,
+			workspaceMembers: true,
+			auditLog: true,
+			missingScopes: []
+		});
+		// Without the workspace's id, the workspace isn't asked about.
+		expect(await readEnterprise(db, 'acme', client, ACME)).toMatchObject({
+			workspaceMembers: false,
+			auditLog: false
+		});
+	});
+
+	it('pages the activity log, newest first', async () => {
+		const { client } = setup(TEAM_SCOPES);
+		const first = await listActivity(client, ACME);
+		expect(first.events).toHaveLength(100);
+		expect(first.total).toBe(230);
+		expect(first.events[0].createdOn >= first.events[99].createdOn).toBe(true);
+		const last = await listActivity(client, ACME, 200);
+		expect(last.events).toHaveLength(30);
+		// Older events have no source; system events no person.
+		expect(last.events.some((e) => e.source === null)).toBe(true);
+		expect(first.events.some((e) => e.user === null && e.source === 'SYSTEM')).toBe(true);
+		await expect(listActivity(client, GLOBEX)).rejects.toMatchObject({ status: 403 });
+	});
+
+	it('describes events', () => {
+		expect(eventLabel({ event: 'cms_item', resourceOperation: 'CREATED' })).toBe(
+			'Created a CMS item'
+		);
+		expect(eventLabel({ event: 'cms_collection', resourceOperation: 'DELETED' })).toBe(
+			'Deleted a CMS collection'
+		);
+		expect(eventLabel({ event: 'site_published', resourceOperation: 'PUBLISHED' })).toBe(
+			'Published the site'
+		);
+		expect(eventLabel({ event: 'something_new', resourceOperation: null })).toBe('Something new');
+		expect(eventGroup('page_renamed')).toBe('pages');
+		expect(eventGroup('something_new')).toBe('other');
+		const by = {
+			user: { displayName: 'Ada Park' },
+			source: 'WEBFLOW_AI' as const,
+			actorType: 'user' as const
+		};
+		expect(actorLabel(by)).toBe('Ada Park');
+		expect(viaLabel(by)).toBe('with Webflow AI');
+		expect(actorLabel({ user: null, source: 'SYSTEM', actorType: null })).toBe('Webflow');
+		expect(actorLabel({ user: null, source: 'WEBFLOW_MCP', actorType: 'agent' })).toBe(
+			'An AI agent'
+		);
+		expect(
+			viaLabel({ user: { displayName: 'Ada' }, source: 'DESIGNER', actorType: 'user' })
+		).toBeNull();
+	});
+
+	it('grants, changes and removes access', async () => {
+		const { client, mock } = setup(TEAM_SCOPES);
+		const before = await listSiteMembers(client, ACME);
+		expect(before.map((m) => m.email)).not.toContain('fran@acme.example');
+		expect(before).toHaveLength(7);
+		const gus = before.find((m) => m.email === 'gus@client.example')!;
+		expect(gus.roles).toMatchObject({ site: 'custom', siteRoleId: CUSTOM_ROLES[0] });
+
+		const fran = await grantSiteAccess(client, ACME, {
+			email: 'fran@acme.example',
+			siteRole: 'marketer'
+		});
+		expect(fran.roles.site).toBe('marketer');
+		await expect(
+			grantSiteAccess(client, ACME, { email: 'fran@acme.example', siteRole: 'designer' })
+		).rejects.toMatchObject({ status: 409 });
+		await expect(
+			grantSiteAccess(client, ACME, { email: 'nobody@acme.example', siteRole: 'designer' })
+		).rejects.toMatchObject({ status: 404 });
+		await expect(
+			grantSiteAccess(client, ACME, { email: 'ivy@acme.example', siteRole: 'custom' })
+		).rejects.toMatchObject({ status: 400 });
+		const ivy = await grantSiteAccess(client, ACME, {
+			email: 'ivy@acme.example',
+			siteRole: 'custom',
+			siteRoleId: CUSTOM_ROLES[1]
+		});
+		expect(ivy.roles).toMatchObject({ site: 'custom', siteRoleId: CUSTOM_ROLES[1] });
+
+		const changed = await setSiteRole(client, ACME, fran.id, { siteRole: 'designer' });
+		expect(changed.roles.site).toBe('designer');
+		expect((await siteMember(client, ACME, fran))?.roles.site).toBe('designer');
+		expect((await siteMemberByEmail(client, ACME, 'FRAN@acme.example'))?.id).toBe(fran.id);
+
+		const ada = before.find((m) => m.roles.workspace === 'owner')!;
+		await expect(setSiteRole(client, ACME, ada.id, { siteRole: 'reviewer' })).rejects.toMatchObject(
+			{
+				status: 409
+			}
+		);
+
+		await removeSiteAccess(client, ACME, fran.id);
+		expect(await siteMember(client, ACME, fran)).toBeNull();
+		// Removing again is fine.
+		await removeSiteAccess(client, ACME, fran.id);
+		expect(mock.team.members(ACME).some((m) => m.email === 'fran@acme.example')).toBe(false);
+	});
+
+	it('compares roles, custom ones by id', () => {
+		expect(sameRole({ site: 'designer' }, { site: 'designer', siteRoleId: null })).toBe(true);
+		expect(sameRole({ site: 'designer' }, { site: 'marketer' })).toBe(false);
+		expect(sameRole({ site: 'custom', siteRoleId: 'a' }, { site: 'custom', siteRoleId: 'b' })).toBe(
+			false
+		);
+		expect(sameRole({ site: 'custom', siteRoleId: 'a' }, { site: 'custom', siteRoleId: 'a' })).toBe(
+			true
+		);
+	});
+
+	it('reads the workspace members and audit log', async () => {
+		const { client } = setup(TEAM_SCOPES);
+		const people = await listWorkspaceMembers(client, 'ws1');
+		expect(people).toHaveLength(9);
+		expect(people[0]).toMatchObject({ roles: { workspace: 'owner' } });
+		const all = await listAudit(client, 'ws1', {});
+		expect(all.total).toBe(60);
+		expect(all.events[0].timestamp).toBeTruthy();
+		const signIns = await listAudit(client, 'ws1', { eventType: 'user_access' });
+		expect(signIns.events.every((e) => e.eventType === 'user_access')).toBe(true);
+		const recent = await listAudit(client, 'ws1', {
+			from: new Date(Date.parse('2026-12-01T17:00:00Z') - 2 * 86_400_000).toISOString()
+		});
+		expect(recent.events.length).toBeLessThan(all.events.length);
+		await expect(listAudit(client, 'ws-other', {})).rejects.toMatchObject({ status: 403 });
+	});
+
+	it('describes audit events', () => {
+		expect(
+			describeAudit({
+				eventType: 'site_membership',
+				eventSubType: 'user_role_updated',
+				payload: {
+					site: { slug: 'acme' },
+					targetUser: { email: 'dev@acme.example' },
+					roleName: 'designer',
+					previousRoleName: 'marketer'
+				}
+			})
+		).toBe('Changed dev@acme.example’s role on acme from marketer to designer');
+		expect(
+			describeAudit({
+				eventType: 'user_access',
+				eventSubType: 'login',
+				payload: { method: 'sso', location: 'Lisbon, PT' }
+			})
+		).toBe('Signed in (SSO) from Lisbon, PT');
+		expect(
+			describeAudit({
+				eventType: 'workspace_setting',
+				eventSubType: 'setting_updated',
+				payload: { setting: 'ai_toggle', value: 'false' }
+			})
+		).toBe('Turned off Webflow AI');
+		expect(
+			describeAudit({ eventType: 'new_thing', eventSubType: 'it_happened', payload: null })
+		).toBe('new thing: it happened');
 	});
 });

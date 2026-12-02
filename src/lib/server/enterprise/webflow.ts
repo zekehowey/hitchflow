@@ -26,13 +26,21 @@ export function isUnavailable(e: unknown): boolean {
 	return e instanceof WebflowApiError && (e.status === 403 || e.status === 404);
 }
 
+/** The scope a 403 says the token lacks, when that's why Webflow refused. */
+export function missingScope(e: unknown): string | null {
+	if (!(e instanceof WebflowApiError) || e.status !== 403) return null;
+	if (e.code !== 'missing_scopes' && !/missing scope/i.test(e.message)) return null;
+	return e.message.match(/missing scopes?:?\s*([a-z_]+:[a-z]+)/i)?.[1] ?? '';
+}
+
 /** Which Enterprise configuration the site has, read from Webflow and stored on the site. */
 export async function readEnterprise(
 	db: Db,
 	siteId: string,
 	client: WebflowClient,
 	webflowSiteId: string,
-	previous: SiteEnterprise | null = null
+	previous: SiteEnterprise | null = null,
+	workspaceId: string | null = null
 ): Promise<SiteEnterprise> {
 	const wf = site(webflowSiteId);
 	const before = previous ?? NOT_ENTERPRISE;
@@ -46,14 +54,32 @@ export async function readEnterprise(
 		await store(db, siteId, result);
 		return result;
 	}
-	const probe = async <T>(read: () => Promise<T>, missing: T, known: T): Promise<T> => {
+	const missingScopes: string[] = [];
+	const probe = async <T>(
+		read: () => Promise<T>,
+		missing: T,
+		known: T,
+		scope?: string
+	): Promise<T> => {
 		try {
 			return await read();
 		} catch (e) {
+			const lacks = missingScope(e);
+			if (lacks !== null && scope) missingScopes.push(lacks || scope);
 			if (isUnavailable(e) || (e instanceof WebflowApiError && e.status === 400)) return missing;
 			return known;
 		}
 	};
+	const readable = (path: string, scope: string, known: boolean | undefined) =>
+		probe(
+			() =>
+				client
+					.request('GET', path, { priority: 'background', query: { limit: 1 } })
+					.then(() => true),
+			false,
+			known ?? false,
+			scope
+		);
 	const beta = { beta: true, priority: 'background' as const };
 	const [robotsText, llms, sitemap, plan] = [
 		await probe(
@@ -83,7 +109,29 @@ export async function readEnterprise(
 			before.plan
 		)
 	];
-	result = { enterprise: true, robotsText, llms, sitemap, plan, v: ENTERPRISE_PROBES };
+	// The Webflow team: the site's activity log and members, and the workspace's members and
+	// audit log (which only a workspace token can read).
+	const ws = workspaceId ? `/workspaces/${encodeURIComponent(workspaceId)}` : null;
+	const activity = await readable(`${wf}/activity_logs`, 'site_activity:read', before.activity);
+	const members = await readable(`${wf}/members`, 'site_access:read', before.members);
+	const workspaceMembers = ws
+		? await readable(`${ws}/members`, 'workspace_members:read', before.workspaceMembers)
+		: false;
+	// Not a scope a site token can be given, so a refusal isn't reported as missing.
+	const auditLog = ws ? await readable(`${ws}/audit_logs`, '', before.auditLog) : false;
+	result = {
+		enterprise: true,
+		robotsText,
+		llms,
+		sitemap,
+		plan,
+		activity,
+		members,
+		workspaceMembers,
+		auditLog,
+		missingScopes: [...new Set(missingScopes.filter(Boolean))],
+		v: ENTERPRISE_PROBES
+	};
 	await store(db, siteId, result);
 	return result;
 }
@@ -98,7 +146,8 @@ async function store(db: Db, siteId: string, value: SiteEnterprise) {
 /** The site's Enterprise configuration, re-read when the copy is old, from before, or `fresh`. */
 export async function siteEnterprise(
 	db: Db,
-	s: Pick<schema.Site, 'id' | 'webflowSiteId' | 'enterpriseCache' | 'enterpriseAt'>,
+	s: Pick<schema.Site, 'id' | 'webflowSiteId' | 'enterpriseCache' | 'enterpriseAt'> &
+		Partial<Pick<schema.Site, 'workspaceId'>>,
 	client: () => Promise<WebflowClient>,
 	options: { fresh?: boolean } = {}
 ): Promise<SiteEnterprise> {
@@ -106,7 +155,14 @@ export async function siteEnterprise(
 	const current = s.enterpriseCache && (s.enterpriseCache.v ?? 0) >= ENTERPRISE_PROBES;
 	if (current && !options.fresh && age < ENTERPRISE_MAX_AGE_MS) return s.enterpriseCache!;
 	try {
-		return await readEnterprise(db, s.id, await client(), s.webflowSiteId, s.enterpriseCache);
+		return await readEnterprise(
+			db,
+			s.id,
+			await client(),
+			s.webflowSiteId,
+			s.enterpriseCache,
+			s.workspaceId ?? null
+		);
 	} catch (e) {
 		if (s.enterpriseCache) return s.enterpriseCache;
 		throw e;

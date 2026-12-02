@@ -64,16 +64,25 @@ export const NO_ECOMMERCE: EcommerceRights = {
 };
 
 /**
- * Webflow Enterprise site configuration. Redirects: the site's 301 redirects. Indexing: robots.txt,
- * llms.txt, well-known files and which pages and CMS items are in the sitemap. Both only show on
- * Enterprise sites.
+ * Webflow Enterprise. Redirects: the site's 301 redirects. Indexing: robots.txt, llms.txt,
+ * well-known files and which pages and CMS items are in the sitemap. Activity: the site's activity
+ * log in Webflow (Designer changes, publishes and the rest, with who made them). Members: who has
+ * access to the site in Webflow, with their Webflow role (view), or also granting, changing and
+ * removing it (edit). All of them only show on Enterprise sites.
  */
 export interface EnterpriseRights {
 	redirects: Access;
 	indexing: Access;
+	activity: boolean;
+	members: Access;
 }
 
-export const NO_ENTERPRISE: EnterpriseRights = { redirects: 'none', indexing: 'none' };
+export const NO_ENTERPRISE: EnterpriseRights = {
+	redirects: 'none',
+	indexing: 'none',
+	activity: false,
+	members: 'none'
+};
 
 export interface Policy {
 	modules: Record<Module, boolean>;
@@ -168,7 +177,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				siteDomains: 'all',
 				locales: 'all',
 				ecommerce: { products: 'edit', stock: true, orders: 'edit', refunds: true },
-				enterprise: { redirects: 'edit', indexing: 'edit' },
+				enterprise: { redirects: 'edit', indexing: 'edit', activity: true, members: 'edit' },
 				cms: {
 					default: rule({
 						access: 'edit',
@@ -193,7 +202,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				// Products are content; orders (customers' details) are for site managers.
 				ecommerce: { products: 'edit', stock: true, orders: 'none', refunds: false },
 				// Redirects go with changing addresses; robots.txt and the rest are for site managers.
-				enterprise: { redirects: 'edit', indexing: 'view' },
+				enterprise: { redirects: 'edit', indexing: 'view', activity: true, members: 'none' },
 				cms: {
 					default: rule({ access: 'edit', create: true, publish: true, archive: true }),
 					collections: {}
@@ -246,7 +255,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				siteDomains: 'all',
 				locales: 'all',
 				ecommerce: { ...NO_ECOMMERCE, products: 'view' },
-				enterprise: { redirects: 'view', indexing: 'view' },
+				enterprise: { redirects: 'view', indexing: 'view', activity: false, members: 'none' },
 				cms: { default: rule({ access: 'view' }), collections: {} }
 			};
 	}
@@ -345,7 +354,9 @@ export function mergePolicies(policies: Policy[]): Policy {
 			},
 			enterprise: {
 				redirects: most(ACCESS_ORDER, acc.enterprise.redirects, p.enterprise.redirects),
-				indexing: most(ACCESS_ORDER, acc.enterprise.indexing, p.enterprise.indexing)
+				indexing: most(ACCESS_ORDER, acc.enterprise.indexing, p.enterprise.indexing),
+				activity: acc.enterprise.activity || p.enterprise.activity,
+				members: most(ACCESS_ORDER, acc.enterprise.members, p.enterprise.members)
 			},
 			cms: { default: mergeRules(acc.cms.default, p.cms.default), collections }
 		};
@@ -564,13 +575,23 @@ function normalizeEnterprise(raw: unknown, fallback: EnterpriseRights): Enterpri
 		x === 'none' || x === 'view' || x === 'edit' ? x : d;
 	return {
 		redirects: access(e.redirects, fallback.redirects),
-		indexing: access(e.indexing, fallback.indexing)
+		indexing: access(e.indexing, fallback.indexing),
+		activity: typeof e.activity === 'boolean' ? e.activity : fallback.activity,
+		members: access(e.members, fallback.members)
 	};
 }
 
-/** Whether a policy shows any of a site's Enterprise configuration. */
-export const seesEnterprise = (policy: Pick<Policy, 'enterprise'>) =>
+/** Whether a policy shows the SEO settings of an Enterprise site. */
+export const seesSeo = (policy: Pick<Policy, 'enterprise'>) =>
 	policy.enterprise.redirects !== 'none' || policy.enterprise.indexing !== 'none';
+
+/** Whether a policy shows the site's Webflow team: its activity log or members. */
+export const seesTeam = (policy: Pick<Policy, 'enterprise'>) =>
+	policy.enterprise.activity || policy.enterprise.members !== 'none';
+
+/** Whether a policy shows any of a site's Enterprise features. */
+export const seesEnterprise = (policy: Pick<Policy, 'enterprise'>) =>
+	seesSeo(policy) || seesTeam(policy);
 
 /** Whether a policy shows the shop at all. */
 export const seesShop = (policy: Pick<Policy, 'ecommerce'>) =>
