@@ -56,6 +56,8 @@ export interface ClientOptions {
 
 export interface RequestOptions {
 	query?: Record<string, string | number | boolean | undefined | null>;
+	/** Call Webflow's beta API (same paths, under /beta instead of /v2). */
+	beta?: boolean;
 	body?: unknown;
 	priority?: Priority;
 	signal?: AbortSignal;
@@ -104,7 +106,7 @@ export function createWebflowClient(options: ClientOptions) {
 
 	async function request<T>(method: string, path: string, req: RequestOptions = {}): Promise<T> {
 		const priority = req.priority ?? 'interactive';
-		const url = new URL(base + path);
+		const url = new URL((req.beta ? base.replace(/\/v2$/, '/beta') : base) + path);
 		for (const [k, v] of Object.entries(req.query ?? {})) {
 			if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
 		}
