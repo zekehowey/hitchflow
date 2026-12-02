@@ -8,6 +8,7 @@ import { schema } from '#lib/server/db/index.js';
 import { isAdminRole } from '#lib/access.js';
 import { themeHead } from '#lib/server/theme-head.js';
 import { embedFrameAncestors, embedToken } from '#lib/server/review/embed.js';
+import { authenticateToken, bearerToken } from '#lib/server/api-tokens.js';
 
 export const handle: Handle = async ({ event, resolve }) => {
 	const db = getDb();
@@ -16,6 +17,28 @@ export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.user = null;
 	event.locals.viewAs = null;
 	event.locals.sessionId = null;
+	event.locals.apiToken = null;
+
+	// The MCP endpoint takes personal API tokens only, never the session cookie, so a web page
+	// can't make a signed-in browser call it.
+	if (event.url.pathname === MCP_PATH) {
+		const raw = bearerToken(event.request);
+		if (raw && event.request.method === 'POST') {
+			try {
+				const check = await authenticateToken(db, raw);
+				if (!check.ok) return tokenRefused(check.status, check.message, event.url);
+				event.locals.user = check.user;
+				event.locals.apiToken = check.token;
+			} catch {
+				return tokenRefused(401, 'This API token is not valid.', event.url);
+			}
+		}
+		const response = await resolve(event);
+		response.headers.set('X-Content-Type-Options', 'nosniff');
+		response.headers.set('X-Frame-Options', 'DENY');
+		return response;
+	}
+
 	try {
 		const session = await validateSession(db, event.cookies, event.url);
 		if (session) {
@@ -79,6 +102,21 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 	return response;
 };
+
+const MCP_PATH = '/api/mcp';
+
+function tokenRefused(status: 401 | 429, message: string, url: URL) {
+	return json(
+		{ jsonrpc: '2.0', id: null, error: { code: -32001, message } },
+		{
+			status,
+			headers:
+				status === 401
+					? { 'WWW-Authenticate': `Bearer realm="${url.host}", error="invalid_token"` }
+					: { 'Retry-After': '60' }
+		}
+	);
+}
 
 /** Unexpected errors go to the Worker's logs (Cloudflare dashboard → Workers → Logs). */
 export const handleError: HandleServerError = ({ kind, error, event }) => {

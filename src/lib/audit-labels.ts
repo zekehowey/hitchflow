@@ -33,6 +33,8 @@ export const AUDIT_LABELS: Record<string, string> = {
 	'integration.hook.update': 'Changed a webhook',
 	'integration.hook.delete': 'Deleted a webhook',
 	'integration.hook.rotate': 'Made a new webhook signing secret',
+	'api_token.create': 'Made an API token',
+	'api_token.revoke': 'Revoked an API token',
 	'user.view_as': 'Viewed the app as someone else',
 	'passkey.add': 'Added a passkey',
 	'site.publish': 'Published the site',

@@ -35,6 +35,10 @@ export interface SiteAccess {
 export async function requireSite(siteId: string): Promise<SiteAccess> {
 	const user = requireUser();
 	const { locals } = getRequestEvent();
+	// An API token limited to some sites can't see the others.
+	if (locals.apiToken?.siteIds && !locals.apiToken.siteIds.includes(siteId)) {
+		error(404, 'Site not found.');
+	}
 	const site = await locals.db.select().from(schema.sites).where(eq(schema.sites.id, siteId)).get();
 	if (!site) error(404, 'Site not found.');
 	const resolved = await resolveSiteAccess(locals.db, user, siteId);
