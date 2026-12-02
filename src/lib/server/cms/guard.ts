@@ -16,6 +16,7 @@ import {
 import { itemScopeSql } from '#lib/server/permissions.js';
 import { schema } from '#lib/server/db/index.js';
 import { requireSite } from '#lib/server/guard.js';
+import { requireLocale, type LocaleRef } from '#lib/server/locale-guard.js';
 import { publish } from '#lib/server/realtime.js';
 import { clientForSite } from '#lib/server/webflow/access.js';
 import { WebflowApiError } from '#lib/server/webflow/client.js';
@@ -100,13 +101,32 @@ export function webflowSaid(e: WebflowApiError): string {
 	return `Webflow said: ${[e.message, ...details].join(' — ')}`;
 }
 
-/** Loads what a write needs, after checking the person's role allows `need` on the collection. */
-export async function writer(siteId: string, collectionId: string, need: CmsAction) {
+/**
+ * Loads what a write needs, after checking the person's role allows `need` on the collection and
+ * in the language: the primary, or the secondary locale `cmsLocaleId` names.
+ */
+export async function writer(
+	siteId: string,
+	collectionId: string,
+	need: CmsAction,
+	localeRef: LocaleRef = {}
+) {
 	const access = await requireSite(siteId);
 	const { collection, rule, modes } = await visibleCollection(access.policy, siteId, collectionId);
 	const decision = canCms(access.policy, need, collectionId, collection.displayName);
 	if (!decision.ok) error(403, decision.reason);
-	return { ...access, collection, rule, modes, client: await clientForSite(access.site) };
+	const locale = await requireLocale(access, localeRef);
+	// The secondary locale being written, if any: '' writes the primary.
+	const cmsLocaleId = locale && !locale.primary ? locale.cmsLocaleId : '';
+	return {
+		...access,
+		collection,
+		rule,
+		modes,
+		locale,
+		cmsLocaleId,
+		client: await clientForSite(access.site)
+	};
 }
 
 /** Refuses items outside the person's item scope (e.g. someone else's, for "own items" roles). */

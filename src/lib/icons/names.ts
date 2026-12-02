@@ -34,6 +34,7 @@ export type IconName =
 	| 'InfoIcon'
 	| 'ItalicIcon'
 	| 'KeyIcon'
+	| 'LanguagesIcon'
 	| 'LayersIcon'
 	| 'LayoutDashboardIcon'
 	| 'LinkIcon'

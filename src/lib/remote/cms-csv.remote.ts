@@ -12,6 +12,7 @@ import * as v from 'valibot';
 import { canCms, richTextViolations, type CollectionRule } from '#lib/permissions/policy.js';
 import { itemScopeSql } from '#lib/server/permissions.js';
 import { schema } from '#lib/server/db/index.js';
+import { requireLocale } from '#lib/server/locale-guard.js';
 import { requireSite } from '#lib/server/guard.js';
 import { audit } from '#lib/server/audit.js';
 import { recordRevision } from '#lib/server/cms/history.js';
@@ -235,6 +236,8 @@ async function requireImport(input: ImportInput) {
 	const canCreate = canCms(policy, 'create', input.collectionId).ok;
 	const canEdit = canCms(policy, 'edit', input.collectionId).ok;
 	if (!canCreate && !canEdit) error(403, 'Your role can’t add or edit items in this collection.');
+	// Imports write the primary language.
+	await requireLocale(access);
 
 	const columns = input.columns as ImportColumn[];
 	const mapped = columns.filter((c): c is string => !!c && c !== ID_COLUMN);
@@ -314,7 +317,9 @@ async function requireImport(input: ImportInput) {
 		const mine = await db()
 			.select({ n: sql<number>`count(*)` })
 			.from(t)
-			.where(and(eq(t.collectionId, input.collectionId), eq(t.createdBy, user.id)))
+			.where(
+				and(eq(t.collectionId, input.collectionId), eq(t.localeId, ''), eq(t.createdBy, user.id))
+			)
 			.get();
 		createQuota = Math.max(0, rule.maxItems - (mine?.n ?? 0));
 	}

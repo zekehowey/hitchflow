@@ -37,6 +37,15 @@
 					...(current.can.modules.cms
 						? [{ title: 'CMS', href: `/s/${current.id}/cms`, icon: 'DatabaseIcon' } as NavItem]
 						: []),
+					...(current.can.modules.cms && (current.languages ?? 0) > 0
+						? [
+								{
+									title: 'Translations',
+									href: `/s/${current.id}/translations`,
+									icon: 'LanguagesIcon'
+								} as NavItem
+							]
+						: []),
 					...(current.can.publishSite
 						? [{ title: 'Publish', href: `/s/${current.id}/publish`, icon: 'SendIcon' } as NavItem]
 						: []),

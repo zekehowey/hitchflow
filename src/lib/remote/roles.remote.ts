@@ -2,6 +2,8 @@
 import { command, query, getRequestEvent } from '$app/server';
 import { error } from '@sveltejs/kit';
 import { and, asc, eq, sql } from 'drizzle-orm';
+import { siteLocales } from '#lib/server/locales.js';
+import { clientForSite } from '#lib/server/webflow/access.js';
 import * as v from 'valibot';
 import { newId } from '#lib/server/crypto.js';
 import { schema } from '#lib/server/db/index.js';
@@ -53,6 +55,17 @@ const PolicySchema = v.object({
 	// Optional: roles saved from a tab opened before this setting existed.
 	settings: v.optional(v.boolean(), false),
 	siteDomains: v.optional(v.picklist(['all', 'staging']), 'all'),
+	// Locale tags, or every language. Optional like `settings`.
+	locales: v.optional(
+		v.union([
+			v.literal('all'),
+			v.pipe(
+				v.array(v.pipe(v.string(), v.regex(/^[A-Za-z0-9-]{1,35}$/, 'Unknown language.'))),
+				v.maxLength(100)
+			)
+		]),
+		'all'
+	),
 	cms: v.object({ default: Rule, collections: v.record(Id, Rule) })
 });
 
@@ -110,7 +123,7 @@ export const listRoles = query(Id, async (siteId) => {
 });
 
 export const getRole = query(v.object({ siteId: Id, roleId: Id }), async ({ siteId, roleId }) => {
-	await requireRoleManager(siteId);
+	const { site } = await requireRoleManager(siteId);
 	const role = await db()
 		.select()
 		.from(schema.roles)
@@ -126,6 +139,10 @@ export const getRole = query(v.object({ siteId: Id, roleId: Id }), async ({ site
 		.from(schema.wfCollections)
 		.where(eq(schema.wfCollections.siteId, siteId))
 		.orderBy(asc(schema.wfCollections.displayName));
+	// The site's languages, for the role's language limits. Without them, the copy we have.
+	const locales = await siteLocales(db(), site, () => clientForSite(site)).catch(
+		() => site.localesCache ?? []
+	);
 	return {
 		id: role.id,
 		name: role.name,
@@ -133,7 +150,8 @@ export const getRole = query(v.object({ siteId: Id, roleId: Id }), async ({ site
 		base: role.base,
 		policy: normalizePolicy(role.policy, role.base),
 		updatedAt: role.updatedAt.toISOString(),
-		collections
+		collections,
+		locales: locales.map((l) => ({ tag: l.tag, displayName: l.displayName, primary: l.primary }))
 	};
 });
 

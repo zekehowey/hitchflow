@@ -194,7 +194,12 @@ export const scheduleItems = command(
 			.select({ id: t.id, name: t.name })
 			.from(t)
 			.where(
-				and(eq(t.collectionId, collectionId), inArray(t.id, itemIds), ...(scope ? [scope] : []))
+				and(
+					eq(t.collectionId, collectionId),
+					eq(t.localeId, ''),
+					inArray(t.id, itemIds),
+					...(scope ? [scope] : [])
+				)
 			);
 		if (rows.length !== new Set(itemIds).size)
 			error(403, 'Your role can only publish some of these items.');

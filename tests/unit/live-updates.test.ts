@@ -65,7 +65,9 @@ describe('webhook deliveries', () => {
 		expect(parseDelivery(body)).toEqual({
 			collectionId: posts.id,
 			itemId: posts.items[0].id,
-			kind: 'changed'
+			kind: 'changed',
+			// Webflow names the item's locale; for the primary it's the primary's id.
+			cmsLocaleId: posts.cmsLocaleId
 		});
 
 		// Removing the webhook stops deliveries.

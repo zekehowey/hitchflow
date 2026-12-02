@@ -7,6 +7,8 @@
 	import FieldInput from './inputs/field-input.svelte';
 	import FieldValue from './field-value.svelte';
 	import { fieldType } from '#lib/cms/fields.js';
+	import { sameValue } from '#lib/cms/values.js';
+	import { needsTranslation } from '#lib/locales.js';
 	import type { ItemEditor } from '#lib/cms/editor.svelte.js';
 	import type { PresenceEntry } from '#lib/realtime/protocol.js';
 	import { cn } from '#lib/utils.js';
@@ -20,6 +22,7 @@
 		others = {},
 		modes = {},
 		richText,
+		source,
 		onFocusField
 	}: {
 		editor: ItemEditor;
@@ -32,8 +35,13 @@
 		modes?: Record<string, FieldMode>;
 		/** Formatting the person's role may add to rich text. */
 		richText?: RichTextRules;
+		/** Translating: the original language's values, shown above each field to work from. */
+		source?: { label: string; data: Record<string, unknown> };
 		onFocusField?: (slug: string | null) => void;
 	} = $props();
+
+	const hasValue = (v: unknown) =>
+		!(v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length));
 
 	/** Fields this person chose to edit even though someone else is in them. */
 	const unlocked = new SvelteSet<string>();
@@ -78,6 +86,36 @@
 			</div>
 			{#if field.helpText}
 				<p class="text-xs text-muted-foreground">{field.helpText}</p>
+			{/if}
+			{#if source}
+				{@const original = source.data[field.slug]}
+				<div class="grid gap-1 rounded-md border border-dashed bg-muted/40 px-2.5 py-2">
+					<div class="flex items-center gap-2">
+						<span class="text-xs font-medium text-muted-foreground">{source.label}</span>
+						{#if needsTranslation(field) && hasValue(original) && sameValue(original, editor.draft[field.slug])}
+							<span class="text-xs text-amber-700 dark:text-amber-400">Not translated yet</span>
+						{/if}
+						{#if canEdit && hasValue(original) && !sameValue(original, editor.draft[field.slug])}
+							<Button
+								type="button"
+								size="xs"
+								variant="ghost"
+								class="ms-auto"
+								aria-label="Copy the {source.label} {field.displayName}"
+								onclick={() => editor.set(field.slug, structuredClone(original))}
+							>
+								<Icon name="CopyIcon" />Copy
+							</Button>
+						{/if}
+					</div>
+					<div class="max-h-48 overflow-auto text-sm">
+						{#if hasValue(original)}
+							<FieldValue {field} value={original} refs={names} {siteId} />
+						{:else}
+							<span class="text-muted-foreground">Empty</span>
+						{/if}
+					</div>
+				</div>
 			{/if}
 
 			{#if canEdit && field.isEditable && (modes[field.slug] ?? 'edit') === 'edit'}

@@ -13,6 +13,8 @@ export interface SiteSummary {
 	role: 'admin' | SiteRole;
 	/** The person's role(s) here in words, e.g. "Editor" or "Author, via Acme". */
 	roleLabel: string;
+	/** Languages besides the primary (Webflow Localization), as last read; 0 without it. */
+	languages?: number;
 	/** What the sidebar needs to know. */
 	can: {
 		people: boolean;

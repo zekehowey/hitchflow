@@ -36,6 +36,17 @@ export interface MockCollection {
 	cmsLocaleId: string;
 	fields: MockField[];
 	items: MockItem[];
+	/** Secondary CMS locales the collection is translated into (Localization). */
+	locales?: string[];
+	/** Each item's version in a secondary locale: only the fields set there; the rest follow the primary. */
+	variants?: Record<string, Record<string, MockVariant>>;
+}
+
+export interface MockVariant {
+	fieldData: Record<string, unknown>;
+	isDraft: boolean;
+	lastUpdated: string;
+	lastPublished: string | null;
 }
 
 function rng(seed: number) {
@@ -288,8 +299,138 @@ export function buildMockCms(siteIds: string[]): MockCollection[] {
 	return out;
 }
 
+export interface MockLocale {
+	id: string;
+	cmsLocaleId: string;
+	enabled: boolean;
+	displayName: string;
+	redirect: boolean;
+	subdirectory: string;
+	tag: string;
+}
+
+/**
+ * Turns on Localization for a site: English primary, French and German secondary, with a few
+ * Blog Posts already translated. Returns the site's `locales` for GET /sites/{site_id}.
+ */
+export function localizeMockCms(
+	cms: MockCollection[],
+	siteId: string
+): { primary: MockLocale; secondary: MockLocale[] } | null {
+	const own = cms.filter((c) => c.siteId === siteId);
+	if (!own.length) return null;
+	const primaryCms = own[0].cmsLocaleId;
+	const derive = (n: string) => `${primaryCms.slice(0, -2)}${n}`;
+	const locale = (tag: string, name: string, n: string, primary = false): MockLocale => ({
+		id: primary ? `l${primaryCms.slice(1)}` : `l${derive(n).slice(1)}`,
+		cmsLocaleId: primary ? primaryCms : derive(n),
+		enabled: true,
+		displayName: name,
+		redirect: true,
+		subdirectory: primary ? '' : tag,
+		tag
+	});
+	const en = locale('en', 'English', '', true);
+	const fr = locale('fr', 'French', 'f1');
+	const de = locale('de', 'German', 'd1');
+	for (const c of own) {
+		c.locales = [fr.cmsLocaleId, de.cmsLocaleId];
+		c.variants = {};
+	}
+	const posts = own.find((c) => c.slug === 'blog-posts');
+	// Translated an hour after the original was last saved; the fifth was edited again since.
+	const at = (item: MockItem, i: number) =>
+		new Date(Date.parse(item.lastUpdated) + (i === 4 ? -1 : 1) * 3_600_000).toISOString();
+	posts?.items.slice(0, 8).forEach((item, i) => {
+		const fieldData: Record<string, unknown> = { name: `Article : ${item.fieldData.name}` };
+		// The first five are fully translated, the rest only have their title.
+		if (i < 5) {
+			fieldData.slug = `fr-${item.fieldData.slug}`;
+			fieldData.summary = `Un aperçu de ${String(item.fieldData.name).toLowerCase()}.`;
+			fieldData.body = `<h2>${item.fieldData.name}</h2><p>Traduction de cet article.</p>`;
+		}
+		posts.variants![item.id] = {
+			[fr.cmsLocaleId]: {
+				fieldData,
+				isDraft: false,
+				lastUpdated: at(item, i),
+				lastPublished: at(item, i)
+			}
+		};
+	});
+	posts?.items.slice(0, 2).forEach((item, i) => {
+		posts.variants![item.id][de.cmsLocaleId] = {
+			fieldData: { name: `Beitrag: ${item.fieldData.name}` },
+			isDraft: false,
+			lastUpdated: at(item, i),
+			lastPublished: at(item, i)
+		};
+	});
+	return { primary: en, secondary: [fr, de] };
+}
+
+/** An item as a secondary locale sees it: its own fields over the primary's. */
+export function localizedItem(c: MockCollection, item: MockItem, cmsLocaleId: string): MockItem {
+	const v = c.variants?.[item.id]?.[cmsLocaleId];
+	return {
+		...item,
+		cmsLocaleId,
+		fieldData: { ...item.fieldData, ...(v?.fieldData ?? {}) } as MockItem['fieldData'],
+		isDraft: v?.isDraft ?? item.isDraft,
+		lastUpdated: v?.lastUpdated ?? item.lastUpdated,
+		lastPublished: v?.lastPublished ?? item.lastPublished
+	};
+}
+
+function variantOf(c: MockCollection, item: MockItem, cmsLocaleId: string): MockVariant {
+	c.variants ??= {};
+	const forItem = (c.variants[item.id] ??= {});
+	return (forItem[cmsLocaleId] ??= {
+		fieldData: {},
+		isDraft: item.isDraft,
+		lastUpdated: item.lastUpdated,
+		lastPublished: item.lastPublished
+	});
+}
+
 /** Applies Webflow's write rules to the mock state. */
 export const cmsOps = {
+	/** Updates items in a secondary locale. */
+	updateLocale(
+		c: MockCollection,
+		cmsLocaleId: string,
+		changes: { id: string; fieldData?: Record<string, unknown>; isDraft?: boolean }[]
+	) {
+		const now = new Date().toISOString();
+		return changes.map((change) => {
+			const item = c.items.find((i) => i.id === change.id);
+			if (!item) throw Object.assign(new Error(`Item ${change.id} not found`), { status: 404 });
+			const v = variantOf(c, item, cmsLocaleId);
+			Object.assign(v.fieldData, change.fieldData ?? {});
+			if (change.isDraft !== undefined) v.isDraft = change.isDraft;
+			v.lastUpdated = now;
+			return localizedItem(c, item, cmsLocaleId);
+		});
+	},
+	/** Publishes items in the given secondary locales. */
+	publishLocales(c: MockCollection, entries: { id: string; cmsLocaleIds?: string[] }[]) {
+		const now = new Date().toISOString();
+		for (const entry of entries) {
+			const item = c.items.find((i) => i.id === entry.id);
+			if (!item) continue;
+			for (const loc of entry.cmsLocaleIds ?? []) {
+				if (loc === c.cmsLocaleId) {
+					item.lastPublished = now;
+					item.isDraft = false;
+					continue;
+				}
+				const v = variantOf(c, item, loc);
+				v.lastPublished = now;
+				v.isDraft = false;
+			}
+		}
+		return entries.map((e) => e.id);
+	},
 	list(c: MockCollection, offset: number, limit: number) {
 		return {
 			items: c.items.slice(offset, offset + limit),
