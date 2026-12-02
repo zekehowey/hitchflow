@@ -38,18 +38,31 @@ export function database(stopBefore?: string) {
 		sqlite,
 		migrationFiles().filter((f) => !stopBefore || f < stopBefore)
 	);
+	const run = (sql: string, params: unknown[], method: string) => {
+		const statement = sqlite.prepare(sql);
+		statement.setReturnArrays(true);
+		const args = params as (string | number | null)[];
+		if (method === 'run') {
+			statement.run(...args);
+			return { rows: [] };
+		}
+		if (method === 'get')
+			return { rows: (statement.get(...args) ?? undefined) as unknown as unknown[] };
+		return { rows: statement.all(...args) as unknown[] };
+	};
 	const db = drizzle(
-		async (sql, params, method) => {
-			const statement = sqlite.prepare(sql);
-			statement.setReturnArrays(true);
-			const args = params as (string | number | null)[];
-			if (method === 'run') {
-				statement.run(...args);
-				return { rows: [] };
+		async (sql, params, method) => run(sql, params, method),
+		// Batches run in one transaction, as D1 does.
+		async (queries) => {
+			sqlite.exec('BEGIN');
+			try {
+				const results = queries.map((q) => run(q.sql, q.params, q.method));
+				sqlite.exec('COMMIT');
+				return results;
+			} catch (e) {
+				sqlite.exec('ROLLBACK');
+				throw e;
 			}
-			if (method === 'get')
-				return { rows: (statement.get(...args) ?? undefined) as unknown as unknown[] };
-			return { rows: statement.all(...args) as unknown[] };
 		},
 		{ schema }
 	);

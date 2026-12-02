@@ -42,6 +42,8 @@ export const topics = {
 	publishing: (siteId: string) => `site:${siteId}:publishing`,
 	/** Static pages' titles, slugs, SEO and schema markup. */
 	pages: (siteId: string) => `site:${siteId}:pages`,
+	/** The asset library (uploads, renames, deletions, folders). */
+	assets: (siteId: string) => `site:${siteId}:assets`,
 	/** A review project's threads (published to its `review:<id>` hub). */
 	reviewThreads: (projectId: string) => `review:${projectId}:threads`,
 	groups: 'groups',

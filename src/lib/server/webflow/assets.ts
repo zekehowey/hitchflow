@@ -28,14 +28,26 @@ export async function uploadAsset(
 	client: WebflowClient,
 	webflowSiteId: string,
 	file: { name: string; type: string; bytes: Uint8Array<ArrayBuffer> },
-	options: { md5?: (bytes: Uint8Array<ArrayBuffer>) => Promise<string>; fetch?: typeof fetch } = {}
+	options: {
+		md5?: (bytes: Uint8Array<ArrayBuffer>) => Promise<string>;
+		fetch?: typeof fetch;
+		/** An asset folder to put the file in. */
+		folderId?: string | null;
+	} = {}
 ): Promise<UploadedAsset> {
 	const fileName = file.name.replace(/[^\w.\- ()]+/g, '_').slice(0, 200) || 'upload';
 	const fileHash = await (options.md5 ?? workersMd5)(file.bytes);
 	const asset = await client.request<CreatedAsset>(
 		'POST',
 		`/sites/${encodeURIComponent(webflowSiteId)}/assets`,
-		{ body: { fileName, fileHash, size: file.bytes.length } }
+		{
+			body: {
+				fileName,
+				fileHash,
+				size: file.bytes.length,
+				...(options.folderId ? { parentFolder: options.folderId } : {})
+			}
+		}
 	);
 
 	const form = new FormData();

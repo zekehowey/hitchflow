@@ -62,5 +62,8 @@ export const AUDIT_LABELS: Record<string, string> = {
 	'webflow.comment.reopen': 'Reopened a Webflow comment',
 	'page.update': 'Edited a page',
 	'page.bulk_update': 'Edited SEO for several pages',
-	'page.schema': "Changed a page's schema markup"
+	'page.schema': "Changed a page's schema markup",
+	'asset.update': 'Renamed an asset or changed its alt text',
+	'asset.delete': 'Deleted assets',
+	'asset.folder.create': 'Created an asset folder'
 };

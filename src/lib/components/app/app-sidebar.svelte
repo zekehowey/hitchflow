@@ -49,7 +49,9 @@
 								} as NavItem
 							]
 						: []),
-					{ title: 'Assets', icon: 'ImageIcon', soon: 'Phase 2' },
+					...(current.can.modules.assets
+						? [{ title: 'Assets', href: `/s/${current.id}/assets`, icon: 'ImageIcon' } as NavItem]
+						: []),
 					{ title: 'Forms', icon: 'InboxIcon', soon: 'Phase 5' },
 					...(current.can.modules.review
 						? [
