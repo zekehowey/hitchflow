@@ -4,6 +4,8 @@ import {
 	canCms,
 	collectionRights,
 	fieldMode,
+	mayApprove,
+	mayRequest,
 	mergePolicies,
 	normalizePolicy,
 	presetPolicy,
@@ -114,5 +116,28 @@ describe('custom rules', () => {
 			images: 1,
 			embeds: 0
 		});
+	});
+});
+
+describe('approvals', () => {
+	const asker = custom({ c1: rule({ access: 'edit', create: true, writeMode: 'approval' }) });
+
+	it('lets approval-mode roles ask for the changes their role covers', () => {
+		expect(mayRequest(asker, 'edit', 'c1')).toBe(true);
+		expect(mayRequest(asker, 'create', 'c1')).toBe(true);
+		expect(mayRequest(asker, 'delete', 'c1')).toBe(false);
+		expect(mayRequest(presetPolicy('editor'), 'edit', 'c1')).toBe(false); // edits directly
+		expect(canCms(asker, 'publish', 'c1').ok).toBe(false);
+	});
+
+	it('lets people approve what they could do directly, field by field', () => {
+		const editor = presetPolicy('editor');
+		expect(mayApprove(editor, 'edit', 'c1', ['summary'])).toBe(true);
+		expect(mayApprove(editor, 'delete', 'c1')).toBe(false);
+		expect(mayApprove(presetPolicy('manager'), 'delete', 'c1')).toBe(true);
+		expect(mayApprove(asker, 'edit', 'c1', ['summary'])).toBe(false);
+		const noSlug = custom({ c1: rule({ access: 'edit', fields: { slug: 'read' } }) });
+		expect(mayApprove(noSlug, 'edit', 'c1', ['summary'])).toBe(true);
+		expect(mayApprove(noSlug, 'edit', 'c1', ['slug'])).toBe(false);
 	});
 });

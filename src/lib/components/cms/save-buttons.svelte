@@ -16,6 +16,7 @@
 		canSave,
 		canPublish,
 		canQueue = true,
+		approval = false,
 		publishLabel = 'Publish'
 	}: {
 		onSave: (mode: SaveMode) => void;
@@ -26,11 +27,22 @@
 		canPublish: boolean;
 		/** May queue changes for the next site publish; drafts-only roles may not. */
 		canQueue?: boolean;
+		/** Changes need approval: one button that sends them for review. */
+		approval?: boolean;
 		publishLabel?: string;
 	} = $props();
 </script>
 
-{#if !canQueue}
+{#if approval}
+	<Button
+		size="sm"
+		disabled={!canSave || !!busy}
+		onclick={() => onSave('save')}
+		title="Your changes go live once someone approves them. (Ctrl+S)"
+	>
+		{#if busy === 'save'}<Spinner />{:else}<Icon name="SendIcon" />{/if}Submit for approval
+	</Button>
+{:else if !canQueue}
 	<Button
 		size="sm"
 		disabled={!canSave || !!busy}
@@ -83,7 +95,7 @@
 		</DropdownMenu.Root>
 	</ButtonGroup.Root>
 {/if}
-{#if canPublish}
+{#if canPublish && !approval}
 	<Button
 		size="sm"
 		disabled={!!busy}

@@ -14,7 +14,9 @@ import {
 	type CmsAction,
 	type CollectionRule,
 	type FieldMode,
-	type Policy
+	type Policy,
+	mayRequest,
+	type RequestKind
 } from '#lib/permissions/policy.js';
 import { itemScopeSql } from '#lib/server/permissions.js';
 import { schema } from '#lib/server/db/index.js';
@@ -24,6 +26,7 @@ import { publish } from '#lib/server/realtime.js';
 import { startSync } from '#lib/server/cms/start.js';
 import { refreshItems } from '#lib/server/cms/sync.js';
 import { changedFields, recordRevision } from '#lib/server/cms/history.js';
+import { newId } from '#lib/server/crypto.js';
 import { applyItemAction, createItem as create, saveItem as save } from '#lib/server/cms/write.js';
 import { clientForSite } from '#lib/server/webflow/access.js';
 import { WebflowApiError } from '#lib/server/webflow/client.js';
@@ -429,6 +432,50 @@ async function writer(siteId: string, collectionId: string, need: CmsAction) {
 	return { ...access, collection, rule, modes, client: await clientForSite(access.site) };
 }
 
+/** Stores a change for approval instead of writing it to Webflow. */
+async function requestChange(entry: {
+	siteId: string;
+	collectionId: string;
+	itemId: string | null;
+	kind: RequestKind;
+	fieldData?: Record<string, unknown>;
+	userId: string;
+}) {
+	const { db } = getRequestEvent().locals;
+	const current = entry.itemId
+		? await db
+				.select({ name: t.name, fieldData: t.fieldData })
+				.from(t)
+				.where(
+					and(eq(t.collectionId, entry.collectionId), eq(t.id, entry.itemId), eq(t.localeId, ''))
+				)
+				.get()
+		: null;
+	if (entry.itemId && !current) error(404, 'Item not found.');
+	const fieldData = entry.fieldData ?? {};
+	const id = newId();
+	await db.insert(schema.changeRequests).values({
+		id,
+		siteId: entry.siteId,
+		collectionId: entry.collectionId,
+		itemId: entry.itemId,
+		itemName: (typeof fieldData.name === 'string' && fieldData.name) || current?.name || 'Untitled',
+		kind: entry.kind,
+		fieldData,
+		base: Object.fromEntries(Object.keys(fieldData).map((k) => [k, current?.fieldData[k] ?? null])),
+		requestedBy: entry.userId
+	});
+	await audit(db, {
+		actorUserId: entry.userId,
+		action: 'request.create',
+		siteId: entry.siteId,
+		target: id,
+		data: { kind: entry.kind, item: entry.itemId }
+	});
+	await publish(`site:${entry.siteId}`, [topics.approvals(entry.siteId)], entry.userId);
+	return id;
+}
+
 /** Refuses items outside the person's item scope (e.g. someone else's, for "own items" roles). */
 async function requireInScope(
 	rule: CollectionRule,
@@ -542,7 +589,18 @@ async function saveFields(
 		await requireInScope(rule, user.id, input.collectionId, [input.itemId]);
 		checkFields(collection.fields, modes, input.fieldData);
 		checkRichText(collection.fields, rule, input.fieldData, input.base);
-		// Drafts-only roles (and roles whose changes need approval) never queue anything to go live.
+		if (rule.writeMode === 'approval') {
+			const requestId = await requestChange({
+				siteId: site.id,
+				collectionId: input.collectionId,
+				itemId: input.itemId,
+				kind: 'edit',
+				fieldData: input.fieldData,
+				userId: user.id
+			});
+			return { ok: true as const, pending: true as const, requestId };
+		}
+		// Drafts-only roles never queue anything to go live.
 		if (rule.writeMode !== 'direct') input.isDraft = true;
 		const { db } = getRequestEvent().locals;
 		let result;
@@ -642,6 +700,17 @@ export const createItem = command(
 		}
 		checkFields(collection.fields, modes, input.fieldData);
 		checkRichText(collection.fields, rule, input.fieldData, {});
+		if (rule.writeMode === 'approval') {
+			const requestId = await requestChange({
+				siteId: site.id,
+				collectionId: input.collectionId,
+				itemId: null,
+				kind: 'create',
+				fieldData: input.fieldData,
+				userId: user.id
+			});
+			return { id: null, requestId };
+		}
 		if (rule.writeMode !== 'direct') input.isDraft = true;
 		const { db } = getRequestEvent().locals;
 		if (rule.maxItems !== null) {
@@ -689,7 +758,7 @@ export const createItem = command(
 		});
 		await announce(site.id, input.collectionId, [id], user.id, true);
 		void listCollections(site.id).refresh();
-		return { id };
+		return { id, requestId: null };
 	}
 );
 
@@ -711,6 +780,21 @@ export const itemAction = command(
 		action: v.picklist(ACTIONS)
 	}),
 	async ({ siteId, collectionId, itemIds, action }) => {
+		// Roles whose changes need approval ask instead of acting.
+		const asking = await requireSite(siteId);
+		const askRule = collectionRule(asking.policy, collectionId);
+		if (askRule.writeMode === 'approval' && action !== 'draft') {
+			const kind: RequestKind = action === 'ready' ? 'publish' : action;
+			if (!mayRequest(asking.policy, kind, collectionId)) {
+				error(403, `Your role can't ask to ${kind} items in this collection.`);
+			}
+			await visibleCollection(asking.policy, siteId, collectionId);
+			await requireInScope(askRule, asking.user.id, collectionId, itemIds);
+			for (const itemId of itemIds) {
+				await requestChange({ siteId, collectionId, itemId, kind, userId: asking.user.id });
+			}
+			return { errors: [] as string[], requested: itemIds.length };
+		}
 		// Queuing an item for the next publish puts it live, so it needs the publish right too.
 		const need: CmsAction =
 			action === 'delete'
@@ -754,7 +838,7 @@ export const itemAction = command(
 		if (action === 'delete') void listCollections(site.id).refresh();
 		else if (itemIds.length === 1)
 			void getItem({ siteId: site.id, collectionId, itemId: itemIds[0] }).refresh();
-		return { errors };
+		return { errors, requested: 0 };
 	}
 );
 
