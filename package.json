@@ -1,6 +1,6 @@
 {
 	"name": "hitchflow",
-	"version": "0.1.0",
+	"version": "1.0.0",
 	"hitchflow": {
 		"upstream": "zekehowey/webflow-editor"
 	},

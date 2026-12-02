@@ -14,9 +14,11 @@ export async function createFirstOwner(
 	const { id, email, name, hash } = owner;
 	try {
 		await db.batch([
-			db.run(
-				sql`insert into ${schema.users} (id, email, name, role)
-					select ${id}, ${email}, ${name}, 'owner'
+			// A builder, not `db.run(sql)`: D1 batches can't take raw SQL with parameters. Drizzle
+			// lists every column of the table, in order, so the select gives a value for each.
+			db.insert(schema.users).select(
+				sql`select ${id}, ${email}, ${name}, 'owner', null,
+						unixepoch('subsec') * 1000, unixepoch('subsec') * 1000
 					where not exists (select 1 from ${schema.users})`
 			),
 			// Without the user above, these fail on its foreign key and the whole batch is undone.
