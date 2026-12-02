@@ -145,9 +145,77 @@ export function createMockWebflow(options: MockOptions = {}) {
 			fileHash: string;
 			bytes?: Uint8Array<ArrayBuffer>;
 			contentType?: string;
+			/** Library fixtures are hosted elsewhere and have no bytes here. */
+			hostedUrl?: string;
+			size?: number;
+			displayName?: string;
+			altText?: string | null;
+			folderId?: string | null;
+			createdOn?: string;
 		}
 	>();
 	let assetCounter = 0;
+	const assetFolders = new Map<
+		string,
+		{
+			id: string;
+			siteId: string;
+			displayName: string;
+			parentFolder: string | null;
+			createdOn: string;
+		}
+	>();
+	for (const site of options.sites ?? []) {
+		const short = site.id.slice(-6);
+		const photos = `${short}fold0000000000photos`.slice(0, 24);
+		const logos = `${short}fold00000000000logos`.slice(0, 24);
+		assetFolders.set(photos, {
+			id: photos,
+			siteId: site.id,
+			displayName: 'Photos',
+			parentFolder: null,
+			createdOn: '2026-01-01T00:00:00.000Z'
+		});
+		assetFolders.set(logos, {
+			id: logos,
+			siteId: site.id,
+			displayName: 'Logos',
+			parentFolder: null,
+			createdOn: '2026-01-01T00:00:00.000Z'
+		});
+		for (let i = 0; i < 12; i++) {
+			const name = `library-photo-${i + 1}.jpg`;
+			assets.set(`f${short}${String(i).padStart(17, '0')}`, {
+				siteId: site.id,
+				fileName: name,
+				fileHash: '0'.repeat(32),
+				contentType: 'image/jpeg',
+				hostedUrl: `https://picsum.photos/seed/library${i}/800/600`,
+				size: 120_000 + i * 1000,
+				displayName: name,
+				altText: null,
+				folderId: i < 6 ? photos : null,
+				createdOn: new Date(Date.UTC(2026, 0, 1 + i)).toISOString()
+			});
+		}
+	}
+	const assetJson = (id: string, origin: string) => {
+		const a = assets.get(id)!;
+		return {
+			id,
+			contentType: a.contentType ?? 'application/octet-stream',
+			size: a.size ?? a.bytes?.length ?? 0,
+			siteId: a.siteId,
+			hostedUrl: a.hostedUrl ?? `${origin}/mock-assets/${id}/${encodeURIComponent(a.fileName)}`,
+			originalFileName: a.fileName,
+			displayName: a.displayName ?? a.fileName,
+			altText: a.altText ?? null,
+			folderId: a.folderId ?? null,
+			createdOn: a.createdOn ?? '2026-01-01T00:00:00.000Z',
+			lastUpdated: a.createdOn ?? '2026-01-01T00:00:00.000Z',
+			variants: []
+		};
+	};
 	const webhooks = new Map<
 		string,
 		{ id: string; siteId: string; triggerType: string; url: string; secretKey: string }
@@ -508,33 +576,11 @@ export function createMockWebflow(options: MockOptions = {}) {
 		if (template === '/sites/{site_id}/assets' && request.method === 'GET') {
 			const offset = Number(url.searchParams.get('offset') ?? 0);
 			const limit = Math.min(100, Number(url.searchParams.get('limit') ?? 100));
-			const list = [...assets.entries()]
-				.filter(([, a]) => a.siteId === params.site_id && a.bytes)
-				.map(([id, a]) => ({
-					id,
-					contentType: a.contentType,
-					size: a.bytes!.length,
-					siteId: a.siteId,
-					hostedUrl: `${url.origin}/mock-assets/${id}/${encodeURIComponent(a.fileName)}`,
-					originalFileName: a.fileName,
-					displayName: a.fileName,
-					altText: null,
-					createdOn: new Date().toISOString(),
-					lastUpdated: new Date().toISOString()
-				}));
-			const fixtures = Array.from({ length: 12 }, (_, i) => ({
-				id: `f${String(i).padStart(23, '0')}`,
-				contentType: 'image/jpeg',
-				size: 120_000,
-				siteId: params.site_id,
-				hostedUrl: `https://picsum.photos/seed/library${i}/800/600`,
-				originalFileName: `library-photo-${i + 1}.jpg`,
-				displayName: `library-photo-${i + 1}.jpg`,
-				altText: null,
-				createdOn: '2026-01-01T00:00:00.000Z',
-				lastUpdated: '2026-01-01T00:00:00.000Z'
-			}));
-			const all = [...list, ...fixtures];
+			// Newest first; uploads count once their bytes arrived.
+			const all = [...assets.entries()]
+				.filter(([, a]) => a.siteId === params.site_id && (a.bytes || a.hostedUrl))
+				.map(([id]) => assetJson(id, url.origin))
+				.sort((x, y) => y.createdOn.localeCompare(x.createdOn));
 			return json(
 				200,
 				{
@@ -544,13 +590,70 @@ export function createMockWebflow(options: MockOptions = {}) {
 				headers
 			);
 		}
+		if (template === '/sites/{site_id}/asset_folders' && request.method === 'GET') {
+			const list = [...assetFolders.values()]
+				.filter((f) => f.siteId === params.site_id)
+				.map((f) => ({
+					...f,
+					assets: [...assets.entries()]
+						.filter(([, a]) => a.folderId === f.id && (a.bytes || a.hostedUrl))
+						.map(([id]) => id),
+					lastUpdated: f.createdOn
+				}));
+			return json(
+				200,
+				{ assetFolders: list, pagination: { limit: 100, offset: 0, total: list.length } },
+				headers
+			);
+		}
+		if (template === '/sites/{site_id}/asset_folders' && request.method === 'POST') {
+			const body = (await request.json()) as { displayName?: string; parentFolder?: string };
+			if (!body.displayName)
+				return error(400, 'validation_error', 'displayName is required', headers);
+			const id = `fold${String(++assetCounter).padStart(20, '0')}`;
+			const folder = {
+				id,
+				siteId: params.site_id,
+				displayName: body.displayName,
+				parentFolder: body.parentFolder ?? null,
+				createdOn: new Date(now()).toISOString()
+			};
+			assetFolders.set(id, folder);
+			return json(200, { ...folder, assets: [], lastUpdated: folder.createdOn }, headers);
+		}
+		if (template === '/assets/{asset_id}') {
+			const a = assets.get(params.asset_id);
+			if (!a || !grant.siteIds.includes(a.siteId)) {
+				return error(404, 'resource_not_found', 'Asset not found', headers);
+			}
+			if (request.method === 'DELETE') {
+				assets.delete(params.asset_id);
+				return new Response(null, { status: 204, headers });
+			}
+			if (request.method === 'PATCH') {
+				const body = (await request.json()) as { displayName?: string; altText?: string };
+				if (typeof body.displayName === 'string') a.displayName = body.displayName;
+				if (typeof body.altText === 'string') a.altText = body.altText;
+			}
+			return json(200, assetJson(params.asset_id, url.origin), headers);
+		}
 		if (template === '/sites/{site_id}/assets' && request.method === 'POST') {
-			const body = (await request.json()) as { fileName?: string; fileHash?: string };
+			const body = (await request.json()) as {
+				fileName?: string;
+				fileHash?: string;
+				parentFolder?: string;
+			};
 			if (!body.fileName || !/^[a-f0-9]{32}$/.test(body.fileHash ?? '')) {
 				return error(400, 'validation_error', 'fileName and an MD5 fileHash are required', headers);
 			}
 			const id = `a${String(++assetCounter).padStart(23, '0')}`;
-			assets.set(id, { siteId: params.site_id, fileName: body.fileName, fileHash: body.fileHash! });
+			assets.set(id, {
+				siteId: params.site_id,
+				fileName: body.fileName,
+				fileHash: body.fileHash!,
+				folderId: body.parentFolder ?? null,
+				createdOn: new Date(now()).toISOString()
+			});
 			const hostedUrl = `${url.origin}/mock-assets/${id}/${encodeURIComponent(body.fileName)}`;
 			return json(
 				200,

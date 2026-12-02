@@ -101,6 +101,8 @@ export const sites = sqliteTable(
 			{ id: string; url: string; lastPublished: string | null }[]
 		>(),
 		domainsAt: integer('domains_at', { mode: 'timestamp_ms' }),
+		/** When the asset mirror was last refreshed from Webflow. */
+		assetsSyncedAt: integer('assets_synced_at', { mode: 'timestamp_ms' }),
 		createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
 		...timestamps
 	},
@@ -567,6 +569,41 @@ export const reviewRounds = sqliteTable(
 		closedAt: integer('closed_at', { mode: 'timestamp_ms' }).notNull()
 	},
 	(t) => [uniqueIndex('review_rounds_number_unique').on(t.projectId, t.number)]
+);
+
+/** A copy of the site's Webflow Assets, for searching and browsing without an API call each time. */
+export const wfAssets = sqliteTable(
+	'wf_assets',
+	{
+		siteId: text('site_id')
+			.notNull()
+			.references(() => sites.id, { onDelete: 'cascade' }),
+		id: text('id').notNull(),
+		folderId: text('folder_id'),
+		name: text('name').notNull(),
+		alt: text('alt'),
+		url: text('url').notNull(),
+		contentType: text('content_type'),
+		size: integer('size'),
+		createdOn: integer('created_on', { mode: 'timestamp_ms' })
+	},
+	(t) => [
+		primaryKey({ columns: [t.siteId, t.id] }),
+		index('wf_assets_folder_idx').on(t.siteId, t.folderId)
+	]
+);
+
+export const wfAssetFolders = sqliteTable(
+	'wf_asset_folders',
+	{
+		siteId: text('site_id')
+			.notNull()
+			.references(() => sites.id, { onDelete: 'cascade' }),
+		id: text('id').notNull(),
+		name: text('name').notNull(),
+		parentId: text('parent_id')
+	},
+	(t) => [primaryKey({ columns: [t.siteId, t.id] })]
 );
 
 /** WebAuthn credentials (passkeys). The id is the credential id, base64url. */

@@ -30,7 +30,9 @@ describe('canvas tokens', () => {
 			'base64url'
 		);
 		expect(await verifyCanvasToken(`${forged}.${sig}`)).toBeNull();
-		expect(await verifyCanvasToken(`${body}.${sig.slice(0, -1)}x`)).toBeNull();
+		// Change the last character to a different one (never the same, or this would be a no-op).
+		const other = sig.endsWith('x') ? 'y' : 'x';
+		expect(await verifyCanvasToken(`${body}.${sig.slice(0, -1)}${other}`)).toBeNull();
 		expect(await verifyCanvasToken(body)).toBeNull();
 		expect(await verifyCanvasToken('')).toBeNull();
 		expect(await verifyCanvasToken(token, Date.now() + 61_000)).toBeNull();

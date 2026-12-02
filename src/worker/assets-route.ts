@@ -6,6 +6,7 @@ import { clientForSite } from '../lib/server/webflow/access';
 import { uploadAsset } from '../lib/server/webflow/assets';
 import { WebflowApiError } from '../lib/server/webflow/client';
 import { resolveSiteAccess } from '../lib/server/permissions';
+import { upsertAssets } from '../lib/server/assets/mirror';
 
 const MAX_BYTES = 25 * 1024 * 1024;
 
@@ -33,6 +34,7 @@ export async function handleAssetUpload(request: Request, env: Env): Promise<Res
 	const form = await request.formData().catch(() => null);
 	const siteId = form?.get('siteId');
 	const file = form?.get('file');
+	const folderId = form?.get('folderId');
 	if (typeof siteId !== 'string' || !(file instanceof File)) {
 		return json(400, { message: 'Send siteId and file.' });
 	}
@@ -51,11 +53,27 @@ export async function handleAssetUpload(request: Request, env: Env): Promise<Res
 	}
 
 	try {
-		const uploaded = await uploadAsset(await clientForSite(site), site.webflowSiteId, {
-			name: file.name,
-			type: file.type,
-			bytes: new Uint8Array(await file.arrayBuffer())
-		});
+		const uploaded = await uploadAsset(
+			await clientForSite(site),
+			site.webflowSiteId,
+			{ name: file.name, type: file.type, bytes: new Uint8Array(await file.arrayBuffer()) },
+			{
+				folderId:
+					typeof folderId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(folderId) ? folderId : null
+			}
+		);
+		// Keep the asset manager's copy current (best effort: a later refresh catches up).
+		await upsertAssets(db, site.id, [
+			{
+				id: uploaded.fileId,
+				hostedUrl: uploaded.url,
+				displayName: uploaded.fileName,
+				contentType: file.type || null,
+				size: file.size,
+				folderId: typeof folderId === 'string' && folderId ? folderId : null,
+				createdOn: new Date().toISOString()
+			}
+		]).catch(() => {});
 		return json(200, uploaded);
 	} catch (error) {
 		if (error instanceof WebflowApiError) {
