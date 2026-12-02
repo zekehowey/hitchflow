@@ -21,6 +21,7 @@
 	import CommentBody from './comment-body.svelte';
 	import CommentComposer from './comment-composer.svelte';
 	import ThreadTriage from './thread-triage.svelte';
+	import SuggestionDiff from './suggestion-diff.svelte';
 
 	let {
 		thread,
@@ -37,7 +38,8 @@
 		update,
 		remove,
 		back,
-		locate
+		locate,
+		extra
 	}: {
 		thread: CanvasThread;
 		team: boolean;
@@ -58,6 +60,8 @@
 		back: () => void;
 		/** Show the thread's page and pin. */
 		locate: () => void;
+		/** More, from the page using the canvas (e.g. applying a suggestion to the CMS). */
+		extra?: Snippet<[CanvasThread]>;
 	} = $props();
 
 	let body = $state('');
@@ -153,6 +157,25 @@
 			/>
 		</a>
 	{/if}
+	{#if thread.suggestion}
+		<div class="flex flex-col gap-1.5">
+			<span class="text-xs font-medium text-muted-foreground">Suggested change</span>
+			<SuggestionDiff before={thread.suggestion.before} after={thread.suggestion.after} />
+			{#if thread.suggestion.outcome}
+				<p class="text-xs text-muted-foreground">
+					{thread.suggestion.outcome === 'applied'
+						? 'Applied to the CMS'
+						: thread.suggestion.outcome === 'draft'
+							? 'Saved as a CMS draft'
+							: 'Sent for approval'}
+					by {thread.suggestion.appliedBy}{thread.suggestion.appliedAt
+						? `, ${timeAgo(thread.suggestion.appliedAt)}`
+						: ''}.
+				</p>
+			{/if}
+		</div>
+	{/if}
+	{@render extra?.(thread)}
 	{#if team}
 		<ThreadTriage
 			{thread}

@@ -50,5 +50,14 @@ export const AUDIT_LABELS: Record<string, string> = {
 	'group.member.remove': 'Removed someone from a group',
 	'site.group.add': 'Gave a group access to a site',
 	'site.group.role': "Changed a group's role on a site",
-	'site.group.remove': "Removed a group's access to a site"
+	'site.group.remove': "Removed a group's access to a site",
+	'review.create': 'Started a review',
+	'review.archive': 'Archived a review',
+	'review.unarchive': 'Reopened a review',
+	'review.link.create': 'Made a review share link',
+	'review.link.revoke': 'Revoked a review share link',
+	'review.round.close': 'Closed a review round',
+	'webflow.comment.reply': 'Replied to a Webflow comment',
+	'webflow.comment.resolve': 'Resolved a Webflow comment',
+	'webflow.comment.reopen': 'Reopened a Webflow comment'
 };

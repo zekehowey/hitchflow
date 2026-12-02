@@ -153,6 +153,71 @@ export function createMockWebflow(options: MockOptions = {}) {
 	>();
 	const deliveries: { url: string; triggerType: string; itemId: string }[] = [];
 	const lastPublish = new Map<string, number>();
+	/** Webflow's own comment threads (left in the Designer), per site. */
+	type MockComment = {
+		id: string;
+		commentId: string;
+		siteId: string;
+		pageId: string;
+		url: string;
+		breakpoint: string;
+		content: string;
+		isResolved: boolean;
+		author: { userId: string; email: string; name: string };
+		createdOn: string;
+		lastUpdated: string;
+	};
+	const commentThreads = new Map<string, MockComment & { replies: MockComment[] }>();
+	for (const site of options.sites ?? []) {
+		const at = new Date(now() - 2 * 86400_000).toISOString();
+		const base = {
+			siteId: site.id,
+			breakpoint: 'main',
+			isResolved: false,
+			createdOn: at,
+			lastUpdated: at
+		};
+		const designer = { userId: 'wf-user-1', email: 'designer@example.com', name: 'Dee Designer' };
+		const client = { userId: 'wf-user-2', email: 'client@example.com', name: 'Cal Client' };
+		const t1 = `${site.id.slice(-6)}c0001`;
+		const t2 = `${site.id.slice(-6)}c0002`;
+		commentThreads.set(t1, {
+			...base,
+			id: t1,
+			commentId: `${t1}-r0`,
+			pageId: 'page-home',
+			url: `https://${site.shortName}.webflow.io/`,
+			content: 'The hero image feels too dark on mobile.',
+			author: client,
+			replies: [
+				{
+					...base,
+					id: t1,
+					commentId: `${t1}-r1`,
+					pageId: 'page-home',
+					url: `https://${site.shortName}.webflow.io/`,
+					content: 'Agreed, I will lighten it.',
+					author: designer
+				}
+			]
+		});
+		commentThreads.set(t2, {
+			...base,
+			id: t2,
+			commentId: `${t2}-r0`,
+			pageId: 'page-about',
+			url: `https://${site.shortName}.webflow.io/about`,
+			content: 'Can we add the team photo here?',
+			author: client,
+			replies: []
+		});
+	}
+	const threadJson = ({ replies: _r, ...t }: MockComment & { replies: MockComment[] }) => ({
+		...t,
+		localeId: null,
+		itemId: null,
+		mentionedUsers: []
+	});
 	const publishes: { siteId: string; customDomains: string[]; subdomain: boolean; at: number }[] =
 		[];
 	const domainsOf = (siteId: string) => {
@@ -250,6 +315,66 @@ export function createMockWebflow(options: MockOptions = {}) {
 		grant: MockToken,
 		headers: Record<string, string>
 	): Promise<Response | null> {
+		if (template.startsWith('/sites/{site_id}/comments')) {
+			const forSite = [...commentThreads.values()].filter((t) => t.siteId === params.site_id);
+			if (template === '/sites/{site_id}/comments' && request.method === 'GET') {
+				const list = forSite.map(threadJson);
+				return json(
+					200,
+					{ comments: list, pagination: { limit: 100, offset: 0, total: list.length } },
+					headers
+				);
+			}
+			const thread = commentThreads.get(params.comment_thread_id);
+			if (!thread || thread.siteId !== params.site_id) {
+				return error(404, 'resource_not_found', 'Comment thread not found', headers);
+			}
+			if (template === '/sites/{site_id}/comments/{comment_thread_id}') {
+				if (request.method === 'PATCH') {
+					const body = (await request.json()) as { resolved?: boolean };
+					thread.isResolved = !!body.resolved;
+					thread.lastUpdated = new Date(now()).toISOString();
+				}
+				return json(200, threadJson(thread), headers);
+			}
+			if (template === '/sites/{site_id}/comments/{comment_thread_id}/replies') {
+				if (request.method === 'POST') {
+					const body = (await request.json()) as { content?: string };
+					const at = new Date(now()).toISOString();
+					const { replies: _existing, ...threadFields } = thread;
+					const reply: MockComment = {
+						...threadFields,
+						commentId: `${thread.id}-r${thread.replies.length + 1}`,
+						content: String(body.content ?? ''),
+						author: { userId: 'wf-api', email: 'api@webflow.test', name: 'API' },
+						createdOn: at,
+						lastUpdated: at
+					};
+					thread.replies.push(reply);
+					thread.lastUpdated = at;
+					const out = reply;
+					return json(
+						200,
+						{
+							...out,
+							author: { id: 'wf-api', email: 'api@webflow.test', name: 'API' },
+							mentionedUsers: []
+						},
+						headers
+					);
+				}
+				const replies = thread.replies.map(({ author, ...r }) => ({
+					...r,
+					author: { id: author.userId, email: author.email, name: author.name },
+					mentionedUsers: []
+				}));
+				return json(
+					200,
+					{ comments: replies, pagination: { limit: 100, offset: 0, total: replies.length } },
+					headers
+				);
+			}
+		}
 		if (template === '/sites/{site_id}/custom_domains' && request.method === 'GET') {
 			return json(200, { customDomains: domainsOf(params.site_id) }, headers);
 		}

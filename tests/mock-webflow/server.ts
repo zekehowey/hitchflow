@@ -42,7 +42,8 @@ const mock = createMockWebflow({
 				'assets:read',
 				'assets:write',
 				'forms:read',
-				'comments:read'
+				'comments:read',
+				'comments:write'
 			],
 			siteIds: ['6407f0b1a6d5cba5bd2a1e83', '6407f0b1a6d5cba5bd2a1e84'],
 			rateLimit: 120
@@ -67,7 +68,7 @@ async function respond(req: http.IncomingMessage, res: http.ServerResponse) {
 		if (latency) await new Promise((r) => setTimeout(r, latency));
 		// A sample published site at /site/, for the review tool.
 		const response =
-			sampleSite(new URL(req.url ?? '/', 'http://localhost').pathname) ??
+			sampleSite(new URL(req.url ?? '/', 'http://localhost').pathname, mock.collections.values()) ??
 			(await mock.fetch(`http://localhost:${port}${req.url}`, {
 				method: req.method,
 				headers: req.headers as Record<string, string>,
