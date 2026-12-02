@@ -24,6 +24,7 @@ import { cmsOps, localizedItem, type MockCollection, type MockLocale } from './c
 import { settingsOps } from './settings.ts';
 import { analyticsOps, type MockAnalytics } from './analytics.ts';
 import { shopOps } from './shop.ts';
+import { enterpriseOps, type MockEnterprise } from './enterprise.ts';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 type Schema = Record<string, unknown>;
@@ -128,6 +129,8 @@ export interface MockSite {
 	shop?: { currency: string } | null;
 	/** Analyze, AEO and Optimize; sites without a product answer 403 for it, as Webflow does. */
 	analytics?: MockAnalytics | null;
+	/** Enterprise site configuration; sites without it answer 403 for those endpoints. */
+	enterprise?: MockEnterprise | null;
 }
 
 export interface MockToken {
@@ -453,6 +456,7 @@ export function createMockWebflow(options: MockOptions = {}) {
 		now,
 		options.analyticsDelayMs ?? 0
 	);
+	const enterprise = enterpriseOps(json, error, options.sites ?? [], pages, collections);
 
 	const sampleResponse = (route: Route | undefined) => {
 		if (!route) return null;
@@ -1256,6 +1260,9 @@ export function createMockWebflow(options: MockOptions = {}) {
 		// Beta: AEO recommendations.
 		const recommendations = await analytics.beta(request, url, grant, token, rateHeaders);
 		if (recommendations) return recommendations;
+		// Beta: llms.txt, robots.txt text and sitemap settings.
+		const enterpriseBeta = await enterprise.beta(request, url, grant, rateHeaders);
+		if (enterpriseBeta) return enterpriseBeta;
 
 		const route = routes.find((r) => r.method === request.method && r.pattern.test(path));
 		if (!route)
@@ -1317,6 +1324,12 @@ export function createMockWebflow(options: MockOptions = {}) {
 				: error(404, 'resource_not_found', 'Site not found', rateHeaders);
 		}
 
+		const config = await enterprise.handle(request, url, route.template, params, rateHeaders);
+		if (config) return config;
+		if (route.template === '/sites/{site_id}' && request.method === 'PATCH') {
+			return json(200, siteJson(sites.get(params.site_id)!), rateHeaders);
+		}
+
 		const report = await analytics.handle(
 			request,
 			url,
@@ -1345,6 +1358,7 @@ export function createMockWebflow(options: MockOptions = {}) {
 		log,
 		sites,
 		shop,
+		enterprise,
 		collections,
 		assets,
 		webhooks,

@@ -57,6 +57,8 @@ export const topics = {
 	groups: 'groups',
 	/** The site's outbound webhooks and their deliveries. */
 	hooks: (siteId: string) => `site:${siteId}:hooks`,
+	/** Enterprise SEO settings: redirects, robots.txt, llms.txt, well-known files, sitemap. */
+	seo: (siteId: string) => `site:${siteId}:seo`,
 	/** Site settings: fonts, Google tags and Webflow webhooks. */
 	settings: (siteId: string) => `site:${siteId}:settings`,
 	/** The site's collections, their item counts and the sync status. */

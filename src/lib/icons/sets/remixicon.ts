@@ -35,7 +35,9 @@ import RiErrorWarningLine from 'remixicon-svelte/icons/error-warning-line';
 import RiExternalLinkLine from 'remixicon-svelte/icons/external-link-line';
 import RiEyeLine from 'remixicon-svelte/icons/eye-line';
 import RiEyeOffLine from 'remixicon-svelte/icons/eye-off-line';
+import RiFileCodeLine from 'remixicon-svelte/icons/file-code-line';
 import RiFileCopyLine from 'remixicon-svelte/icons/file-copy-line';
+import RiFileSearchLine from 'remixicon-svelte/icons/file-search-line';
 import RiFileTextLine from 'remixicon-svelte/icons/file-text-line';
 import RiFlaskLine from 'remixicon-svelte/icons/flask-line';
 import RiFontSize from 'remixicon-svelte/icons/font-size';
@@ -122,6 +124,8 @@ export default {
 	ExternalLinkIcon: RiExternalLinkLine,
 	EyeIcon: RiEyeLine,
 	EyeOffIcon: RiEyeOffLine,
+	FileCodeIcon: RiFileCodeLine,
+	FileSearchIcon: RiFileSearchLine,
 	FileTextIcon: RiFileTextLine,
 	FlaskConicalIcon: RiFlaskLine,
 	GlobeIcon: RiGlobalLine,

@@ -12,7 +12,8 @@ import type { WebflowRegion, WebflowSite } from './webflow/types';
 import type { SiteSummary } from '#lib/types.js';
 import type { SiteShop } from '#lib/ecommerce.js';
 import type { SiteAnalytics } from '#lib/analytics.js';
-import { seesShop, type Policy } from '#lib/permissions/policy.js';
+import type { SiteEnterprise } from '#lib/enterprise.js';
+import { seesEnterprise, seesShop, type Policy } from '#lib/permissions/policy.js';
 
 /** Scopes a token needs for each part of the app; shown when connecting a site. */
 export const SCOPE_GROUPS = [
@@ -39,7 +40,16 @@ export const SCOPE_GROUPS = [
 		scope: 'ecommerce:write',
 		unlocks: 'Editing products and stock; fulfilling and refunding orders'
 	},
-	{ scope: 'recommendations:read', unlocks: 'AEO recommendations (beta) in AI search' }
+	{ scope: 'recommendations:read', unlocks: 'AEO recommendations (beta) in AI search' },
+	{
+		scope: 'site_config:read',
+		unlocks: 'Enterprise: redirects, robots.txt, llms.txt and the sitemap'
+	},
+	{
+		scope: 'site_config:write',
+		unlocks:
+			'Enterprise: changing redirects, robots.txt, llms.txt, the sitemap and well-known files'
+	}
 ] as const;
 
 export type { SiteSummary };
@@ -63,7 +73,8 @@ export async function sitesForUser(db: Db, user: SessionUser): Promise<SiteSumma
 		region: schema.sites.region,
 		localesCache: schema.sites.localesCache,
 		shopCache: schema.sites.shopCache,
-		analyticsCache: schema.sites.analyticsCache
+		analyticsCache: schema.sites.analyticsCache,
+		enterpriseCache: schema.sites.enterpriseCache
 	};
 	let rows;
 	if (isAdmin(user)) {
@@ -86,7 +97,7 @@ export async function sitesForUser(db: Db, user: SessionUser): Promise<SiteSumma
 			.orderBy(asc(schema.sites.name));
 	}
 	const out: SiteSummary[] = [];
-	for (const { localesCache, shopCache, analyticsCache, ...row } of rows) {
+	for (const { localesCache, shopCache, analyticsCache, enterpriseCache, ...row } of rows) {
 		const access = await resolveSiteAccess(db, user, row.id);
 		if (!access) continue;
 		out.push({
@@ -94,6 +105,7 @@ export async function sitesForUser(db: Db, user: SessionUser): Promise<SiteSumma
 			languages: secondaryLocales(localesCache ?? []).length,
 			shop: shopSummary(shopCache, access.policy),
 			analytics: analyticsSummary(analyticsCache, access.policy),
+			enterprise: enterpriseSummary(enterpriseCache, access.policy),
 			role: access.preset,
 			roleLabel: access.label,
 			can: {
@@ -128,6 +140,15 @@ export function analyticsSummary(
 		recommendations: a.aeo && a.recommendations
 	};
 	return summary.analyze || summary.aeo || summary.optimize ? summary : null;
+}
+
+/** The Enterprise configuration to show: none off Enterprise, or without rights to any of it. */
+export function enterpriseSummary(
+	e: SiteEnterprise | null,
+	policy: Policy
+): SiteSummary['enterprise'] {
+	if (!e?.enterprise || !seesEnterprise(policy)) return null;
+	return { redirects: policy.enterprise.redirects, indexing: policy.enterprise.indexing };
 }
 
 export { clientForSite, clientForToken, gateFor } from './webflow/access';

@@ -25,6 +25,11 @@ export interface SiteSummary {
 		/** AEO recommendations (beta), shown with AI search. */
 		recommendations?: boolean;
 	} | null;
+	/**
+	 * Webflow Enterprise configuration (redirects, robots.txt, llms.txt, well-known files,
+	 * sitemap), when the site is on Enterprise and the person may see some of it.
+	 */
+	enterprise?: { redirects: 'none' | 'view' | 'edit'; indexing: 'none' | 'view' | 'edit' } | null;
 	/** What the sidebar needs to know. */
 	can: {
 		people: boolean;

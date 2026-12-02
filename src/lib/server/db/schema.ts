@@ -3,6 +3,7 @@ import type { CmsField } from '../../cms/types';
 import type { SiteLocale } from '../../locales';
 import type { SiteShop } from '../../ecommerce';
 import type { SiteAnalytics } from '../../analytics';
+import type { SiteEnterprise } from '../../enterprise';
 import type { Policy, Preset } from '../../permissions/policy';
 import {
 	index,
@@ -113,6 +114,9 @@ export const sites = sqliteTable(
 		/** Which of Webflow's analytics products (Analyze, AEO, Optimize) the site has, cached. */
 		analyticsCache: text('analytics_cache', { mode: 'json' }).$type<SiteAnalytics>(),
 		analyticsAt: integer('analytics_at', { mode: 'timestamp_ms' }),
+		/** Which Enterprise configuration (redirects, robots.txt, llms.txt, sitemap) it has, cached. */
+		enterpriseCache: text('enterprise_cache', { mode: 'json' }).$type<SiteEnterprise>(),
+		enterpriseAt: integer('enterprise_at', { mode: 'timestamp_ms' }),
 		/** When the asset mirror was last refreshed from Webflow. */
 		assetsSyncedAt: integer('assets_synced_at', { mode: 'timestamp_ms' }),
 		/** When forms and their submissions were last copied from Webflow. */
@@ -362,6 +366,25 @@ export const reportCache = sqliteTable(
 		fetchedAt: integer('fetched_at', { mode: 'timestamp_ms' }).notNull()
 	},
 	(t) => [primaryKey({ columns: [t.siteId, t.key] }), index('report_cache_fetched').on(t.fetchedAt)]
+);
+
+/**
+ * Well-known files set through Hitchflow (Enterprise). Webflow has no way to list a site's files,
+ * so the ones set here are remembered, to show, change and remove them.
+ */
+export const wellKnownFiles = sqliteTable(
+	'well_known_files',
+	{
+		siteId: text('site_id')
+			.notNull()
+			.references(() => sites.id, { onDelete: 'cascade' }),
+		name: text('name').notNull(),
+		contentType: text('content_type', { enum: ['application/json', 'text/plain'] }).notNull(),
+		data: text('data').notNull(),
+		updatedBy: text('updated_by').references(() => users.id, { onDelete: 'set null' }),
+		updatedAt: integer('updated_at', { mode: 'timestamp_ms' }).notNull()
+	},
+	(t) => [primaryKey({ columns: [t.siteId, t.name] })]
 );
 
 /** Webhooks Hitchflow registered with Webflow for a site (so they can be removed again). */

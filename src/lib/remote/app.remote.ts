@@ -3,9 +3,16 @@ import { clientForSite } from '#lib/server/webflow/access.js';
 import { query, getRequestEvent } from '$app/server';
 import * as v from 'valibot';
 import { requireSite, requireUser } from '#lib/server/guard.js';
-import { analyticsSummary, shopSummary, sitesForUser } from '#lib/server/sites.js';
+import {
+	analyticsSummary,
+	enterpriseSummary,
+	shopSummary,
+	sitesForUser
+} from '#lib/server/sites.js';
 import { siteShop } from '#lib/server/ecommerce/webflow.js';
 import { siteAnalytics } from '#lib/server/analytics/webflow.js';
+import { siteEnterprise } from '#lib/server/enterprise/webflow.js';
+import { seesEnterprise } from '#lib/permissions/policy.js';
 import type { SiteSummary } from '#lib/types.js';
 
 /** Sites in the switcher: every site for admins, assigned sites for everyone else. */
@@ -34,6 +41,12 @@ export const getSite = query(v.string(), async (siteId): Promise<SiteSummary> =>
 				() => site.analyticsCache
 			)
 		: site.analyticsCache;
+	// Whether it's on Enterprise (redirects, robots.txt…), for roles that may see any of that.
+	const enterprise = seesEnterprise(policy)
+		? await siteEnterprise(getRequestEvent().locals.db, site, () => clientForSite(site)).catch(
+				() => site.enterpriseCache
+			)
+		: site.enterpriseCache;
 	return {
 		id: site.id,
 		webflowSiteId: site.webflowSiteId,
@@ -46,6 +59,7 @@ export const getSite = query(v.string(), async (siteId): Promise<SiteSummary> =>
 		languages: secondaryLocales(locales).length,
 		shop: shopSummary(shop, policy),
 		analytics: analyticsSummary(analytics, policy),
+		enterprise: enterpriseSummary(enterprise, policy),
 		can: {
 			people: policy.people,
 			roles: policy.roles,

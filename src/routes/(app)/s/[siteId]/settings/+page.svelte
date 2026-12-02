@@ -28,6 +28,7 @@
 		deleteGoogleTag,
 		deleteWebflowWebhook,
 		googleTags,
+		renameSite,
 		saveGoogleTag,
 		siteDetails,
 		updateFont,
@@ -61,6 +62,31 @@
 		if (tab === 'general') url.searchParams.delete('tab');
 		else url.searchParams.set('tab', tab);
 		void replaceState(url, page.state);
+	}
+
+	// ------------------------------------------------------------------ rename (Enterprise)
+	let renaming = $state(false);
+	let newName = $state('');
+	let renameBusy = $state(false);
+	let renameError = $state('');
+	function startRename(current: string) {
+		newName = current;
+		renameError = '';
+		renaming = true;
+	}
+	async function saveName(event: SubmitEvent) {
+		event.preventDefault();
+		renameBusy = true;
+		renameError = '';
+		try {
+			await renameSite({ siteId, name: newName });
+			renaming = false;
+			toast.success('Site renamed.');
+		} catch (e) {
+			renameError = errorMessage(e);
+		} finally {
+			renameBusy = false;
+		}
 	}
 
 	async function copy(text: string) {
@@ -350,19 +376,28 @@
 					<Card.Header>
 						<Card.Title>{d.name}</Card.Title>
 						<Card.Description>
-							The site's name, plan, domains and languages are changed in Webflow.
+							{d.canRename
+								? "The site's plan, domains and languages are changed in Webflow."
+								: "The site's name, plan, domains and languages are changed in Webflow."}
 						</Card.Description>
-						{#if d.shortName}
-							<Card.Action>
-								<Button
-									size="sm"
-									variant="outline"
-									href="https://webflow.com/dashboard/sites/{d.shortName}/general"
-									target="_blank"
-									rel="noopener noreferrer"
-								>
-									<Icon name="ExternalLinkIcon" />Webflow settings
-								</Button>
+						{#if d.shortName || d.canRename}
+							<Card.Action class="flex flex-wrap justify-end gap-2">
+								{#if d.canRename}
+									<Button size="sm" variant="outline" onclick={() => startRename(d.name ?? '')}>
+										<Icon name="PencilIcon" />Rename
+									</Button>
+								{/if}
+								{#if d.shortName}
+									<Button
+										size="sm"
+										variant="outline"
+										href="https://webflow.com/dashboard/sites/{d.shortName}/general"
+										target="_blank"
+										rel="noopener noreferrer"
+									>
+										<Icon name="ExternalLinkIcon" />Webflow settings
+									</Button>
+								{/if}
 							</Card.Action>
 						{/if}
 					</Card.Header>
@@ -392,6 +427,10 @@
 										{d.stagingUrl.replace('https://', '')}
 									</a>
 								</dd>
+							{/if}
+							{#if d.plan}
+								<dt class="text-muted-foreground">Hosting plan</dt>
+								<dd>{d.plan}</dd>
 							{/if}
 							<dt class="text-muted-foreground">Data region</dt>
 							<dd>{d.region?.toUpperCase()}</dd>
@@ -781,6 +820,38 @@
 					>
 						{#if fontBusy}<Spinner />{/if}
 						{editingFont ? 'Save' : 'Upload'}
+					</Button>
+				</Dialog.Footer>
+			</Field.Group>
+		</form>
+	</Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={renaming}>
+	<Dialog.Content class="sm:max-w-md">
+		<Dialog.Header>
+			<Dialog.Title>Rename site</Dialog.Title>
+			<Dialog.Description>
+				The new name shows in Webflow's dashboard and here. The site's addresses don't change.
+			</Dialog.Description>
+		</Dialog.Header>
+		<form onsubmit={saveName}>
+			<Field.Group>
+				<Field.Field data-invalid={renameError ? true : undefined}>
+					<Field.Label for="site-name">Name</Field.Label>
+					<Input
+						id="site-name"
+						bind:value={newName}
+						maxlength={255}
+						required
+						aria-invalid={renameError ? true : undefined}
+					/>
+					{#if renameError}<Field.Error>{renameError}</Field.Error>{/if}
+				</Field.Field>
+				<Dialog.Footer>
+					<Button type="submit" disabled={renameBusy || !newName.trim()}>
+						{#if renameBusy}<Spinner />{/if}
+						Rename
 					</Button>
 				</Dialog.Footer>
 			</Field.Group>

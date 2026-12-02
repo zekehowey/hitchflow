@@ -36,6 +36,8 @@ import IconDownload from '@tabler/icons-svelte/icons/download';
 import IconExternalLink from '@tabler/icons-svelte/icons/external-link';
 import IconEye from '@tabler/icons-svelte/icons/eye';
 import IconEyeClosed from '@tabler/icons-svelte/icons/eye-closed';
+import IconFileCode from '@tabler/icons-svelte/icons/file-code';
+import IconFileSearch from '@tabler/icons-svelte/icons/file-search';
 import IconFileText from '@tabler/icons-svelte/icons/file-text';
 import IconFlask from '@tabler/icons-svelte/icons/flask';
 import IconHash from '@tabler/icons-svelte/icons/hash';
@@ -124,6 +126,8 @@ export default {
 	ExternalLinkIcon: IconExternalLink,
 	EyeIcon: IconEye,
 	EyeOffIcon: IconEyeClosed,
+	FileCodeIcon: IconFileCode,
+	FileSearchIcon: IconFileSearch,
 	FileTextIcon: IconFileText,
 	FlaskConicalIcon: IconFlask,
 	GlobeIcon: IconWorld,

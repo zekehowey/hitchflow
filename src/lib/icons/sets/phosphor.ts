@@ -33,6 +33,8 @@ import DownloadIcon from 'phosphor-svelte/lib/Download';
 import EnvelopeIcon from 'phosphor-svelte/lib/Envelope';
 import EyeIcon from 'phosphor-svelte/lib/Eye';
 import EyeSlashIcon from 'phosphor-svelte/lib/EyeSlash';
+import FileCodeIcon from 'phosphor-svelte/lib/FileCode';
+import FileMagnifyingGlassIcon from 'phosphor-svelte/lib/FileMagnifyingGlass';
 import FileTextIcon from 'phosphor-svelte/lib/FileText';
 import FlaskIcon from 'phosphor-svelte/lib/Flask';
 import FloppyDiskIcon from 'phosphor-svelte/lib/FloppyDisk';
@@ -124,6 +126,8 @@ export default {
 	ExternalLinkIcon: ArrowSquareOutIcon,
 	EyeIcon: EyeIcon,
 	EyeOffIcon: EyeSlashIcon,
+	FileCodeIcon: FileCodeIcon,
+	FileSearchIcon: FileMagnifyingGlassIcon,
 	FileTextIcon: FileTextIcon,
 	FlaskConicalIcon: FlaskIcon,
 	GlobeIcon: GlobeIcon,
