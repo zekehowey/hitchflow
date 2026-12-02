@@ -91,10 +91,35 @@ const BG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width=
 /** The sample site's response for a path under /site/, or null for anything else. */
 export function sampleSite(
 	pathname: string,
-	collections: Iterable<MockCollection> = []
+	collections: Iterable<MockCollection> = [],
+	search: URLSearchParams = new URLSearchParams()
 ): Response | null {
 	if (!pathname.startsWith('/site')) return null;
 	const path = pathname === '/site' ? '/site/' : pathname;
+	// A contact form with a file field handled by Hitchflow: /site/contact?hf=<key>&app=<origin>
+	if (path === '/site/contact') {
+		const key = search.get('hf');
+		const app = search.get('app');
+		const script =
+			key && app && /^[\w-]+$/.test(key) && /^https?:\/\/[\w.:-]+$/.test(app)
+				? `<script src="${app}/api/form-uploads/${key}/script" defer></script>`
+				: '';
+		return new Response(
+			page(
+				'Contact',
+				`<section class="hero"><h1>Contact us</h1></section>
+<form action="/site/forms/Contact" method="post" data-name="Contact" class="signup" style="flex-direction:column;max-width:420px">
+  <label>Name <input name="Name" required></label>
+  <label>Email <input name="Email" type="email" required></label>
+  <label>Message <textarea name="Message"></textarea></label>
+  <label>Brief <input type="file" name="Attachment" data-hitchflow-upload multiple></label>
+  <button type="submit">Send</button>
+</form>
+${script}`
+			),
+			{ headers: { 'content-type': 'text/html; charset=utf-8' } }
+		);
+	}
 	const [, , collectionSlug, itemSlug] = path.split('/');
 	if (collectionSlug && itemSlug) {
 		for (const collection of collections) {

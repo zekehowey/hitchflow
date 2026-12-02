@@ -646,6 +646,58 @@ export const wfFormSubmissions = sqliteTable(
 	]
 );
 
+/** File uploads for a site's forms (works without a paid Webflow plan): settings. */
+export const formUploadSettings = sqliteTable(
+	'form_upload_settings',
+	{
+		siteId: text('site_id')
+			.primaryKey()
+			.references(() => sites.id, { onDelete: 'cascade' }),
+		/** Public id in the script URL (not a secret). */
+		publicKey: text('public_key').notNull(),
+		enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
+		maxMb: integer('max_mb').notNull().default(10),
+		/** Allowed kinds: image, pdf, document, archive, audio, video. */
+		kinds: text('kinds', { mode: 'json' }).$type<string[]>().notNull(),
+		/** Delete files this many days after they were submitted (null: keep). */
+		retentionDays: integer('retention_days'),
+		/** Per form name: stricter limits. */
+		perForm: text('per_form', { mode: 'json' })
+			.$type<Record<string, { maxMb?: number; kinds?: string[] }>>()
+			.notNull()
+			.default({}),
+		/** Extra page origins allowed to upload (besides the site's own domains). */
+		extraOrigins: text('extra_origins', { mode: 'json' }).$type<string[]>().notNull().default([]),
+		...timestamps
+	},
+	(t) => [uniqueIndex('form_upload_settings_key_unique').on(t.publicKey)]
+);
+
+/** One uploaded file. Pending until uploaded, submitted once its form was sent. */
+export const formUploads = sqliteTable(
+	'form_uploads',
+	{
+		id: text('id').primaryKey(),
+		siteId: text('site_id')
+			.notNull()
+			.references(() => sites.id, { onDelete: 'cascade' }),
+		formName: text('form_name'),
+		fieldName: text('field_name'),
+		name: text('name').notNull(),
+		type: text('type').notNull(),
+		size: integer('size').notNull(),
+		status: text('status', { enum: ['pending', 'uploaded', 'submitted', 'deleted'] })
+			.notNull()
+			.default('pending'),
+		/** Who uploaded (hashed address), for rate limits and abuse reports. */
+		ipHash: text('ip_hash'),
+		createdAt: timestamps.createdAt,
+		submittedAt: integer('submitted_at', { mode: 'timestamp_ms' }),
+		deletedAt: integer('deleted_at', { mode: 'timestamp_ms' })
+	},
+	(t) => [index('form_uploads_site_idx').on(t.siteId, t.status, t.createdAt)]
+);
+
 /** WebAuthn credentials (passkeys). The id is the credential id, base64url. */
 export const passkeys = sqliteTable(
 	'passkeys',
@@ -688,6 +740,8 @@ export type Role = typeof roles.$inferSelect;
 export type ChangeRequest = typeof changeRequests.$inferSelect;
 export type PublishJob = typeof publishJobs.$inferSelect;
 export type WfForm = typeof wfForms.$inferSelect;
+export type FormUploadSettings = typeof formUploadSettings.$inferSelect;
+export type FormUpload = typeof formUploads.$inferSelect;
 export type ReviewProject = typeof reviewProjects.$inferSelect;
 export type ReviewLink = typeof reviewLinks.$inferSelect;
 export type ReviewThread = typeof reviewThreads.$inferSelect;

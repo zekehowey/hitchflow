@@ -3,6 +3,7 @@
 	import * as Card from '#lib/components/ui/card/index.js';
 	import * as Empty from '#lib/components/ui/empty/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import Icon from '#lib/components/icon.svelte';
 	import PageHeader from '#lib/components/app/page-header.svelte';
@@ -25,7 +26,13 @@
 <PageHeader
 	title="Forms"
 	description="Submissions from the site's forms: search, export and tidy them."
-/>
+>
+	{#snippet actions()}
+		<Button size="sm" variant="outline" href="/s/{siteId}/forms/uploads">
+			<Icon name="PaperclipIcon" />File uploads
+		</Button>
+	{/snippet}
+</PageHeader>
 
 <div class="flex flex-col gap-4 p-4 md:p-6">
 	{#if forms.error}
