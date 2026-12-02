@@ -70,11 +70,11 @@ export async function readEnterprise(
 			return known;
 		}
 	};
-	const readable = (path: string, scope: string, known: boolean | undefined) =>
+	const readable = (path: string, scope: string, known: boolean | undefined, beta = false) =>
 		probe(
 			() =>
 				client
-					.request('GET', path, { priority: 'background', query: { limit: 1 } })
+					.request('GET', path, { priority: 'background', query: { limit: 1 }, beta })
 					.then(() => true),
 			false,
 			known ?? false,
@@ -119,6 +119,8 @@ export async function readEnterprise(
 		: false;
 	// Not a scope a site token can be given, so a refusal isn't reported as missing.
 	const auditLog = ws ? await readable(`${ws}/audit_logs`, '', before.auditLog) : false;
+	// Page branching (beta): workspaces without it answer 403 or 404.
+	const branches = await readable(`${wf}/branches`, 'branches:read', before.branches, true);
 	result = {
 		enterprise: true,
 		robotsText,
@@ -129,6 +131,7 @@ export async function readEnterprise(
 		members,
 		workspaceMembers,
 		auditLog,
+		branches,
 		missingScopes: [...new Set(missingScopes.filter(Boolean))],
 		v: ENTERPRISE_PROBES
 	};

@@ -41,6 +41,8 @@ import IconFileCode from '@tabler/icons-svelte/icons/file-code';
 import IconFileSearch from '@tabler/icons-svelte/icons/file-search';
 import IconFileText from '@tabler/icons-svelte/icons/file-text';
 import IconFlask from '@tabler/icons-svelte/icons/flask';
+import IconGitBranch from '@tabler/icons-svelte/icons/git-branch';
+import IconGitMerge from '@tabler/icons-svelte/icons/git-merge';
 import IconHash from '@tabler/icons-svelte/icons/hash';
 import IconInbox from '@tabler/icons-svelte/icons/inbox';
 import IconInfoCircle from '@tabler/icons-svelte/icons/info-circle';
@@ -132,6 +134,8 @@ export default {
 	FileSearchIcon: IconFileSearch,
 	FileTextIcon: IconFileText,
 	FlaskConicalIcon: IconFlask,
+	GitBranchIcon: IconGitBranch,
+	GitMergeIcon: IconGitMerge,
 	GlobeIcon: IconWorld,
 	HashIcon: IconHash,
 	ImageIcon: IconPhoto,

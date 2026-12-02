@@ -21,6 +21,8 @@ export interface SiteEnterprise {
 	workspaceMembers?: boolean;
 	/** The workspace's audit log can be read (a workspace token with workspace_activity:read). */
 	auditLog?: boolean;
+	/** Page branches (beta, for workspaces with page branching) can be read (branches:read). */
+	branches?: boolean;
 	/** Scopes the token lacks that would show more, e.g. "site_activity:read". */
 	missingScopes?: string[];
 	/** Which probes this was read with, so a copy from before newer ones is read again. */
@@ -28,7 +30,7 @@ export interface SiteEnterprise {
 }
 
 /** Bumped when detection learns something new, so older copies are read again. */
-export const ENTERPRISE_PROBES = 2;
+export const ENTERPRISE_PROBES = 3;
 
 export const NOT_ENTERPRISE: SiteEnterprise = {
 	enterprise: false,
@@ -40,6 +42,7 @@ export const NOT_ENTERPRISE: SiteEnterprise = {
 	members: false,
 	workspaceMembers: false,
 	auditLog: false,
+	branches: false,
 	missingScopes: [],
 	v: ENTERPRISE_PROBES
 };

@@ -25,6 +25,7 @@ import { settingsOps } from './settings.ts';
 import { analyticsOps, type MockAnalytics } from './analytics.ts';
 import { shopOps } from './shop.ts';
 import { enterpriseOps, type MockEnterprise } from './enterprise.ts';
+import { branchOps } from './branches.ts';
 import { teamOps } from './team.ts';
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -153,6 +154,8 @@ export interface MockOptions {
 	now?: () => number;
 	/** How long each analytics request takes, so a dashboard's overlapping requests collide. */
 	analyticsDelayMs?: number;
+	/** How long page branch tasks take to finish; 0 finishes them at once. */
+	branchTaskMs?: number;
 }
 
 export function createMockWebflow(options: MockOptions = {}) {
@@ -444,8 +447,13 @@ export function createMockWebflow(options: MockOptions = {}) {
 			status,
 			headers: { 'content-type': 'application/json', ...headers }
 		});
-	const error = (status: number, code: string, message: string, headers?: Record<string, string>) =>
-		json(status, { code, message, externalReference: null, details: [] }, headers);
+	const error = (
+		status: number,
+		code: string,
+		message: string,
+		headers?: Record<string, string>,
+		details: unknown[] = []
+	) => json(status, { code, message, externalReference: null, details }, headers);
 
 	const settings = settingsOps(json, error);
 	const shop = shopOps(json, error, options.sites ?? [], collections, notifyPayload, now);
@@ -459,6 +467,14 @@ export function createMockWebflow(options: MockOptions = {}) {
 	);
 	const enterprise = enterpriseOps(json, error, options.sites ?? [], pages, collections);
 	const team = teamOps(json, error, options.sites ?? []);
+	const branches = branchOps(
+		json,
+		error,
+		options.sites ?? [],
+		pages,
+		now,
+		options.branchTaskMs ?? 1200
+	);
 
 	const sampleResponse = (route: Route | undefined) => {
 		if (!route) return null;
@@ -1259,6 +1275,9 @@ export function createMockWebflow(options: MockOptions = {}) {
 			);
 		}
 
+		// Beta: page branches.
+		const branching = await branches.beta(request, url, grant, rateHeaders);
+		if (branching) return branching;
 		// Beta: AEO recommendations.
 		const recommendations = await analytics.beta(request, url, grant, token, rateHeaders);
 		if (recommendations) return recommendations;
@@ -1372,6 +1391,7 @@ export function createMockWebflow(options: MockOptions = {}) {
 		shop,
 		enterprise,
 		team,
+		branches,
 		collections,
 		assets,
 		webhooks,

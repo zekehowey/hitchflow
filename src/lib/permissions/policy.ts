@@ -68,20 +68,26 @@ export const NO_ECOMMERCE: EcommerceRights = {
  * well-known files and which pages and CMS items are in the sitemap. Activity: the site's activity
  * log in Webflow (Designer changes, publishes and the rest, with who made them). Members: who has
  * access to the site in Webflow, with their Webflow role (view), or also granting, changing and
- * removing it (edit). All of them only show on Enterprise sites.
+ * removing it (edit). Branches: page branches (beta) and their previews (view), or also creating,
+ * updating with main, publishing previews and deleting them (edit); merging a branch into the main
+ * design is a right of its own. All of them only show on Enterprise sites.
  */
 export interface EnterpriseRights {
 	redirects: Access;
 	indexing: Access;
 	activity: boolean;
 	members: Access;
+	branches: Access;
+	mergeBranches: boolean;
 }
 
 export const NO_ENTERPRISE: EnterpriseRights = {
 	redirects: 'none',
 	indexing: 'none',
 	activity: false,
-	members: 'none'
+	members: 'none',
+	branches: 'none',
+	mergeBranches: false
 };
 
 export interface Policy {
@@ -177,7 +183,14 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				siteDomains: 'all',
 				locales: 'all',
 				ecommerce: { products: 'edit', stock: true, orders: 'edit', refunds: true },
-				enterprise: { redirects: 'edit', indexing: 'edit', activity: true, members: 'edit' },
+				enterprise: {
+					redirects: 'edit',
+					indexing: 'edit',
+					activity: true,
+					members: 'edit',
+					branches: 'edit',
+					mergeBranches: true
+				},
 				cms: {
 					default: rule({
 						access: 'edit',
@@ -202,7 +215,14 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				// Products are content; orders (customers' details) are for site managers.
 				ecommerce: { products: 'edit', stock: true, orders: 'none', refunds: false },
 				// Redirects go with changing addresses; robots.txt and the rest are for site managers.
-				enterprise: { redirects: 'edit', indexing: 'view', activity: true, members: 'none' },
+				enterprise: {
+					redirects: 'edit',
+					indexing: 'view',
+					activity: true,
+					members: 'none',
+					branches: 'view',
+					mergeBranches: false
+				},
 				cms: {
 					default: rule({ access: 'edit', create: true, publish: true, archive: true }),
 					collections: {}
@@ -255,7 +275,14 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 				siteDomains: 'all',
 				locales: 'all',
 				ecommerce: { ...NO_ECOMMERCE, products: 'view' },
-				enterprise: { redirects: 'view', indexing: 'view', activity: false, members: 'none' },
+				enterprise: {
+					redirects: 'view',
+					indexing: 'view',
+					activity: false,
+					members: 'none',
+					branches: 'view',
+					mergeBranches: false
+				},
 				cms: { default: rule({ access: 'view' }), collections: {} }
 			};
 	}
@@ -356,7 +383,9 @@ export function mergePolicies(policies: Policy[]): Policy {
 				redirects: most(ACCESS_ORDER, acc.enterprise.redirects, p.enterprise.redirects),
 				indexing: most(ACCESS_ORDER, acc.enterprise.indexing, p.enterprise.indexing),
 				activity: acc.enterprise.activity || p.enterprise.activity,
-				members: most(ACCESS_ORDER, acc.enterprise.members, p.enterprise.members)
+				members: most(ACCESS_ORDER, acc.enterprise.members, p.enterprise.members),
+				branches: most(ACCESS_ORDER, acc.enterprise.branches, p.enterprise.branches),
+				mergeBranches: acc.enterprise.mergeBranches || p.enterprise.mergeBranches
 			},
 			cms: { default: mergeRules(acc.cms.default, p.cms.default), collections }
 		};
@@ -577,7 +606,9 @@ function normalizeEnterprise(raw: unknown, fallback: EnterpriseRights): Enterpri
 		redirects: access(e.redirects, fallback.redirects),
 		indexing: access(e.indexing, fallback.indexing),
 		activity: typeof e.activity === 'boolean' ? e.activity : fallback.activity,
-		members: access(e.members, fallback.members)
+		members: access(e.members, fallback.members),
+		branches: access(e.branches, fallback.branches),
+		mergeBranches: typeof e.mergeBranches === 'boolean' ? e.mergeBranches : fallback.mergeBranches
 	};
 }
 
@@ -589,9 +620,17 @@ export const seesSeo = (policy: Pick<Policy, 'enterprise'>) =>
 export const seesTeam = (policy: Pick<Policy, 'enterprise'>) =>
 	policy.enterprise.activity || policy.enterprise.members !== 'none';
 
+/** Whether a policy shows the site's page branches. */
+export const seesBranches = (policy: Pick<Policy, 'enterprise'>) =>
+	policy.enterprise.branches !== 'none';
+
+/** Whether a policy can merge branches: it sees them and has the right to merge. */
+export const mergesBranches = (policy: Pick<Policy, 'enterprise'>) =>
+	seesBranches(policy) && policy.enterprise.mergeBranches;
+
 /** Whether a policy shows any of a site's Enterprise features. */
 export const seesEnterprise = (policy: Pick<Policy, 'enterprise'>) =>
-	seesSeo(policy) || seesTeam(policy);
+	seesSeo(policy) || seesTeam(policy) || seesBranches(policy);
 
 /** Whether a policy shows the shop at all. */
 export const seesShop = (policy: Pick<Policy, 'ecommerce'>) =>

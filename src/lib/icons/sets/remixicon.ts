@@ -41,6 +41,8 @@ import RiFileSearchLine from 'remixicon-svelte/icons/file-search-line';
 import RiFileTextLine from 'remixicon-svelte/icons/file-text-line';
 import RiFlaskLine from 'remixicon-svelte/icons/flask-line';
 import RiFontSize from 'remixicon-svelte/icons/font-size';
+import RiGitBranchLine from 'remixicon-svelte/icons/git-branch-line';
+import RiGitMergeLine from 'remixicon-svelte/icons/git-merge-line';
 import RiGlobalLine from 'remixicon-svelte/icons/global-line';
 import RiGroupLine from 'remixicon-svelte/icons/group-line';
 import RiHashtag from 'remixicon-svelte/icons/hashtag';
@@ -130,6 +132,8 @@ export default {
 	FileSearchIcon: RiFileSearchLine,
 	FileTextIcon: RiFileTextLine,
 	FlaskConicalIcon: RiFlaskLine,
+	GitBranchIcon: RiGitBranchLine,
+	GitMergeIcon: RiGitMergeLine,
 	GlobeIcon: RiGlobalLine,
 	HashIcon: RiHashtag,
 	ImageIcon: RiImageLine,

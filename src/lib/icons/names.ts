@@ -32,6 +32,8 @@ export type IconName =
 	| 'FileSearchIcon'
 	| 'FileTextIcon'
 	| 'FlaskConicalIcon'
+	| 'GitBranchIcon'
+	| 'GitMergeIcon'
 	| 'GlobeIcon'
 	| 'HashIcon'
 	| 'ImageIcon'
