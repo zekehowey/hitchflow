@@ -133,6 +133,7 @@
 		]
 	},
 	"dependencies": {
-		"modern-screenshot": "^4.7.0"
+		"modern-screenshot": "^4.7.0",
+		"pdfjs-dist": "^5.7.284"
 	}
 }

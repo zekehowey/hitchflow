@@ -16,6 +16,7 @@ import { hit, limited } from '#lib/server/throttle.js';
 import { isPrivateHost, signCanvasToken, verifyCanvasToken } from '#lib/server/review/tokens.js';
 import { filePrefix, signedFileUrl } from '#lib/server/review/files.js';
 import { embedUrl } from '#lib/server/review/embed.js';
+import { reviewFilePath } from '#lib/review/types.js';
 import { reviewPeople } from '#lib/server/review/people.js';
 import { notify } from '#lib/server/notifications.js';
 import { matchCmsPage, suggestionTarget as findTarget } from '#lib/server/review/cms-match.js';
@@ -119,6 +120,36 @@ async function requireLink(token: string, proof: { password?: string; canvas?: s
 const announce = (projectId: string, by: string | null) =>
 	publish(`review:${projectId}`, [topics.reviewThreads(projectId)], by);
 
+/** The images and PDFs of a `files` review, each a page at /file/<id>, with signed URLs. */
+async function filesOf(projectId: string) {
+	const rows = await db()
+		.select()
+		.from(schema.reviewFiles)
+		.where(and(eq(schema.reviewFiles.projectId, projectId), isNull(schema.reviewFiles.removedAt)))
+		.orderBy(asc(schema.reviewFiles.position), asc(schema.reviewFiles.createdAt));
+	return Promise.all(
+		rows.map(async (f) => ({
+			id: f.id,
+			name: f.name,
+			type: f.contentType,
+			size: f.size,
+			path: reviewFilePath(f.id),
+			url: await signedFileUrl(f.objectKey)
+		}))
+	);
+}
+
+/** Where the canvas starts: the site's address through the proxy, or the first file. */
+async function canvasFor(project: schema.ReviewProject, linkId?: string) {
+	const token = await signCanvasToken(project.id, CANVAS_TTL, linkId);
+	if (project.kind === 'files') {
+		const first = (await filesOf(project.id))[0];
+		return { token, host: '', startPath: first?.path ?? '/' };
+	}
+	const start = new URL(project.baseUrl);
+	return { token, host: start.host, startPath: start.pathname + start.search };
+}
+
 // ------------------------------------------------------------------ projects (team)
 
 export const listProjects = query(Id, async (siteId) => {
@@ -128,6 +159,8 @@ export const listProjects = query(Id, async (siteId) => {
 			id: schema.reviewProjects.id,
 			name: schema.reviewProjects.name,
 			baseUrl: schema.reviewProjects.baseUrl,
+			kind: schema.reviewProjects.kind,
+			files: sql<number>`(select count(*) from ${schema.reviewFiles} where ${schema.reviewFiles.projectId} = "review_projects"."id" and ${schema.reviewFiles.removedAt} is null)`,
 			archivedAt: schema.reviewProjects.archivedAt,
 			createdAt: schema.reviewProjects.createdAt,
 			round: schema.reviewProjects.round,
@@ -157,11 +190,31 @@ export const createProject = command(
 	v.object({
 		siteId: Id,
 		name: v.pipe(v.string(), v.trim(), v.minLength(1, 'Name the review.'), v.maxLength(100)),
-		baseUrl: v.pipe(v.string(), v.trim(), v.url('Enter the full address, starting with https://'))
+		/** A website (the default) or images and PDFs, added after. */
+		kind: v.optional(v.picklist(['site', 'files'])),
+		baseUrl: v.optional(
+			v.pipe(v.string(), v.trim(), v.url('Enter the full address, starting with https://'))
+		)
 	}),
-	async ({ siteId, name, baseUrl }) => {
+	async ({ siteId, name, kind = 'site', baseUrl }) => {
 		const { user, canManage, site } = await requireReview(siteId);
 		if (!canManage) error(403, 'Only site managers and admins can start reviews.');
+		if (kind === 'files') {
+			const id = newId();
+			await db()
+				.insert(schema.reviewProjects)
+				.values({ id, siteId: site.id, name, kind, baseUrl: '', hosts: [], createdBy: user.id });
+			await audit(db(), {
+				actorUserId: user.id,
+				action: 'review.create',
+				siteId,
+				target: id,
+				data: { name, kind }
+			});
+			void listProjects(siteId).refresh();
+			return { id };
+		}
+		if (!baseUrl) error(400, 'Enter the address to review.');
 		const url = new URL(baseUrl);
 		if (isPrivateHost(url.host)) {
 			// Local addresses only work when the deployment allows them (development).
@@ -209,25 +262,60 @@ export const archiveProject = command(
 	}
 );
 
+/** A `files` review's images and PDFs. */
+export const projectFiles = query(
+	v.object({ siteId: Id, projectId: Id }),
+	async ({ siteId, projectId }) => {
+		await requireReview(siteId);
+		await projectOf(siteId, projectId);
+		return filesOf(projectId);
+	}
+);
+
+export const removeReviewFile = command(
+	v.object({ siteId: Id, projectId: Id, fileId: Id }),
+	async ({ siteId, projectId, fileId }) => {
+		const { canManage, user } = await requireReview(siteId);
+		if (!canManage) error(403, 'Only site managers and admins can remove files.');
+		await projectOf(siteId, projectId);
+		const file = await db()
+			.select()
+			.from(schema.reviewFiles)
+			.where(and(eq(schema.reviewFiles.id, fileId), eq(schema.reviewFiles.projectId, projectId)))
+			.get();
+		if (!file || file.removedAt) error(404, 'File not found.');
+		await db()
+			.update(schema.reviewFiles)
+			.set({ removedAt: new Date() })
+			.where(eq(schema.reviewFiles.id, fileId));
+		await audit(db(), {
+			actorUserId: user.id,
+			action: 'review.file.remove',
+			siteId,
+			target: projectId,
+			data: { name: file.name }
+		});
+		await publish(`review:${projectId}`, [topics.reviewFiles(projectId)], user.id);
+		void projectFiles({ siteId, projectId }).refresh();
+		void listProjects(siteId).refresh();
+	}
+);
+
 /** Everything the canvas needs to open a project, including a fresh proxy token. */
 export const openProject = query(
 	v.object({ siteId: Id, projectId: Id }),
 	async ({ siteId, projectId }) => {
 		const { user, canManage } = await requireReview(siteId);
 		const project = await projectOf(siteId, projectId);
-		const start = new URL(project.baseUrl);
 		return {
 			project: {
 				id: project.id,
 				name: project.name,
 				baseUrl: project.baseUrl,
+				kind: project.kind,
 				archived: !!project.archivedAt
 			},
-			canvas: {
-				token: await signCanvasToken(project.id, CANVAS_TTL),
-				host: start.host,
-				startPath: start.pathname + start.search
-			},
+			canvas: await canvasFor(project),
 			me: { id: user.id, name: user.name, team: true as const },
 			canManage,
 			canComment: !project.archivedAt,
@@ -834,7 +922,7 @@ export const createLink = command(
 		return {
 			url: `${getRequestEvent().url.origin}/r/${token}`,
 			/** The same review on the live site, where the embed script is installed. */
-			embedUrl: embedUrl(project.baseUrl, token)
+			embedUrl: project.kind === 'site' ? embedUrl(project.baseUrl, token) : null
 		};
 	}
 );
@@ -885,14 +973,9 @@ export const openLink = command(
 	async ({ token, password }) => {
 		allowAnonymous();
 		const { link, project } = await requireLink(token, { password });
-		const start = new URL(project.baseUrl);
 		return {
-			project: { id: project.id, name: project.name },
-			canvas: {
-				token: await signCanvasToken(project.id, CANVAS_TTL, link.id),
-				host: start.host,
-				startPath: start.pathname + start.search
-			},
+			project: { id: project.id, name: project.name, kind: project.kind },
+			canvas: await canvasFor(project, link.id),
 			canComment: link.canComment && !link.paused,
 			paused: link.paused,
 			round: project.round
@@ -904,6 +987,12 @@ export const guestThreads = query(v.object(GuestAuth), async ({ token, canvas })
 	allowAnonymous();
 	const { project } = await requireLink(token, { canvas });
 	return threadsOf(project.id, false);
+});
+
+export const guestFiles = query(v.object(GuestAuth), async ({ token, canvas }) => {
+	allowAnonymous();
+	const { project } = await requireLink(token, { canvas });
+	return filesOf(project.id);
 });
 
 async function requireGuestWrite(token: string, canvas: string) {

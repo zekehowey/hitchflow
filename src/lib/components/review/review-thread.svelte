@@ -11,6 +11,7 @@
 		PRIORITY_LABEL,
 		STATUS_CLASS,
 		STATUS_LABEL,
+		pageLabel,
 		type CanvasThread,
 		type CommentExtras,
 		type ReviewAttachment,
@@ -132,9 +133,9 @@
 		class="truncate text-start font-mono text-xs text-muted-foreground hover:underline"
 		onclick={locate}
 	>
-		{thread.pagePath} · {thread.anchor.breakpoint}{thread.round > 1
-			? ` · round ${thread.round}`
-			: ''}
+		{pageLabel(thread)}{thread.anchor.breakpoint === 'file'
+			? ''
+			: ` · ${thread.anchor.breakpoint}`}{thread.round > 1 ? ` · round ${thread.round}` : ''}
 	</button>
 	{#if detached}
 		<p class="text-xs text-amber-700 dark:text-amber-400">

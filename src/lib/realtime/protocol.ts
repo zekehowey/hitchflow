@@ -50,6 +50,8 @@ export const topics = {
 	notifications: (userId: string) => `user:${userId}:notifications`,
 	/** A review project's threads (published to its `review:<id>` hub). */
 	reviewThreads: (projectId: string) => `review:${projectId}:threads`,
+	/** A `files` review's images and PDFs. */
+	reviewFiles: (projectId: string) => `review:${projectId}:files`,
 	groups: 'groups',
 	/** The site's collections, their item counts and the sync status. */
 	cms: (siteId: string) => `site:${siteId}:cms`,

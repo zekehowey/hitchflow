@@ -130,3 +130,31 @@ export const STATUS_CLASS: Record<ThreadStatus, string> = {
 	in_progress: 'bg-amber-600 text-white',
 	resolved: 'bg-emerald-600 text-white'
 };
+
+/** An image or PDF in a `files` review. Each is a page of the review, at `path`. */
+export interface ReviewFile {
+	id: string;
+	name: string;
+	type: string;
+	size: number;
+	/** `/file/<id>`: the page path its threads are pinned to. */
+	path: string;
+	/** A signed URL for the file. */
+	url: string;
+}
+
+export const reviewFilePath = (fileId: string) => `/file/${fileId}`;
+
+/** What a `files` review accepts (no SVG: it can carry scripts). */
+export const REVIEW_FILE_TYPES = [
+	'image/png',
+	'image/jpeg',
+	'image/gif',
+	'image/webp',
+	'application/pdf'
+] as const;
+export const MAX_REVIEW_FILE_BYTES = 30 * 1024 * 1024;
+
+/** How a thread's page reads: its address, or for a file review the file's name. */
+export const pageLabel = (t: { pagePath: string; pageTitle: string | null }) =>
+	t.pagePath.startsWith('/file/') && t.pageTitle ? t.pageTitle : t.pagePath;

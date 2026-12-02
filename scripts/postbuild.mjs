@@ -5,6 +5,8 @@
 //   2. writes entry.js, which re-exports everything from runtime.js and sends the paths in
 //      src/worker/routes.json to runtime.js's fetch, everything else to SvelteKit
 //   3. points the generated deploy config's `main` at entry.js
+//   4. drops browser-only scripts that Vite also emitted beside the server code (for example
+//      the PDF.js worker, which the server only names by URL), so they aren't uploaded as modules
 import { build } from 'esbuild';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -58,4 +60,13 @@ export default {
 const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
 config.main = 'entry.js';
 fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+
+// Script assets (?url imports) are served to browsers from the client output; the server copy is
+// never imported, and every .mjs/.js file here would otherwise ship as a Worker module.
+const serverAssets = path.join(workerDir, 'server/_app/immutable/assets');
+if (fs.existsSync(serverAssets)) {
+	for (const name of fs.readdirSync(serverAssets)) {
+		if (/\.(m?js)$/.test(name)) fs.rmSync(path.join(serverAssets, name));
+	}
+}
 console.log('postbuild: worker entry wraps SvelteKit with Durable Objects, Workflows and cron');

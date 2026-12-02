@@ -15,6 +15,7 @@
 	import { topics } from '#lib/realtime/protocol.js';
 	import {
 		guestCreateThread,
+		guestFiles,
 		guestReply,
 		guestSetStatus,
 		guestThreads,
@@ -156,6 +157,15 @@
 		() => threads?.refresh()
 	);
 
+	// A `files` review: its images and PDFs.
+	const isFiles = $derived(opened?.project.kind === 'files');
+	const files = $derived(auth && isFiles ? guestFiles(auth) : null);
+	live(
+		() => hub,
+		() => (opened && isFiles ? [topics.reviewFiles(opened.project.id)] : []),
+		() => files?.refresh()
+	);
+
 	const who = () => ({ name: guest.name.trim(), email: guest.email.trim() || null });
 	const create = (input: NewThread) =>
 		guestCreateThread({
@@ -223,6 +233,7 @@
 		bind:mode
 		{embed}
 		{initialThread}
+		files={isFiles ? (files?.current ?? []) : undefined}
 		{upload}
 		{uploadShot}
 		{create}
@@ -244,7 +255,9 @@
 
 {#snippet gate()}
 	<div class="w-full max-w-sm">
-		{#if phase === 'opening'}
+		{#if files?.error}
+			<p class="text-sm text-destructive">{errorMessage(files.error)}</p>
+		{:else if phase === 'opening' || phase === 'ready'}
 			<Skeleton class="h-40 w-full" />
 		{:else if phase === 'password'}
 			<Card.Root>
@@ -305,7 +318,7 @@
 				<Icon name="ChevronRightIcon" />
 			</Button>
 		</header>
-		{#if phase === 'ready' && opened && auth}
+		{#if phase === 'ready' && opened && auth && (!isFiles || files?.current)}
 			<p class="truncate border-b px-3 py-1.5 text-xs text-muted-foreground">
 				{@render status(opened)}
 			</p>
@@ -331,7 +344,7 @@
 			{/if}
 		</button>
 	{/if}
-{:else if phase === 'ready' && opened && auth}
+{:else if phase === 'ready' && opened && auth && (!isFiles || files?.current)}
 	<div class="flex h-svh flex-col">
 		<header class="flex h-12 shrink-0 items-center gap-3 border-b px-4">
 			<BrandLogo />

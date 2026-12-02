@@ -448,11 +448,36 @@ export const reviewProjects = sqliteTable(
 		hosts: text('hosts', { mode: 'json' }).$type<string[]>().notNull(),
 		/** The review round new comments belong to (closing a round starts the next). */
 		round: integer('round').notNull().default(1),
+		/** `site`: a website through the proxy (or the embed script); `files`: images and PDFs. */
+		kind: text('kind', { enum: ['site', 'files'] })
+			.notNull()
+			.default('site'),
 		archivedAt: integer('archived_at', { mode: 'timestamp_ms' }),
 		createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
 		...timestamps
 	},
 	(t) => [index('review_projects_site_idx').on(t.siteId)]
+);
+
+/** The images and PDFs of a `files` review, in R2. Each is a page of the review: /file/<id>. */
+export const reviewFiles = sqliteTable(
+	'review_files',
+	{
+		id: text('id').primaryKey(),
+		projectId: text('project_id')
+			.notNull()
+			.references(() => reviewProjects.id, { onDelete: 'cascade' }),
+		name: text('name').notNull(),
+		contentType: text('content_type').notNull(),
+		size: integer('size').notNull(),
+		objectKey: text('object_key').notNull(),
+		position: integer('position').notNull().default(0),
+		createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+		createdAt: timestamps.createdAt,
+		/** Removed from the review (its comments stay, listed under All pages). */
+		removedAt: integer('removed_at', { mode: 'timestamp_ms' })
+	},
+	(t) => [index('review_files_project_idx').on(t.projectId)]
 );
 
 /** Share links for guests: a secret token, optional password and expiry, commenting on or off. */
