@@ -15,6 +15,9 @@
 	import { errorMessage } from '#lib/errors.js';
 	import { timeAgo } from '#lib/time.js';
 	import { createProject, listProjects } from '#lib/remote/review.remote.js';
+	import * as ToggleGroup from '#lib/components/ui/toggle-group/index.js';
+	import { formatBytes, uploadReviewFile } from '#lib/review/upload.js';
+	import { MAX_REVIEW_FILE_BYTES, REVIEW_FILE_TYPES } from '#lib/review/types.js';
 
 	const siteId = $derived(page.params.siteId!);
 	const projects = $derived(listProjects(siteId));
@@ -27,10 +30,14 @@
 	let name = $state('');
 	let url = $state('');
 	let busy = $state(false);
+	let kind = $state<'site' | 'files'>('site');
+	let picked = $state<File[]>([]);
 
 	function start() {
 		name = '';
 		url = projects.current?.suggestions[0] ?? 'https://';
+		kind = 'site';
+		picked = [];
 		open = true;
 	}
 
@@ -38,6 +45,15 @@
 		event.preventDefault();
 		busy = true;
 		try {
+			if (kind === 'files') {
+				const tooBig = picked.find((f) => f.size > MAX_REVIEW_FILE_BYTES);
+				if (tooBig) throw new Error(`${tooBig.name} is larger than 30 MB.`);
+				const { id } = await createProject({ siteId, name, kind: 'files' });
+				for (const file of picked) await uploadReviewFile(id, file);
+				open = false;
+				await goto(`/s/${siteId}/review/${id}`);
+				return;
+			}
 			const { id } = await createProject({ siteId, name, baseUrl: url });
 			open = false;
 			await goto(`/s/${siteId}/review/${id}`);
@@ -112,7 +128,9 @@
 					<Card.Root class="h-full transition-colors group-hover:bg-muted/50">
 						<Card.Header>
 							<Card.Title>{p.name}</Card.Title>
-							<Card.Description class="truncate font-mono text-xs">{p.baseUrl}</Card.Description>
+							<Card.Description class="truncate font-mono text-xs">
+								{p.kind === 'files' ? `${p.files} ${p.files === 1 ? 'file' : 'files'}` : p.baseUrl}
+							</Card.Description>
 							<Card.Action>
 								<Badge variant={p.open ? 'default' : 'outline'}>{p.open} open</Badge>
 							</Card.Action>
@@ -133,36 +151,79 @@
 		<Dialog.Header>
 			<Dialog.Title>New review</Dialog.Title>
 			<Dialog.Description>
-				Pick the address to review. Pages on the same domain open inside the review as people click
-				around.
+				{kind === 'site'
+					? 'Pick the address to review. Pages on the same domain open inside the review as people click around.'
+					: 'Upload designs, screenshots or documents. People pin comments anywhere on them.'}
 			</Dialog.Description>
 		</Dialog.Header>
 		<form onsubmit={create}>
 			<Field.Group>
+				<ToggleGroup.Root
+					type="single"
+					variant="outline"
+					size="sm"
+					value={kind}
+					onValueChange={(v: string) => {
+						if (v) kind = v as typeof kind;
+					}}
+					aria-label="What to review"
+				>
+					<ToggleGroup.Item value="site"><Icon name="GlobeIcon" />Website</ToggleGroup.Item>
+					<ToggleGroup.Item value="files"><Icon name="ImageIcon" />Images or PDFs</ToggleGroup.Item>
+				</ToggleGroup.Root>
 				<Field.Field>
 					<Field.Label for="review-name">Name</Field.Label>
 					<Input id="review-name" bind:value={name} placeholder="e.g. Homepage redesign" required />
 				</Field.Field>
-				<Field.Field>
-					<Field.Label for="review-url">Address</Field.Label>
-					<Input id="review-url" type="url" bind:value={url} required />
-					{#if (projects.current?.suggestions.length ?? 0) > 1}
-						<div class="flex flex-wrap gap-1">
-							{#each projects.current?.suggestions ?? [] as s (s)}
-								<Button
-									type="button"
-									size="xs"
-									variant={url === s ? 'secondary' : 'outline'}
-									onclick={() => (url = s)}
-								>
-									{s.replace(/^https:\/\//, '').replace(/\/$/, '')}
-								</Button>
-							{/each}
-						</div>
-					{/if}
-				</Field.Field>
+				{#if kind === 'files'}
+					<Field.Field>
+						<Field.Label for="review-files">Files</Field.Label>
+						<Input
+							id="review-files"
+							type="file"
+							multiple
+							accept={REVIEW_FILE_TYPES.join(',')}
+							onchange={(e: Event) =>
+								(picked = [...((e.currentTarget as HTMLInputElement).files ?? [])])}
+						/>
+						<Field.Description>
+							PNG, JPEG, GIF, WebP or PDF, up to 30 MB each. You can add more later.
+						</Field.Description>
+						{#if picked.length}
+							<ul class="flex flex-col gap-0.5 text-xs text-muted-foreground">
+								{#each picked as f (f.name + f.size)}
+									<li>{f.name} · {formatBytes(f.size)}</li>
+								{/each}
+							</ul>
+						{/if}
+					</Field.Field>
+				{:else}
+					<Field.Field>
+						<Field.Label for="review-url">Address</Field.Label>
+						<Input id="review-url" type="url" bind:value={url} required />
+						{#if (projects.current?.suggestions.length ?? 0) > 1}
+							<div class="flex flex-wrap gap-1">
+								{#each projects.current?.suggestions ?? [] as s (s)}
+									<Button
+										type="button"
+										size="xs"
+										variant={url === s ? 'secondary' : 'outline'}
+										onclick={() => (url = s)}
+									>
+										{s.replace(/^https:\/\//, '').replace(/\/$/, '')}
+									</Button>
+								{/each}
+							</div>
+						{/if}
+					</Field.Field>
+				{/if}
 				<Dialog.Footer>
-					<Button type="submit" disabled={busy || !name.trim()}>Start review</Button>
+					<Button
+						type="submit"
+						disabled={busy || !name.trim() || (kind === 'files' && !picked.length)}
+					>
+						{busy ? 'Starting…' : 'Start review'}
+					</Button>
 				</Dialog.Footer>
 			</Field.Group>
 		</form>

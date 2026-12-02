@@ -7,7 +7,7 @@
 	import PageHeader from '#lib/components/app/page-header.svelte';
 	import ReviewCanvas from '#lib/components/review/review-canvas.svelte';
 	import type { CanvasThread, CommentExtras, NewThread, ThreadPatch } from '#lib/review/types.js';
-	import { uploadAttachment, uploadScreenshot } from '#lib/review/upload.js';
+	import { uploadAttachment, uploadReviewFile, uploadScreenshot } from '#lib/review/upload.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -25,6 +25,8 @@
 		deleteThread,
 		listThreads,
 		openProject,
+		projectFiles,
+		removeReviewFile,
 		replyToThread,
 		updateThread
 	} from '#lib/remote/review.remote.js';
@@ -46,6 +48,22 @@
 		() => [topics.reviewThreads(projectId)],
 		() => threads.refresh()
 	);
+
+	// A `files` review: its images and PDFs.
+	const isFiles = $derived(project.current?.project.kind === 'files');
+	const files = $derived(isFiles ? projectFiles({ siteId, projectId }) : null);
+	live(
+		() => hub,
+		() => (isFiles ? [topics.reviewFiles(projectId)] : []),
+		() => files?.refresh()
+	);
+	async function addFiles(list: File[]) {
+		const added = [];
+		for (const file of list) added.push(await uploadReviewFile(projectId, file));
+		await files?.refresh();
+		return added;
+	}
+	const removeFile = (fileId: string) => removeReviewFile({ siteId, projectId, fileId });
 
 	const create = (input: NewThread) => createThread({ siteId, projectId, ...input });
 	const reply = (threadId: string, body: string, internal: boolean, extras: CommentExtras) =>
@@ -116,7 +134,7 @@
 	</PageHeader>
 	{#if project.error}
 		<p class="p-4 text-sm text-destructive">{errorMessage(project.error)}</p>
-	{:else if !p}
+	{:else if !p || (isFiles && !files?.current)}
 		<div class="flex flex-1 gap-4 p-4">
 			<Skeleton class="h-full flex-1" />
 			<Skeleton class="hidden h-full w-96 lg:block" />
@@ -128,37 +146,61 @@
 			</p>
 		{/if}
 		{#key p.project.id}
-			<ReviewCanvas
-				canvas={p.canvas}
-				threads={threads.current}
-				threadsError={threads.error}
-				team
-				canComment={p.canComment}
-				canDelete={p.canManage}
-				people={p.people}
-				round={p.round}
-				rounds={p.rounds}
-				initialThread={page.url.searchParams.get('thread')}
-				{upload}
-				{uploadShot}
-				{create}
-				{reply}
-				{update}
-				{remove}
-			>
-				{#snippet pageExtra(path: string)}
-					<CmsPageLink {siteId} {path} />
-				{/snippet}
-				{#snippet threadExtra(thread: CanvasThread)}
-					<SuggestionApply {siteId} {projectId} {thread} />
-				{/snippet}
-			</ReviewCanvas>
+			{#if isFiles}
+				<ReviewCanvas
+					canvas={p.canvas}
+					threads={threads.current}
+					threadsError={threads.error}
+					team
+					canComment={p.canComment}
+					canDelete={p.canManage}
+					people={p.people}
+					round={p.round}
+					rounds={p.rounds}
+					initialThread={page.url.searchParams.get('thread')}
+					files={files?.current ?? []}
+					addFiles={p.canManage && !p.project.archived ? addFiles : undefined}
+					removeFile={p.canManage && !p.project.archived ? removeFile : undefined}
+					{upload}
+					{uploadShot}
+					{create}
+					{reply}
+					{update}
+					{remove}
+				/>
+			{:else}
+				<ReviewCanvas
+					canvas={p.canvas}
+					threads={threads.current}
+					threadsError={threads.error}
+					team
+					canComment={p.canComment}
+					canDelete={p.canManage}
+					people={p.people}
+					round={p.round}
+					rounds={p.rounds}
+					initialThread={page.url.searchParams.get('thread')}
+					{upload}
+					{uploadShot}
+					{create}
+					{reply}
+					{update}
+					{remove}
+				>
+					{#snippet pageExtra(path: string)}
+						<CmsPageLink {siteId} {path} />
+					{/snippet}
+					{#snippet threadExtra(thread: CanvasThread)}
+						<SuggestionApply {siteId} {projectId} {thread} />
+					{/snippet}
+				</ReviewCanvas>
+			{/if}
 		{/key}
 	{/if}
 </div>
 
 {#if p?.canManage}
-	<ShareLinks bind:open={shareOpen} {siteId} {projectId} />
+	<ShareLinks bind:open={shareOpen} {siteId} {projectId} live={!isFiles} />
 {/if}
 
 <Dialog.Root bind:open={roundOpen}>

@@ -57,6 +57,8 @@ export const AUDIT_LABELS: Record<string, string> = {
 	'review.link.create': 'Made a review share link',
 	'review.link.revoke': 'Revoked a review share link',
 	'review.round.close': 'Closed a review round',
+	'review.file.add': 'Added a file to a review',
+	'review.file.remove': 'Removed a file from a review',
 	'webflow.comment.reply': 'Replied to a Webflow comment',
 	'webflow.comment.resolve': 'Resolved a Webflow comment',
 	'webflow.comment.reopen': 'Reopened a Webflow comment',

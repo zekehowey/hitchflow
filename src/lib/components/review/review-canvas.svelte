@@ -17,11 +17,13 @@
 	import { timeAgo } from '#lib/time.js';
 	import {
 		STATUS_CLASS,
+		pageLabel,
 		type CanvasThread,
 		type CommentExtras,
 		type NewThread,
 		type ReviewAnchor,
 		type ReviewAttachment,
+		type ReviewFile,
 		type ReviewPerson,
 		type ReviewRound,
 		type ThreadPatch,
@@ -31,6 +33,7 @@
 	import CommentComposer from './comment-composer.svelte';
 	import ReviewThread from './review-thread.svelte';
 	import SuggestionDiff from './suggestion-diff.svelte';
+	import FileSurface from './file-surface.svelte';
 
 	interface Props {
 		canvas: { token: string; host: string; startPath: string };
@@ -70,6 +73,11 @@
 		 */
 		embed?: boolean;
 		mode?: Mode;
+		/** A `files` review: images and PDFs instead of a website. */
+		files?: ReviewFile[];
+		/** Managers add files (returns what was added) and remove them. */
+		addFiles?: (files: File[]) => Promise<ReviewFile[]>;
+		removeFile?: (fileId: string) => Promise<unknown>;
 	}
 	type Mode = 'browse' | 'comment' | 'edit';
 
@@ -94,7 +102,10 @@
 		pageExtra,
 		threadExtra,
 		embed = false,
-		mode = $bindable('browse')
+		mode = $bindable('browse'),
+		files,
+		addFiles,
+		removeFile
 	}: Props = $props();
 
 	const DEVICES = {
@@ -110,6 +121,12 @@
 
 	let frame = $state<HTMLIFrameElement>();
 	let src = $state(untrack(() => base + canvas.startPath));
+	/** A `files` review shows files, in place of the website's frame. */
+	const fileMode = untrack(() => files !== undefined);
+	let surface = $state<{ receive: (message: Record<string, unknown>) => void }>();
+	let filePath = $state(untrack(() => canvas.startPath));
+	let addingFiles = $state(false);
+	let filePicker = $state<HTMLInputElement>();
 	let path = $state(untrack(() => canvas.startPath.split('?')[0] || '/'));
 	let pageTitle = $state<string | null>(null);
 	let loading = $state(true);
@@ -168,7 +185,9 @@
 		return window.parent === window ? null : window.parent;
 	}
 	function post(message: Record<string, unknown>) {
-		peer()?.postMessage({ ...message, source: 'hitchflow-app' }, '*');
+		// Called from effects: whatever the surface reads or writes must not become a dependency.
+		if (fileMode) untrack(() => surface?.receive(message));
+		else peer()?.postMessage({ ...message, source: 'hitchflow-app' }, '*');
 	}
 
 	// Pins: only a number and status go into the frame (the site's own scripts can read them).
@@ -238,77 +257,9 @@
 		const onMessage = (event: MessageEvent) => {
 			const from = peer();
 			if (!from || event.source !== from) return;
-			const m = event.data as Record<string, unknown> | null;
-			if (!m || m.source !== 'hitchflow-agent' || typeof m.type !== 'string') return;
-			if (m.type === 'hello' && typeof m.path === 'string') {
-				path = m.path.split('?')[0] || '/';
-				address = m.path;
-				pageTitle = typeof m.title === 'string' ? m.title : null;
-				loading = false;
-				detached.clear();
-				post({ type: 'mode', mode });
-				if (pendingFocus) {
-					selectedId = pendingFocus;
-					pendingFocus = null;
-				}
-			} else if (m.type === 'place' && typeof m.path === 'string' && m.anchor) {
-				if (!canComment) return;
-				draft = {
-					anchor: m.anchor as ReviewAnchor,
-					path: m.path.split('?')[0] || '/',
-					title: typeof m.title === 'string' ? m.title.slice(0, 300) : null,
-					shot: typeof m.shot === 'number' ? m.shot : null,
-					suggestion: null
-				};
-				setPreview(null);
-				draftShotFailed = false;
-				selectedId = null;
-				queueMicrotask(() => document.getElementById('review-draft')?.focus());
-			} else if (
-				m.type === 'suggest' &&
-				typeof m.path === 'string' &&
-				m.anchor &&
-				typeof m.before === 'string' &&
-				typeof m.after === 'string'
-			) {
-				if (!canComment) return;
-				const shot = typeof m.shot === 'number' ? m.shot : null;
-				draft = {
-					anchor: m.anchor as ReviewAnchor,
-					path: m.path.split('?')[0] || '/',
-					title: typeof m.title === 'string' ? m.title.slice(0, 300) : null,
-					shot,
-					suggestion: { before: m.before.slice(0, 5000), after: m.after.slice(0, 5000) }
-				};
-				// The screenshot was taken when editing started, so it may be here already.
-				const ready = shot !== null ? shots.get(shot) : undefined;
-				setPreview(ready ? URL.createObjectURL(ready) : null);
-				draftShotFailed = ready === null;
-				selectedId = null;
-				queueMicrotask(() => document.getElementById('review-draft')?.focus());
-			} else if (m.type === 'notext') {
-				toast.info('Click on some text to suggest a change to it.');
-			} else if (m.type === 'shot' && typeof m.id === 'number') {
-				const blob = m.blob instanceof Blob && m.blob.size > 0 ? m.blob : null;
-				shots.set(m.id, blob);
-				shotWaiters.get(m.id)?.(blob);
-				shotWaiters.delete(m.id);
-				if (draft?.shot === m.id) {
-					if (blob) setPreview(URL.createObjectURL(blob));
-					else draftShotFailed = true;
-				}
-			} else if (m.type === 'open' && typeof m.id === 'string') {
-				if (m.id === 'draft') return;
-				selectedId = m.id;
-				scope = 'page';
-			} else if (m.type === 'detached' && Array.isArray(m.ids)) {
-				detached.clear();
-				for (const id of m.ids) if (typeof id === 'string') detached.add(id);
-			} else if (m.type === 'blocked') {
-				toast.info('Forms are switched off while reviewing.');
-			}
+			handle(event.data as Record<string, unknown> | null);
 		};
-		addEventListener('message', onMessage);
+		if (!fileMode) addEventListener('message', onMessage);
 		// Embedded, the agent is already running: ask it to introduce itself.
 		if (embed) post({ type: 'ready' });
 		return () => {
@@ -317,9 +268,114 @@
 		};
 	});
 
+	/** A message from the agent (or the file surface). */
+	function handle(m: Record<string, unknown> | null) {
+		if (!m || m.source !== 'hitchflow-agent' || typeof m.type !== 'string') return;
+		if (m.type === 'hello' && typeof m.path === 'string') {
+			path = m.path.split('?')[0] || '/';
+			address = m.path;
+			pageTitle = typeof m.title === 'string' ? m.title : null;
+			loading = false;
+			detached.clear();
+			post({ type: 'mode', mode });
+			if (pendingFocus) {
+				selectedId = pendingFocus;
+				pendingFocus = null;
+			}
+		} else if (m.type === 'place' && typeof m.path === 'string' && m.anchor) {
+			if (!canComment) return;
+			draft = {
+				anchor: m.anchor as ReviewAnchor,
+				path: m.path.split('?')[0] || '/',
+				title: typeof m.title === 'string' ? m.title.slice(0, 300) : null,
+				shot: typeof m.shot === 'number' ? m.shot : null,
+				suggestion: null
+			};
+			setPreview(null);
+			draftShotFailed = false;
+			selectedId = null;
+			queueMicrotask(() => document.getElementById('review-draft')?.focus());
+		} else if (
+			m.type === 'suggest' &&
+			typeof m.path === 'string' &&
+			m.anchor &&
+			typeof m.before === 'string' &&
+			typeof m.after === 'string'
+		) {
+			if (!canComment) return;
+			const shot = typeof m.shot === 'number' ? m.shot : null;
+			draft = {
+				anchor: m.anchor as ReviewAnchor,
+				path: m.path.split('?')[0] || '/',
+				title: typeof m.title === 'string' ? m.title.slice(0, 300) : null,
+				shot,
+				suggestion: { before: m.before.slice(0, 5000), after: m.after.slice(0, 5000) }
+			};
+			// The screenshot was taken when editing started, so it may be here already.
+			const ready = shot !== null ? shots.get(shot) : undefined;
+			setPreview(ready ? URL.createObjectURL(ready) : null);
+			draftShotFailed = ready === null;
+			selectedId = null;
+			queueMicrotask(() => document.getElementById('review-draft')?.focus());
+		} else if (m.type === 'notext') {
+			toast.info('Click on some text to suggest a change to it.');
+		} else if (m.type === 'shot' && typeof m.id === 'number') {
+			const blob = m.blob instanceof Blob && m.blob.size > 0 ? m.blob : null;
+			shots.set(m.id, blob);
+			shotWaiters.get(m.id)?.(blob);
+			shotWaiters.delete(m.id);
+			if (draft?.shot === m.id) {
+				if (blob) setPreview(URL.createObjectURL(blob));
+				else draftShotFailed = true;
+			}
+		} else if (m.type === 'open' && typeof m.id === 'string') {
+			if (m.id === 'draft') return;
+			selectedId = m.id;
+			scope = 'page';
+		} else if (m.type === 'detached' && Array.isArray(m.ids)) {
+			detached.clear();
+			for (const id of m.ids) if (typeof id === 'string') detached.add(id);
+		} else if (m.type === 'blocked') {
+			toast.info('Forms are switched off while reviewing.');
+		}
+	}
+	const fromSurface = (m: Record<string, unknown>) => handle({ ...m, source: 'hitchflow-agent' });
+
+	async function pickFiles(list: FileList | null) {
+		if (!addFiles || !list?.length) return;
+		addingFiles = true;
+		try {
+			const added = await addFiles([...list]);
+			if (added[0]) navigate(added[0].path);
+		} catch (e) {
+			toast.error(errorMessage(e));
+		} finally {
+			addingFiles = false;
+			if (filePicker) filePicker.value = '';
+		}
+	}
+
+	async function dropFile() {
+		const current = files?.find((f) => f.path === path);
+		if (!current || !removeFile) return;
+		if (!confirm(`Remove “${current.name}” from the review? Its comments stay, under All pages.`))
+			return;
+		try {
+			await removeFile(current.id);
+			const next = files?.find((f) => f.id !== current.id);
+			navigate(next?.path ?? '/');
+		} catch (e) {
+			toast.error(errorMessage(e));
+		}
+	}
+
 	function navigate(to: string, thread?: string) {
 		const target = to.startsWith('/') ? to : `/${to}`;
 		loading = true;
+		if (fileMode) {
+			filePath = target;
+			return;
+		}
 		if (embed) {
 			// The site itself navigates (this panel reloads with it, opening the thread).
 			post({ type: 'navigate', path: target, ...(thread ? { thread } : {}) });
@@ -411,9 +467,11 @@
 			<ToggleGroup.Item value="comment" aria-label="Comment">
 				<Icon name="MessageSquareIcon" /> Comment
 			</ToggleGroup.Item>
-			<ToggleGroup.Item value="edit" aria-label="Edit text">
-				<Icon name="TypeIcon" /> Edit text
-			</ToggleGroup.Item>
+			{#if !fileMode}
+				<ToggleGroup.Item value="edit" aria-label="Edit text">
+					<Icon name="TypeIcon" /> Edit text
+				</ToggleGroup.Item>
+			{/if}
 		</ToggleGroup.Root>
 	{/if}
 {/snippet}
@@ -421,7 +479,9 @@
 {#snippet modeHint()}
 	{#if mode === 'comment'}
 		<p class="border-b bg-primary/5 px-3 py-1.5 text-xs text-primary">
-			Click anything on the page to leave a comment there. Links don't open in comment mode.
+			{fileMode
+				? 'Click anywhere on the file to leave a comment there.'
+				: "Click anything on the page to leave a comment there. Links don't open in comment mode."}
 		</p>
 	{:else if mode === 'edit'}
 		<p class="border-b bg-primary/5 px-3 py-1.5 text-xs text-primary">
@@ -437,73 +497,128 @@
 		<div class="flex min-h-[60svh] min-w-0 flex-1 flex-col border-b lg:border-e lg:border-b-0">
 			<div class="flex flex-wrap items-center gap-2 border-b p-2">
 				{@render modes()}
-				<ToggleGroup.Root
-					type="single"
-					variant="outline"
-					size="sm"
-					value={device}
-					onValueChange={(v: string) => {
-						if (v) device = v as Device;
-					}}
-					aria-label="Screen size"
-				>
-					<Tooltip.Provider>
-						{#each Object.entries(DEVICES) as [key, d] (key)}
-							<Tooltip.Root>
-								<Tooltip.Trigger>
-									{#snippet child({ props })}
-										<ToggleGroup.Item {...props} value={key} aria-label={d.label}>
-											<Icon name={d.icon} />
-										</ToggleGroup.Item>
-									{/snippet}
-								</Tooltip.Trigger>
-								<Tooltip.Content>{d.label}{d.width ? ` (${d.width}px)` : ''}</Tooltip.Content>
-							</Tooltip.Root>
+				{#if fileMode}
+					<NativeSelect.Root
+						class="h-8 min-w-40 flex-1 text-xs"
+						aria-label="File"
+						value={path}
+						onchange={(e: Event) => navigate(eventValue(e))}
+					>
+						{#each files ?? [] as f (f.id)}
+							<NativeSelect.Option value={f.path}>{f.name}</NativeSelect.Option>
 						{/each}
-					</Tooltip.Provider>
-				</ToggleGroup.Root>
-				<form
-					class="flex min-w-48 flex-1 items-center gap-1"
-					onsubmit={(e) => {
-						e.preventDefault();
-						navigate(address.trim() || '/');
-					}}
-				>
-					<span class="hidden text-xs text-muted-foreground sm:inline">{host}</span>
-					<Input
-						class="h-8 font-mono text-xs"
-						bind:value={address}
-						aria-label="Page address"
-						spellcheck={false}
-					/>
-				</form>
-				<Button
-					variant="ghost"
-					size="icon-sm"
-					aria-label="Reload"
-					onclick={() => navigate(address || '/')}
-				>
-					<Icon name="RefreshCwIcon" />
-				</Button>
+						{#if !files?.some((f) => f.path === path)}
+							<NativeSelect.Option value={path}>
+								{files?.length ? 'Removed file' : 'No files yet'}
+							</NativeSelect.Option>
+						{/if}
+					</NativeSelect.Root>
+					{#if addFiles}
+						<input
+							bind:this={filePicker}
+							type="file"
+							class="sr-only"
+							multiple
+							accept="image/png,image/jpeg,image/gif,image/webp,application/pdf"
+							aria-label="Files to add"
+							onchange={(e) => pickFiles(e.currentTarget.files)}
+						/>
+						<Button
+							variant="outline"
+							size="sm"
+							disabled={addingFiles}
+							onclick={() => filePicker?.click()}
+						>
+							<Icon
+								name={addingFiles ? 'Loader2Icon' : 'PlusIcon'}
+								class={addingFiles ? 'animate-spin' : ''}
+							/>
+							{addingFiles ? 'Adding…' : 'Add files'}
+						</Button>
+					{/if}
+					{#if removeFile && files?.some((f) => f.path === path)}
+						<Button variant="ghost" size="icon-sm" aria-label="Remove this file" onclick={dropFile}>
+							<Icon name="Trash2Icon" />
+						</Button>
+					{/if}
+				{:else}
+					<ToggleGroup.Root
+						type="single"
+						variant="outline"
+						size="sm"
+						value={device}
+						onValueChange={(v: string) => {
+							if (v) device = v as Device;
+						}}
+						aria-label="Screen size"
+					>
+						<Tooltip.Provider>
+							{#each Object.entries(DEVICES) as [key, d] (key)}
+								<Tooltip.Root>
+									<Tooltip.Trigger>
+										{#snippet child({ props })}
+											<ToggleGroup.Item {...props} value={key} aria-label={d.label}>
+												<Icon name={d.icon} />
+											</ToggleGroup.Item>
+										{/snippet}
+									</Tooltip.Trigger>
+									<Tooltip.Content>{d.label}{d.width ? ` (${d.width}px)` : ''}</Tooltip.Content>
+								</Tooltip.Root>
+							{/each}
+						</Tooltip.Provider>
+					</ToggleGroup.Root>
+					<form
+						class="flex min-w-48 flex-1 items-center gap-1"
+						onsubmit={(e) => {
+							e.preventDefault();
+							navigate(address.trim() || '/');
+						}}
+					>
+						<span class="hidden text-xs text-muted-foreground sm:inline">{host}</span>
+						<Input
+							class="h-8 font-mono text-xs"
+							bind:value={address}
+							aria-label="Page address"
+							spellcheck={false}
+						/>
+					</form>
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						aria-label="Reload"
+						onclick={() => navigate(address || '/')}
+					>
+						<Icon name="RefreshCwIcon" />
+					</Button>
+				{/if}
 			</div>
 			{@render modeHint()}
 			{@render pageExtra?.(path)}
-			<div class="relative flex min-h-0 flex-1 justify-center overflow-auto bg-muted/40">
-				<iframe
-					bind:this={frame}
-					{src}
-					title="Site under review"
-					sandbox="allow-scripts allow-popups"
-					referrerpolicy="no-referrer"
-					class="h-full min-h-[60svh] border-0 bg-white"
-					class:shadow-lg={device !== 'desktop'}
-					style:width={DEVICES[device].width ? `${DEVICES[device].width}px` : '100%'}
-					style:max-width="100%"
-					onload={() => {
-						// A page without the agent (an error page, an image) never says hello.
-						setTimeout(() => (loading = false), 1500);
-					}}
-				></iframe>
+			<div
+				class={[
+					'relative flex min-h-0 flex-1 bg-muted/40',
+					fileMode ? 'flex-col' : 'justify-center overflow-auto'
+				]}
+			>
+				{#if fileMode}
+					<FileSurface bind:this={surface} files={files ?? []} path={filePath} send={fromSurface} />
+				{:else}
+					<iframe
+						bind:this={frame}
+						{src}
+						title="Site under review"
+						sandbox="allow-scripts allow-popups"
+						referrerpolicy="no-referrer"
+						class="h-full min-h-[60svh] border-0 bg-white"
+						class:shadow-lg={device !== 'desktop'}
+						style:width={DEVICES[device].width ? `${DEVICES[device].width}px` : '100%'}
+						style:max-width="100%"
+						onload={() => {
+							// A page without the agent (an error page, an image) never says hello.
+							setTimeout(() => (loading = false), 1500);
+						}}
+					></iframe>
+				{/if}
 				{#if loading}
 					<div class="pointer-events-none absolute inset-0 flex items-start justify-center p-8">
 						<div class="flex w-full max-w-3xl flex-col gap-4">
@@ -709,7 +824,7 @@
 									</span>
 									<span class="line-clamp-2 text-sm">{t.comments[0]?.body ?? ''}</span>
 									<span class="flex items-center gap-2 text-xs text-muted-foreground">
-										{#if scope === 'all'}<span class="truncate font-mono">{t.pagePath}</span>{/if}
+										{#if scope === 'all'}<span class="truncate font-mono">{pageLabel(t)}</span>{/if}
 										{#if t.comments.length > 1}
 											<span>
 												{t.comments.length - 1}

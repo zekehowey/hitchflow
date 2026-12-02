@@ -28,7 +28,8 @@ async function hostsFor(env: Env, projectId: string) {
 		.from(schema.reviewProjects)
 		.where(eq(schema.reviewProjects.id, projectId))
 		.get();
-	if (!project || project.archivedAt) return null;
+	// Archived, or a review of files (nothing to proxy).
+	if (!project || project.archivedAt || !project.hosts.length) return null;
 	const entry = {
 		hosts: project.hosts,
 		protocol: new URL(project.baseUrl).protocol,
