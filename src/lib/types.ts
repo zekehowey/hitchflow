@@ -19,6 +19,7 @@ export interface SiteSummary {
 		roles: boolean;
 		sync: boolean;
 		publishSite: boolean;
+		settings: boolean;
 		modules: Record<string, boolean>;
 	};
 }

@@ -50,6 +50,8 @@ const PolicySchema = v.object({
 	roles: v.boolean(),
 	sync: v.boolean(),
 	publishSite: v.boolean(),
+	// Optional: roles saved from a tab opened before this setting existed.
+	settings: v.optional(v.boolean(), false),
 	siteDomains: v.optional(v.picklist(['all', 'staging']), 'all'),
 	cms: v.object({ default: Rule, collections: v.record(Id, Rule) })
 });

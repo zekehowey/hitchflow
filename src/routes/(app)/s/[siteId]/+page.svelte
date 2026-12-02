@@ -79,6 +79,13 @@
 				description: 'Send review activity to Slack, Discord or your own systems.',
 				href: 'integrations',
 				show: can.people && can.modules.review
+			},
+			{
+				title: 'Settings',
+				icon: 'SettingsIcon',
+				description: 'Custom fonts, Google tags, Webflow webhooks and the site’s domains.',
+				href: 'settings',
+				show: can.settings
 			}
 		];
 		return all.filter((m) => m.show);

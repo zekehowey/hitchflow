@@ -119,8 +119,15 @@ function tokenRefused(status: 401 | 429, message: string, url: URL) {
 }
 
 /** Unexpected errors go to the Worker's logs (Cloudflare dashboard → Workers → Logs). */
-export const handleError: HandleServerError = ({ kind, error, event }) => {
+export const handleError: HandleServerError = (caught) => {
+	const { kind, event } = caught;
+	// Remote function input that failed its schema: say what was wrong, not just "Bad Request".
+	if (kind === 'validation') {
+		const message = caught.issues.find((issue) => issue.message)?.message;
+		return message ? { message } : undefined;
+	}
 	if (kind !== 'unknown') return;
+	const { error } = caught;
 	console.error(
 		JSON.stringify({
 			event: 'unhandled_error',

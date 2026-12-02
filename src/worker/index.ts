@@ -7,6 +7,7 @@ import { drizzle } from 'drizzle-orm/d1';
 import * as schema from '../lib/server/db/schema';
 import { startSync } from '../lib/server/cms/start';
 import { handleAssetUpload } from './assets-route';
+import { handleFontUpload } from './fonts-route';
 import { handleWebhook } from './webhook-route';
 import { handleReviewProxy } from './review-proxy';
 import { handleFormUploads } from './form-uploads-route';
@@ -28,6 +29,7 @@ export default {
 		const { pathname } = new URL(request.url);
 		if (pathname === '/api/realtime') return handleRealtime(request, env);
 		if (pathname === '/api/assets') return handleAssetUpload(request, env);
+		if (pathname === '/api/fonts') return handleFontUpload(request, env);
 		if (pathname.startsWith('/api/webhooks/webflow/')) return handleWebhook(request, env);
 		if (pathname.startsWith('/_r/')) return handleReviewProxy(request, env);
 		if (pathname.startsWith('/api/form-uploads/')) return handleFormUploads(request, env);

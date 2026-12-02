@@ -16,6 +16,7 @@ import {
 	attemptDelivery,
 	giveUp,
 	hookUrlProblem,
+	maskUrl,
 	newHookSecret,
 	queueDelivery,
 	sealSecret,
@@ -38,18 +39,6 @@ async function requireIntegrations(siteId: string) {
 		error(403, 'Only site managers with Review can set up integrations.');
 	}
 	return access;
-}
-
-/** The address with its secret parts hidden: Slack and Discord URLs are credentials. */
-function maskUrl(raw: string) {
-	try {
-		const url = new URL(raw);
-		const [first] = url.pathname.split('/').filter(Boolean);
-		const more = url.pathname.split('/').filter(Boolean).length > 1 || url.search;
-		return `${url.origin}${first ? `/${first}` : ''}${more ? '/…' : ''}`;
-	} catch {
-		return '…';
-	}
 }
 
 function checkUrl(url: string) {

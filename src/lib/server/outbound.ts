@@ -84,6 +84,18 @@ export function hookUrlProblem(raw: string, dev = false): string | null {
 	return null;
 }
 
+/** An address with its secret parts hidden: Slack, Discord and webhook URLs are credentials. */
+export function maskUrl(raw: string) {
+	try {
+		const url = new URL(raw);
+		const parts = url.pathname.split('/').filter(Boolean);
+		const more = parts.length > 1 || url.search;
+		return `${url.origin}${parts[0] ? `/${parts[0]}` : ''}${more ? '/…' : ''}`;
+	} catch {
+		return '…';
+	}
+}
+
 export const newHookSecret = () => `whsec_${randomToken(24)}`;
 export const sealSecret = async (secret: string) => encryptString(await hookSecretKey(), secret);
 export const openSecret = async (sealed: string) => decryptString(await hookSecretKey(), sealed);
