@@ -11,11 +11,16 @@ import { resolveSiteAccess } from './permissions';
 import type { WebflowRegion, WebflowSite } from './webflow/types';
 import type { SiteSummary } from '#lib/types.js';
 import type { SiteShop } from '#lib/ecommerce.js';
+import type { SiteAnalytics } from '#lib/analytics.js';
 import { seesShop, type Policy } from '#lib/permissions/policy.js';
 
 /** Scopes a token needs for each part of the app; shown when connecting a site. */
 export const SCOPE_GROUPS = [
-	{ scope: 'sites:read', unlocks: 'Site details, domains, publishing status', required: true },
+	{
+		scope: 'sites:read',
+		unlocks: 'Site details, domains, publishing status; analytics dashboards',
+		required: true
+	},
 	{ scope: 'sites:write', unlocks: 'Publishing the site, webhooks for live sync' },
 	{ scope: 'cms:read', unlocks: 'Reading CMS collections and items' },
 	{ scope: 'cms:write', unlocks: 'Editing, creating and publishing CMS items' },
@@ -33,7 +38,8 @@ export const SCOPE_GROUPS = [
 	{
 		scope: 'ecommerce:write',
 		unlocks: 'Editing products and stock; fulfilling and refunding orders'
-	}
+	},
+	{ scope: 'recommendations:read', unlocks: 'AEO recommendations (beta) in AI search' }
 ] as const;
 
 export type { SiteSummary };
@@ -56,7 +62,8 @@ export async function sitesForUser(db: Db, user: SessionUser): Promise<SiteSumma
 		previewUrl: schema.sites.previewUrl,
 		region: schema.sites.region,
 		localesCache: schema.sites.localesCache,
-		shopCache: schema.sites.shopCache
+		shopCache: schema.sites.shopCache,
+		analyticsCache: schema.sites.analyticsCache
 	};
 	let rows;
 	if (isAdmin(user)) {
@@ -79,13 +86,14 @@ export async function sitesForUser(db: Db, user: SessionUser): Promise<SiteSumma
 			.orderBy(asc(schema.sites.name));
 	}
 	const out: SiteSummary[] = [];
-	for (const { localesCache, shopCache, ...row } of rows) {
+	for (const { localesCache, shopCache, analyticsCache, ...row } of rows) {
 		const access = await resolveSiteAccess(db, user, row.id);
 		if (!access) continue;
 		out.push({
 			...row,
 			languages: secondaryLocales(localesCache ?? []).length,
 			shop: shopSummary(shopCache, access.policy),
+			analytics: analyticsSummary(analyticsCache, access.policy),
 			role: access.preset,
 			roleLabel: access.label,
 			can: {
@@ -105,6 +113,21 @@ export async function sitesForUser(db: Db, user: SessionUser): Promise<SiteSumma
 export function shopSummary(shop: SiteShop | null, policy: Policy): SiteSummary['shop'] {
 	if (!shop?.enabled || !seesShop(policy)) return null;
 	return { products: policy.ecommerce.products, orders: policy.ecommerce.orders };
+}
+
+/** The analytics products to show, when the role includes them and the site has any. */
+export function analyticsSummary(
+	a: SiteAnalytics | null,
+	policy: Policy
+): SiteSummary['analytics'] {
+	if (!a || !policy.modules.analytics) return null;
+	const summary = {
+		analyze: a.analyze,
+		aeo: a.aeo,
+		optimize: !!a.optimizeId,
+		recommendations: a.aeo && a.recommendations
+	};
+	return summary.analyze || summary.aeo || summary.optimize ? summary : null;
 }
 
 export { clientForSite, clientForToken, gateFor } from './webflow/access';

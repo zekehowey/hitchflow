@@ -7,7 +7,9 @@ import RiArrowGoBackLine from 'remixicon-svelte/icons/arrow-go-back-line';
 import RiArrowGoForwardLine from 'remixicon-svelte/icons/arrow-go-forward-line';
 import RiArrowLeftLine from 'remixicon-svelte/icons/arrow-left-line';
 import RiArrowLeftSLine from 'remixicon-svelte/icons/arrow-left-s-line';
+import RiArrowRightDownLine from 'remixicon-svelte/icons/arrow-right-down-line';
 import RiArrowRightSLine from 'remixicon-svelte/icons/arrow-right-s-line';
+import RiArrowRightUpLine from 'remixicon-svelte/icons/arrow-right-up-line';
 import RiArrowUpDownLine from 'remixicon-svelte/icons/arrow-up-down-line';
 import RiArrowUpLine from 'remixicon-svelte/icons/arrow-up-line';
 import RiArrowUpSLine from 'remixicon-svelte/icons/arrow-up-s-line';
@@ -35,6 +37,7 @@ import RiEyeLine from 'remixicon-svelte/icons/eye-line';
 import RiEyeOffLine from 'remixicon-svelte/icons/eye-off-line';
 import RiFileCopyLine from 'remixicon-svelte/icons/file-copy-line';
 import RiFileTextLine from 'remixicon-svelte/icons/file-text-line';
+import RiFlaskLine from 'remixicon-svelte/icons/flask-line';
 import RiFontSize from 'remixicon-svelte/icons/font-size';
 import RiGlobalLine from 'remixicon-svelte/icons/global-line';
 import RiGroupLine from 'remixicon-svelte/icons/group-line';
@@ -45,6 +48,8 @@ import RiInboxUnarchiveLine from 'remixicon-svelte/icons/inbox-unarchive-line';
 import RiInformationLine from 'remixicon-svelte/icons/information-line';
 import RiItalic from 'remixicon-svelte/icons/italic';
 import RiKey2Line from 'remixicon-svelte/icons/key-2-line';
+import RiLightbulbLine from 'remixicon-svelte/icons/lightbulb-line';
+import RiLineChartLine from 'remixicon-svelte/icons/line-chart-line';
 import RiLink from 'remixicon-svelte/icons/link';
 import RiLinkUnlink from 'remixicon-svelte/icons/link-unlink';
 import RiListOrdered from 'remixicon-svelte/icons/list-ordered';
@@ -83,6 +88,7 @@ import RiTabletLine from 'remixicon-svelte/icons/tablet-line';
 import RiTimeLine from 'remixicon-svelte/icons/time-line';
 import RiToggleLine from 'remixicon-svelte/icons/toggle-line';
 import RiTranslate from 'remixicon-svelte/icons/translate';
+import RiTrophyLine from 'remixicon-svelte/icons/trophy-line';
 import RiTruckLine from 'remixicon-svelte/icons/truck-line';
 import RiUploadLine from 'remixicon-svelte/icons/upload-line';
 import RiUserLine from 'remixicon-svelte/icons/user-line';
@@ -99,6 +105,7 @@ export default {
 	BoldIcon: RiBold,
 	BoxIcon: RiBox3Line,
 	CalendarIcon: RiCalendarLine,
+	ChartLineIcon: RiLineChartLine,
 	CheckIcon: RiCheckLine,
 	ChevronDownIcon: RiArrowDownSLine,
 	ChevronLeftIcon: RiArrowLeftSLine,
@@ -116,6 +123,7 @@ export default {
 	EyeIcon: RiEyeLine,
 	EyeOffIcon: RiEyeOffLine,
 	FileTextIcon: RiFileTextLine,
+	FlaskConicalIcon: RiFlaskLine,
 	GlobeIcon: RiGlobalLine,
 	HashIcon: RiHashtag,
 	ImageIcon: RiImageLine,
@@ -126,6 +134,7 @@ export default {
 	LanguagesIcon: RiTranslate,
 	LayersIcon: RiStackLine,
 	LayoutDashboardIcon: RiDashboardLine,
+	LightbulbIcon: RiLightbulbLine,
 	LinkIcon: RiLink,
 	ListIcon: RiListUnordered,
 	ListOrderedIcon: RiListOrdered,
@@ -170,7 +179,10 @@ export default {
 	TabletIcon: RiTabletLine,
 	ToggleLeftIcon: RiToggleLine,
 	Trash2Icon: RiDeleteBinLine,
+	TrendingDownIcon: RiArrowRightDownLine,
+	TrendingUpIcon: RiArrowRightUpLine,
 	TriangleAlertIcon: RiCloseCircleLine,
+	TrophyIcon: RiTrophyLine,
 	TypeIcon: RiFontSize,
 	Undo2Icon: RiArrowGoBackLine,
 	UnlinkIcon: RiLinkUnlink,

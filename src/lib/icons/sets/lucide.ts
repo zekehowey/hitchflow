@@ -9,6 +9,7 @@ import BellIcon from '@lucide/svelte/icons/bell';
 import BoldIcon from '@lucide/svelte/icons/bold';
 import BoxIcon from '@lucide/svelte/icons/box';
 import CalendarIcon from '@lucide/svelte/icons/calendar';
+import ChartLineIcon from '@lucide/svelte/icons/chart-line';
 import CheckIcon from '@lucide/svelte/icons/check';
 import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
@@ -26,6 +27,7 @@ import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 import EyeIcon from '@lucide/svelte/icons/eye';
 import EyeOffIcon from '@lucide/svelte/icons/eye-off';
 import FileTextIcon from '@lucide/svelte/icons/file-text';
+import FlaskConicalIcon from '@lucide/svelte/icons/flask-conical';
 import GlobeIcon from '@lucide/svelte/icons/globe';
 import HashIcon from '@lucide/svelte/icons/hash';
 import ImageIcon from '@lucide/svelte/icons/image';
@@ -36,6 +38,7 @@ import KeyIcon from '@lucide/svelte/icons/key';
 import LanguagesIcon from '@lucide/svelte/icons/languages';
 import LayersIcon from '@lucide/svelte/icons/layers';
 import LayoutDashboardIcon from '@lucide/svelte/icons/layout-dashboard';
+import LightbulbIcon from '@lucide/svelte/icons/lightbulb';
 import LinkIcon from '@lucide/svelte/icons/link';
 import ListIcon from '@lucide/svelte/icons/list';
 import ListOrderedIcon from '@lucide/svelte/icons/list-ordered';
@@ -80,7 +83,10 @@ import TableIcon from '@lucide/svelte/icons/table';
 import TabletIcon from '@lucide/svelte/icons/tablet';
 import ToggleLeftIcon from '@lucide/svelte/icons/toggle-left';
 import Trash2Icon from '@lucide/svelte/icons/trash-2';
+import TrendingDownIcon from '@lucide/svelte/icons/trending-down';
+import TrendingUpIcon from '@lucide/svelte/icons/trending-up';
 import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+import TrophyIcon from '@lucide/svelte/icons/trophy';
 import TypeIcon from '@lucide/svelte/icons/type';
 import Undo2Icon from '@lucide/svelte/icons/undo-2';
 import UnlinkIcon from '@lucide/svelte/icons/unlink';
@@ -102,6 +108,7 @@ export default {
 	BoldIcon: BoldIcon,
 	BoxIcon: BoxIcon,
 	CalendarIcon: CalendarIcon,
+	ChartLineIcon: ChartLineIcon,
 	CheckIcon: CheckIcon,
 	ChevronDownIcon: ChevronDownIcon,
 	ChevronLeftIcon: ChevronLeftIcon,
@@ -119,6 +126,7 @@ export default {
 	EyeIcon: EyeIcon,
 	EyeOffIcon: EyeOffIcon,
 	FileTextIcon: FileTextIcon,
+	FlaskConicalIcon: FlaskConicalIcon,
 	GlobeIcon: GlobeIcon,
 	HashIcon: HashIcon,
 	ImageIcon: ImageIcon,
@@ -129,6 +137,7 @@ export default {
 	LanguagesIcon: LanguagesIcon,
 	LayersIcon: LayersIcon,
 	LayoutDashboardIcon: LayoutDashboardIcon,
+	LightbulbIcon: LightbulbIcon,
 	LinkIcon: LinkIcon,
 	ListIcon: ListIcon,
 	ListOrderedIcon: ListOrderedIcon,
@@ -173,7 +182,10 @@ export default {
 	TabletIcon: TabletIcon,
 	ToggleLeftIcon: ToggleLeftIcon,
 	Trash2Icon: Trash2Icon,
+	TrendingDownIcon: TrendingDownIcon,
+	TrendingUpIcon: TrendingUpIcon,
 	TriangleAlertIcon: TriangleAlertIcon,
+	TrophyIcon: TrophyIcon,
 	TypeIcon: TypeIcon,
 	Undo2Icon: Undo2Icon,
 	UnlinkIcon: UnlinkIcon,

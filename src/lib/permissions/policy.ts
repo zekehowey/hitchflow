@@ -40,7 +40,7 @@ export interface CollectionRule {
 	richText: RichTextRules;
 }
 
-export const MODULES = ['cms', 'assets', 'pages', 'forms', 'review'] as const;
+export const MODULES = ['cms', 'assets', 'pages', 'forms', 'review', 'analytics'] as const;
 export type Module = (typeof MODULES)[number];
 
 /**
@@ -129,11 +129,19 @@ const modules = (on: Partial<Record<Module, boolean>>): Record<Module, boolean> 
 	pages: false,
 	forms: false,
 	review: false,
+	analytics: false,
 	...on
 });
 
 export function presetPolicy(preset: Preset | 'admin'): Policy {
-	const allModules = modules({ cms: true, assets: true, pages: true, forms: true, review: true });
+	const allModules = modules({
+		cms: true,
+		assets: true,
+		pages: true,
+		forms: true,
+		review: true,
+		analytics: true
+	});
 	switch (preset) {
 		case 'admin':
 		case 'manager':
@@ -211,7 +219,7 @@ export function presetPolicy(preset: Preset | 'admin'): Policy {
 			};
 		case 'viewer':
 			return {
-				modules: modules({ cms: true, pages: true, review: true }),
+				modules: modules({ cms: true, pages: true, review: true, analytics: true }),
 				people: false,
 				roles: false,
 				sync: false,
@@ -433,7 +441,13 @@ export function normalizePolicy(raw: unknown, base: Preset = 'viewer'): Policy {
 	});
 	const def = fixRule(p.cms?.default, fallback.cms.default);
 	return {
-		modules: { ...fallback.modules, ...(p.modules ?? {}) },
+		// Modules added later (analytics) take the preset's value for roles saved before them.
+		modules: Object.fromEntries(
+			MODULES.map((m) => [
+				m,
+				typeof p.modules?.[m] === 'boolean' ? p.modules[m] : fallback.modules[m]
+			])
+		) as Record<Module, boolean>,
 		people: p.people ?? fallback.people,
 		roles: p.roles ?? fallback.roles,
 		sync: p.sync ?? fallback.sync,

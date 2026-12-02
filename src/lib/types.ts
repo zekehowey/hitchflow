@@ -17,6 +17,14 @@ export interface SiteSummary {
 	languages?: number;
 	/** The shop (Webflow Ecommerce), when the site has one and the person may see part of it. */
 	shop?: { products: 'none' | 'view' | 'edit'; orders: 'none' | 'view' | 'edit' } | null;
+	/** Webflow's analytics products the site has, when the person's role includes Analytics. */
+	analytics?: {
+		analyze: boolean;
+		aeo: boolean;
+		optimize: boolean;
+		/** AEO recommendations (beta), shown with AI search. */
+		recommendations?: boolean;
+	} | null;
 	/** What the sidebar needs to know. */
 	can: {
 		people: boolean;

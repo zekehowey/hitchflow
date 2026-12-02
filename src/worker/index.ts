@@ -15,6 +15,7 @@ import { handleReviewEmbed } from './review-embed-route';
 import { cleanUpFormUploads } from '../lib/server/forms/uploads-cleanup';
 import { pruneNotifications, sendDigests } from '../lib/server/notifications';
 import { pruneDeliveries } from '../lib/server/outbound';
+import { pruneReportCache } from '../lib/server/analytics/webflow';
 import { handleRealtime } from './realtime-route';
 
 export { WebflowGate } from './webflow-gate';
@@ -62,6 +63,11 @@ export default {
 			console.error(
 				JSON.stringify({ event: 'cron_deliveries_prune_failed', error: String(error) })
 			);
+		}
+		try {
+			await pruneReportCache(db);
+		} catch (error) {
+			console.error(JSON.stringify({ event: 'cron_reports_prune_failed', error: String(error) }));
 		}
 		let uploads: unknown = null;
 		try {

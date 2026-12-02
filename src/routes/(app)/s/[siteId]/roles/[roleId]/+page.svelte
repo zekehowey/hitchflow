@@ -58,7 +58,8 @@
 		assets: 'Assets',
 		pages: 'Pages & SEO',
 		forms: 'Forms',
-		review: 'Review and comments'
+		review: 'Review and comments',
+		analytics: 'Analytics, AI search and Optimize (read-only)'
 	};
 	const SITE_SWITCHES = [
 		['people', 'Manage people on this site'],

@@ -3,8 +3,9 @@ import { clientForSite } from '#lib/server/webflow/access.js';
 import { query, getRequestEvent } from '$app/server';
 import * as v from 'valibot';
 import { requireSite, requireUser } from '#lib/server/guard.js';
-import { shopSummary, sitesForUser } from '#lib/server/sites.js';
+import { analyticsSummary, shopSummary, sitesForUser } from '#lib/server/sites.js';
 import { siteShop } from '#lib/server/ecommerce/webflow.js';
+import { siteAnalytics } from '#lib/server/analytics/webflow.js';
 import type { SiteSummary } from '#lib/types.js';
 
 /** Sites in the switcher: every site for admins, assigned sites for everyone else. */
@@ -26,6 +27,13 @@ export const getSite = query(v.string(), async (siteId): Promise<SiteSummary> =>
 	const shop = await siteShop(getRequestEvent().locals.db, site, () => clientForSite(site)).catch(
 		() => site.shopCache
 	);
+	// Which analytics products it has (Analyze, AEO, Optimize), read the same way; only looked
+	// up for roles that include them.
+	const analytics = policy.modules.analytics
+		? await siteAnalytics(getRequestEvent().locals.db, site, () => clientForSite(site)).catch(
+				() => site.analyticsCache
+			)
+		: site.analyticsCache;
 	return {
 		id: site.id,
 		webflowSiteId: site.webflowSiteId,
@@ -37,6 +45,7 @@ export const getSite = query(v.string(), async (siteId): Promise<SiteSummary> =>
 		roleLabel: resolved.label,
 		languages: secondaryLocales(locales).length,
 		shop: shopSummary(shop, policy),
+		analytics: analyticsSummary(analytics, policy),
 		can: {
 			people: policy.people,
 			roles: policy.roles,
