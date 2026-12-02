@@ -3,7 +3,7 @@
 import { command, query, getRequestEvent } from '$app/server';
 import { env } from 'cloudflare:workers';
 import { error } from '@sveltejs/kit';
-import { and, asc, desc, eq, getTableColumns, isNull, max, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, isNull, max, ne, sql } from 'drizzle-orm';
 import * as v from 'valibot';
 import { newId, randomToken, sha256 } from '#lib/server/crypto.js';
 import { schema } from '#lib/server/db/index.js';
@@ -14,6 +14,9 @@ import { hashPassword, verifyPassword } from '#lib/server/auth/password.js';
 import { passwordPepper } from '#lib/server/secrets.js';
 import { hit, limited } from '#lib/server/throttle.js';
 import { isPrivateHost, signCanvasToken, verifyCanvasToken } from '#lib/server/review/tokens.js';
+import { filePrefix, signedFileUrl } from '#lib/server/review/files.js';
+import { reviewPeople } from '#lib/server/review/people.js';
+import { alias } from 'drizzle-orm/sqlite-core';
 import { topics } from '#lib/realtime/protocol.js';
 
 const db = () => getRequestEvent().locals.db;
@@ -26,6 +29,13 @@ const Body = v.pipe(
 );
 const Path = v.pipe(v.string(), v.maxLength(2000), v.regex(/^\//));
 const CANVAS_TTL = 12 * 60 * 60;
+/** Keys of files uploaded through /api/review-files, attached to a comment. */
+const Attachments = v.optional(
+	v.pipe(v.array(v.pipe(v.string(), v.maxLength(400))), v.maxLength(10)),
+	[]
+);
+const Mentions = v.optional(v.pipe(v.array(Id), v.maxLength(20)), []);
+const Label = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(30));
 
 const Anchor = v.object({
 	selector: v.nullable(v.pipe(v.string(), v.maxLength(2000))),
@@ -110,6 +120,7 @@ export const listProjects = query(Id, async (siteId) => {
 			baseUrl: schema.reviewProjects.baseUrl,
 			archivedAt: schema.reviewProjects.archivedAt,
 			createdAt: schema.reviewProjects.createdAt,
+			round: schema.reviewProjects.round,
 			open: sql<number>`(select count(*) from ${schema.reviewThreads} where ${schema.reviewThreads.projectId} = "review_projects"."id" and ${schema.reviewThreads.status} != 'resolved')`,
 			total: sql<number>`(select count(*) from ${schema.reviewThreads} where ${schema.reviewThreads.projectId} = "review_projects"."id")`
 		})
@@ -207,22 +218,40 @@ export const openProject = query(
 				host: start.host,
 				startPath: start.pathname + start.search
 			},
-			me: { name: user.name, team: true as const },
+			me: { id: user.id, name: user.name, team: true as const },
 			canManage,
-			canComment: !project.archivedAt
+			canComment: !project.archivedAt,
+			round: project.round,
+			rounds: await db()
+				.select({
+					number: schema.reviewRounds.number,
+					name: schema.reviewRounds.name,
+					closedAt: schema.reviewRounds.closedAt
+				})
+				.from(schema.reviewRounds)
+				.where(eq(schema.reviewRounds.projectId, project.id))
+				.orderBy(asc(schema.reviewRounds.number))
+				.then((rows) => rows.map((r) => ({ ...r, closedAt: r.closedAt.toISOString() }))),
+			people: await reviewPeople(db(), siteId)
 		};
 	}
 );
 
 // ------------------------------------------------------------------ threads
 
-type ThreadRow = schema.ReviewThread & { authorName: string | null };
+type ThreadRow = schema.ReviewThread & { authorName: string | null; assigneeName: string | null };
+const assignee = alias(schema.users, 'assignee');
 
 async function threadsOf(projectId: string, team: boolean) {
 	const threads: ThreadRow[] = await db()
-		.select({ ...getTableColumns(schema.reviewThreads), authorName: schema.users.name })
+		.select({
+			...getTableColumns(schema.reviewThreads),
+			authorName: schema.users.name,
+			assigneeName: assignee.name
+		})
 		.from(schema.reviewThreads)
 		.leftJoin(schema.users, eq(schema.users.id, schema.reviewThreads.authorUserId))
+		.leftJoin(assignee, eq(assignee.id, schema.reviewThreads.assigneeUserId))
 		.where(
 			and(
 				eq(schema.reviewThreads.projectId, projectId),
@@ -238,6 +267,8 @@ async function threadsOf(projectId: string, team: boolean) {
 					threadId: schema.reviewComments.threadId,
 					body: schema.reviewComments.body,
 					internal: schema.reviewComments.internal,
+					attachments: schema.reviewComments.attachments,
+					mentions: schema.reviewComments.mentions,
 					guestName: schema.reviewComments.guestName,
 					authorName: schema.users.name,
 					createdAt: schema.reviewComments.createdAt
@@ -262,26 +293,69 @@ async function threadsOf(projectId: string, team: boolean) {
 				.orderBy(asc(schema.reviewComments.createdAt))
 		: [];
 	const byThread = Map.groupBy(comments, (c) => c.threadId);
-	return threads.map((t) => ({
-		id: t.id,
-		number: t.number,
-		pagePath: t.pagePath,
-		pageTitle: t.pageTitle,
-		anchor: t.anchor,
-		status: t.status,
-		visibility: t.visibility,
-		author: t.authorName ?? t.guestName ?? 'Someone',
-		guest: !t.authorUserId,
-		createdAt: t.createdAt.toISOString(),
-		comments: (byThread.get(t.id) ?? []).map((c) => ({
-			id: c.id,
-			body: c.body,
-			internal: c.internal,
-			author: c.authorName ?? c.guestName ?? 'Someone',
-			guest: !c.authorName,
-			createdAt: c.createdAt.toISOString()
+	const fileUrl = (key: string) => signedFileUrl(key);
+	return Promise.all(
+		threads.map(async (t) => ({
+			id: t.id,
+			number: t.number,
+			pagePath: t.pagePath,
+			pageTitle: t.pageTitle,
+			anchor: t.anchor,
+			status: t.status,
+			visibility: t.visibility,
+			author: t.authorName ?? t.guestName ?? 'Someone',
+			guest: !t.authorUserId,
+			createdAt: t.createdAt.toISOString(),
+			updatedAt: t.updatedAt.toISOString(),
+			round: t.round,
+			assignee: t.assigneeUserId
+				? { id: t.assigneeUserId, name: t.assigneeName ?? 'Someone' }
+				: null,
+			priority: t.priority,
+			dueAt: t.dueAt?.toISOString() ?? null,
+			labels: t.labels,
+			screenshotUrl: t.screenshotKey ? await fileUrl(t.screenshotKey) : null,
+			comments: await Promise.all(
+				(byThread.get(t.id) ?? []).map(async (c) => ({
+					id: c.id,
+					body: c.body,
+					internal: c.internal,
+					author: c.authorName ?? c.guestName ?? 'Someone',
+					guest: !c.authorName,
+					createdAt: c.createdAt.toISOString(),
+					mentions: c.mentions,
+					attachments: await Promise.all(
+						c.attachments.map(async (a) => ({ ...a, url: await fileUrl(a.key) }))
+					)
+				}))
+			)
 		}))
-	}));
+	);
+}
+
+/** Uploaded files for a comment: only this review's, and as stored (not as the client says). */
+async function attachmentsFor(projectId: string, keys: string[]) {
+	const prefix = filePrefix(projectId);
+	return Promise.all(
+		[...new Set(keys)].map(async (key) => {
+			if (!key.startsWith(prefix) || key.includes('..')) error(400, 'Unknown attachment.');
+			const object = await env.FILES.head(key);
+			if (!object) error(400, 'An attachment is missing. Upload it again.');
+			return {
+				key,
+				name: object.customMetadata?.name ?? key.split('/').pop() ?? 'file',
+				type: object.httpMetadata?.contentType ?? 'application/octet-stream',
+				size: object.size
+			};
+		})
+	);
+}
+
+/** Mentioned people must be able to use Review on the site. */
+async function mentionsFor(siteId: string, ids: string[]) {
+	if (!ids.length) return [];
+	const allowed = new Set((await reviewPeople(db(), siteId)).map((p) => p.id));
+	return [...new Set(ids)].filter((id) => allowed.has(id));
 }
 
 export const listThreads = query(
@@ -303,6 +377,9 @@ async function insertThread(input: {
 	authorUserId: string | null;
 	guestName?: string;
 	guestEmail?: string | null;
+	round: number;
+	attachments?: schema.ReviewAttachment[];
+	mentions?: string[];
 }) {
 	for (let attempt = 0; attempt < 5; attempt++) {
 		const row = await db()
@@ -325,7 +402,8 @@ async function insertThread(input: {
 						visibility: input.visibility,
 						authorUserId: input.authorUserId,
 						guestName: input.guestName ?? null,
-						guestEmail: input.guestEmail ?? null
+						guestEmail: input.guestEmail ?? null,
+						round: input.round
 					}),
 				db()
 					.insert(schema.reviewComments)
@@ -335,7 +413,9 @@ async function insertThread(input: {
 						body: input.body,
 						authorUserId: input.authorUserId,
 						guestName: input.guestName ?? null,
-						guestEmail: input.guestEmail ?? null
+						guestEmail: input.guestEmail ?? null,
+						attachments: input.attachments ?? [],
+						mentions: input.mentions ?? []
 					})
 			]);
 			return { id, number: (row?.n ?? 0) + 1 };
@@ -355,13 +435,21 @@ export const createThread = command(
 		pageTitle: v.nullable(v.pipe(v.string(), v.maxLength(300))),
 		anchor: Anchor,
 		body: Body,
-		visibility: v.picklist(['public', 'internal'])
+		visibility: v.picklist(['public', 'internal']),
+		attachments: Attachments,
+		mentions: Mentions
 	}),
 	async (input) => {
 		const { user } = await requireReview(input.siteId);
 		const project = await projectOf(input.siteId, input.projectId);
 		if (project.archivedAt) error(400, 'This review is archived.');
-		const result = await insertThread({ ...input, authorUserId: user.id });
+		const result = await insertThread({
+			...input,
+			authorUserId: user.id,
+			round: project.round,
+			attachments: await attachmentsFor(project.id, input.attachments),
+			mentions: await mentionsFor(input.siteId, input.mentions)
+		});
 		await announce(input.projectId, user.id);
 		void listThreads({ siteId: input.siteId, projectId: input.projectId }).refresh();
 		return result;
@@ -386,15 +474,26 @@ export const replyToThread = command(
 		projectId: Id,
 		threadId: Id,
 		body: Body,
-		internal: v.optional(v.boolean(), false)
+		internal: v.optional(v.boolean(), false),
+		attachments: Attachments,
+		mentions: Mentions
 	}),
-	async ({ siteId, projectId, threadId, body, internal }) => {
+	async ({ siteId, projectId, threadId, body, internal, attachments, mentions }) => {
 		const { user } = await requireReview(siteId);
-		await projectOf(siteId, projectId);
+		const project = await projectOf(siteId, projectId);
+		if (project.archivedAt) error(400, 'This review is archived.');
 		await threadIn(projectId, threadId);
 		await db()
 			.insert(schema.reviewComments)
-			.values({ id: newId(), threadId, body, internal, authorUserId: user.id });
+			.values({
+				id: newId(),
+				threadId,
+				body,
+				internal,
+				authorUserId: user.id,
+				attachments: await attachmentsFor(projectId, attachments),
+				mentions: await mentionsFor(siteId, mentions)
+			});
 		await db()
 			.update(schema.reviewThreads)
 			.set({ updatedAt: new Date() })
@@ -410,12 +509,29 @@ export const updateThread = command(
 		projectId: Id,
 		threadId: Id,
 		status: v.optional(v.picklist(['open', 'in_progress', 'resolved'])),
-		visibility: v.optional(v.picklist(['public', 'internal']))
+		visibility: v.optional(v.picklist(['public', 'internal'])),
+		assigneeUserId: v.optional(v.nullable(Id)),
+		priority: v.optional(v.picklist(['none', 'low', 'medium', 'high', 'urgent'])),
+		dueAt: v.optional(v.nullable(v.pipe(v.string(), v.isoTimestamp()))),
+		labels: v.optional(v.pipe(v.array(Label), v.maxLength(10)))
 	}),
-	async ({ siteId, projectId, threadId, status, visibility }) => {
+	async ({
+		siteId,
+		projectId,
+		threadId,
+		status,
+		visibility,
+		assigneeUserId,
+		priority,
+		dueAt,
+		labels
+	}) => {
 		const { user } = await requireReview(siteId);
 		await projectOf(siteId, projectId);
 		await threadIn(projectId, threadId);
+		if (assigneeUserId && !(await mentionsFor(siteId, [assigneeUserId])).length) {
+			error(400, 'That person cannot use Review on this site.');
+		}
 		await db()
 			.update(schema.reviewThreads)
 			.set({
@@ -427,6 +543,10 @@ export const updateThread = command(
 						}
 					: {}),
 				...(visibility ? { visibility } : {}),
+				...(assigneeUserId !== undefined ? { assigneeUserId } : {}),
+				...(priority ? { priority } : {}),
+				...(dueAt !== undefined ? { dueAt: dueAt ? new Date(dueAt) : null } : {}),
+				...(labels ? { labels: [...new Set(labels)] } : {}),
 				updatedAt: new Date()
 			})
 			.where(eq(schema.reviewThreads.id, threadId));
@@ -446,6 +566,55 @@ export const deleteThread = command(
 		await db().delete(schema.reviewThreads).where(eq(schema.reviewThreads.id, threadId));
 		await announce(projectId, user.id);
 		void listThreads({ siteId, projectId }).refresh();
+	}
+);
+
+/** Closes the current round: resolved threads stay with it, open ones carry into the next. */
+export const closeRound = command(
+	v.object({
+		siteId: Id,
+		projectId: Id,
+		name: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(80)))
+	}),
+	async ({ siteId, projectId, name }) => {
+		const { user, canManage } = await requireReview(siteId);
+		if (!canManage) error(403, 'Only site managers and admins close rounds.');
+		const project = await projectOf(siteId, projectId);
+		if (project.archivedAt) error(400, 'This review is archived.');
+		const t = schema.reviewThreads;
+		await db().batch([
+			db()
+				.insert(schema.reviewRounds)
+				.values({
+					id: newId(),
+					projectId,
+					number: project.round,
+					name: name || null,
+					closedBy: user.id,
+					closedAt: new Date()
+				}),
+			db()
+				.update(schema.reviewProjects)
+				.set({ round: project.round + 1, updatedAt: new Date() })
+				.where(eq(schema.reviewProjects.id, projectId)),
+			db()
+				.update(t)
+				.set({ round: project.round + 1 })
+				.where(
+					and(eq(t.projectId, projectId), eq(t.round, project.round), ne(t.status, 'resolved'))
+				)
+		]);
+		await audit(db(), {
+			actorUserId: user.id,
+			action: 'review.round.close',
+			siteId,
+			target: projectId,
+			data: { round: project.round, name }
+		});
+		await announce(projectId, user.id);
+		void openProject({ siteId, projectId }).refresh();
+		void listThreads({ siteId, projectId }).refresh();
+		return { round: project.round + 1 };
 	}
 );
 
@@ -569,7 +738,8 @@ export const openLink = command(
 				startPath: start.pathname + start.search
 			},
 			canComment: link.canComment && !link.paused,
-			paused: link.paused
+			paused: link.paused,
+			round: project.round
 		};
 	}
 );
@@ -596,7 +766,8 @@ export const guestCreateThread = command(
 		pagePath: Path,
 		pageTitle: v.nullable(v.pipe(v.string(), v.maxLength(300))),
 		anchor: Anchor,
-		body: Body
+		body: Body,
+		attachments: Attachments
 	}),
 	async (input) => {
 		allowAnonymous();
@@ -610,7 +781,9 @@ export const guestCreateThread = command(
 			visibility: 'public',
 			authorUserId: null,
 			guestName: input.name,
-			guestEmail: input.email || null
+			guestEmail: input.email || null,
+			round: project.round,
+			attachments: await attachmentsFor(project.id, input.attachments)
 		});
 		await announce(project.id, null);
 		void guestThreads({ token: input.token, canvas: input.canvas }).refresh();
@@ -619,15 +792,22 @@ export const guestCreateThread = command(
 );
 
 export const guestReply = command(
-	v.object({ ...GuestAuth, ...Guest, threadId: Id, body: Body }),
-	async ({ token, canvas, name, email, threadId, body }) => {
+	v.object({ ...GuestAuth, ...Guest, threadId: Id, body: Body, attachments: Attachments }),
+	async ({ token, canvas, name, email, threadId, body, attachments }) => {
 		allowAnonymous();
 		const { project } = await requireGuestWrite(token, canvas);
 		const thread = await threadIn(project.id, threadId);
 		if (thread.visibility !== 'public') error(404, 'Thread not found.');
 		await db()
 			.insert(schema.reviewComments)
-			.values({ id: newId(), threadId, body, guestName: name, guestEmail: email || null });
+			.values({
+				id: newId(),
+				threadId,
+				body,
+				guestName: name,
+				guestEmail: email || null,
+				attachments: await attachmentsFor(project.id, attachments)
+			});
 		await db()
 			.update(schema.reviewThreads)
 			.set({ updatedAt: new Date() })

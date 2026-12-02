@@ -78,7 +78,28 @@ document.addEventListener('click',function(e){if(mode==='comment')return;var a=e
 document.addEventListener('submit',function(e){e.preventDefault();e.stopPropagation();send({type:'blocked',what:'form'})},true);
 function under(e){var el=document.elementFromPoint(e.clientX,e.clientY);if(!el||el.closest('[data-hitchflow-ui]'))return null;return el}
 document.addEventListener('mousemove',function(e){if(mode!=='comment'||!box)return;var el=under(e);if(!el){box.style.display='none';return}var r=el.getBoundingClientRect();box.style.display='block';box.style.left=r.left+'px';box.style.top=r.top+'px';box.style.width=r.width+'px';box.style.height=r.height+'px'},true);
-document.addEventListener('click',function(e){if(mode!=='comment')return;var el=under(e);if(!el)return;e.preventDefault();e.stopPropagation();if(box)box.style.display='none';send({type:'place',anchor:anchorFor(el,e.clientX,e.clientY),path:realPath(),title:document.title})},true);
+/* Screenshots: the viewport as it looks now, with a marker where the pin goes. */
+var libWait=[],shotSeq=0;
+function loadLib(cb){if(window.modernScreenshot)return cb(window.modernScreenshot);libWait.push(cb);if(libWait.length>1)return;
+  var done=function(){var w=libWait;libWait=[];w.forEach(function(f){f(window.modernScreenshot||null)})};
+  var sc=document.createElement('script');sc.src=location.origin+'/api/review-capture';sc.setAttribute('data-hitchflow-ui','');sc.onload=done;sc.onerror=done;(document.head||document.documentElement).appendChild(sc)}
+/* The library reads browser-default styles from a helper iframe; in this sandboxed page that iframe
+   would be cross-origin, so it gets a hidden shadow root with the same defaults instead. */
+function defaultsBox(){var host=document.createElement('div');host.setAttribute('data-hitchflow-ui','');
+  host.style.cssText='all:initial;position:fixed;left:-99999px;top:0;width:1000px;visibility:hidden;pointer-events:none';
+  document.documentElement.appendChild(host);var body=document.createElement('div');host.attachShadow({mode:'open'}).appendChild(body);
+  return{contentWindow:{document:{createElement:function(n){return document.createElement(n)},createElementNS:function(ns,n){return document.createElementNS(ns,n)},body:body},getComputedStyle:function(el,p){return getComputedStyle(el,p)}},remove:function(){host.remove()}}}
+function capture(x,y,id){var w=innerWidth,h=innerHeight,sx=scrollX,sy=scrollY,scale=Math.min(1,1280/Math.max(1,w));
+  loadLib(function(ms){if(!ms)return send({type:'shot',id:id,error:'unavailable'});
+    ms.createContext(document.documentElement,{scale:scale,timeout:8000,backgroundColor:'#ffffff',filter:function(n){return!(n.nodeType===1&&n.hasAttribute&&n.hasAttribute('data-hitchflow-ui'))}})
+    .then(function(ctx){ctx.sandbox=defaultsBox();var end=function(){try{ms.destroyContext(ctx)}catch(e){}};
+      return ms.domToCanvas(ctx).then(function(c){end();return c},function(err){end();throw err})})
+    .then(function(full){var c=document.createElement('canvas');c.width=Math.round(w*scale);c.height=Math.round(h*scale);var ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
+      ctx.drawImage(full,sx*scale,sy*scale,w*scale,h*scale,0,0,c.width,c.height);
+      ctx.beginPath();ctx.arc(x*scale,y*scale,9,0,Math.PI*2);ctx.fillStyle='rgba(225,29,72,.92)';ctx.fill();ctx.lineWidth=3;ctx.strokeStyle='#fff';ctx.stroke();
+      c.toBlob(function(b){send(b?{type:'shot',id:id,blob:b}:{type:'shot',id:id,error:'empty'})},'image/jpeg',0.82)})
+    .catch(function(err){send({type:'shot',id:id,error:String(err&&err.message||err)})})})}
+document.addEventListener('click',function(e){if(mode!=='comment')return;var el=under(e);if(!el)return;e.preventDefault();e.stopPropagation();if(box)box.style.display='none';var id=++shotSeq;send({type:'place',anchor:anchorFor(el,e.clientX,e.clientY),path:realPath(),title:document.title,shot:id});setTimeout(function(){capture(e.clientX,e.clientY,id)},30)},true);
 addEventListener('message',function(e){if(e.source!==parent||!e.data||e.data.source!=='hitchflow-app')return;var m=e.data;
   if(m.type==='mode'){mode=m.mode;if(box)box.style.display='none';document.documentElement.style.cursor=mode==='comment'?'crosshair':''}
   else if(m.type==='pins'){pins=m.pins||[];render()}

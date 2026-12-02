@@ -29,6 +29,7 @@ import IconDeviceFloppy from '@tabler/icons-svelte/icons/device-floppy';
 import IconDeviceMobile from '@tabler/icons-svelte/icons/device-mobile';
 import IconDeviceTablet from '@tabler/icons-svelte/icons/device-tablet';
 import IconDots from '@tabler/icons-svelte/icons/dots';
+import IconDownload from '@tabler/icons-svelte/icons/download';
 import IconExternalLink from '@tabler/icons-svelte/icons/external-link';
 import IconEye from '@tabler/icons-svelte/icons/eye';
 import IconEyeClosed from '@tabler/icons-svelte/icons/eye-closed';
@@ -104,6 +105,7 @@ export default {
 	ClockIcon: IconClock,
 	CopyIcon: IconCopy,
 	DatabaseIcon: IconDatabase,
+	DownloadIcon: IconDownload,
 	ExternalLinkIcon: IconExternalLink,
 	EyeIcon: IconEye,
 	EyeOffIcon: IconEyeClosed,

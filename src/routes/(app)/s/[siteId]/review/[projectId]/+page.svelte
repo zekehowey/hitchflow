@@ -6,13 +6,19 @@
 	import Icon from '#lib/components/icon.svelte';
 	import PageHeader from '#lib/components/app/page-header.svelte';
 	import ReviewCanvas from '#lib/components/review/review-canvas.svelte';
-	import type { NewThread, ThreadStatus } from '#lib/review/types.js';
+	import type { CommentExtras, NewThread, ThreadPatch } from '#lib/review/types.js';
+	import { uploadAttachment, uploadScreenshot } from '#lib/review/upload.js';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
+	import * as Field from '#lib/components/ui/field/index.js';
+	import { Badge } from '#lib/components/ui/badge/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
 	import ShareLinks from '#lib/components/review/share-links.svelte';
 	import { errorMessage } from '#lib/errors.js';
 	import { RealtimeConnection, live } from '#lib/realtime/connection.svelte.js';
 	import { topics } from '#lib/realtime/protocol.js';
 	import {
 		archiveProject,
+		closeRound,
 		createThread,
 		deleteThread,
 		listThreads,
@@ -40,13 +46,28 @@
 	);
 
 	const create = (input: NewThread) => createThread({ siteId, projectId, ...input });
-	const reply = (threadId: string, body: string, internal: boolean) =>
-		replyToThread({ siteId, projectId, threadId, body, internal });
-	const setStatus = (threadId: string, status: ThreadStatus) =>
-		updateThread({ siteId, projectId, threadId, status });
-	const setVisibility = (threadId: string, visibility: 'public' | 'internal') =>
-		updateThread({ siteId, projectId, threadId, visibility });
+	const reply = (threadId: string, body: string, internal: boolean, extras: CommentExtras) =>
+		replyToThread({ siteId, projectId, threadId, body, internal, ...extras });
+	const update = (threadId: string, patch: ThreadPatch) =>
+		updateThread({ siteId, projectId, threadId, ...patch });
 	const remove = (threadId: string) => deleteThread({ siteId, projectId, threadId });
+	const upload = (file: File) => uploadAttachment({ projectId }, file);
+	const uploadShot = (threadId: string, image: Blob) =>
+		uploadScreenshot({ projectId }, threadId, image);
+
+	let roundOpen = $state(false);
+	let roundName = $state('');
+	async function finishRound(event: SubmitEvent) {
+		event.preventDefault();
+		try {
+			const { round } = await closeRound({ siteId, projectId, name: roundName || undefined });
+			roundOpen = false;
+			roundName = '';
+			toast.success(`Round ${round} started. Open comments came along.`);
+		} catch (e) {
+			toast.error(errorMessage(e));
+		}
+	}
 
 	let shareOpen = $state(false);
 	const p = $derived(project.current);
@@ -69,6 +90,17 @@
 		crumbs={[{ label: 'Review', href: `/s/${siteId}/review` }]}
 	>
 		{#snippet actions()}
+			{#if p}
+				<Badge variant="outline" class="hidden sm:inline-flex">Round {p.round}</Badge>
+				<Button size="sm" variant="ghost" href="/s/{siteId}/review/{projectId}/inbox">
+					<Icon name="InboxIcon" /><span class="hidden sm:inline">Inbox</span>
+				</Button>
+			{/if}
+			{#if p?.canManage && !p.project.archived}
+				<Button size="sm" variant="ghost" onclick={() => (roundOpen = true)}>
+					<Icon name="RotateCcwIcon" /><span class="hidden sm:inline">Close round</span>
+				</Button>
+			{/if}
 			{#if p?.canManage}
 				<Button size="sm" variant="ghost" onclick={toggleArchive}>
 					<Icon name={p.project.archived ? 'ArchiveRestoreIcon' : 'ArchiveIcon'} />
@@ -101,10 +133,15 @@
 				team
 				canComment={p.canComment}
 				canDelete={p.canManage}
+				people={p.people}
+				round={p.round}
+				rounds={p.rounds}
+				initialThread={page.url.searchParams.get('thread')}
+				{upload}
+				{uploadShot}
 				{create}
 				{reply}
-				{setStatus}
-				{setVisibility}
+				{update}
 				{remove}
 			/>
 		{/key}
@@ -114,3 +151,31 @@
 {#if p?.canManage}
 	<ShareLinks bind:open={shareOpen} {siteId} {projectId} />
 {/if}
+
+<Dialog.Root bind:open={roundOpen}>
+	<Dialog.Content>
+		<Dialog.Header>
+			<Dialog.Title>Close round {p?.round}</Dialog.Title>
+			<Dialog.Description>
+				Resolved comments stay with this round. Open ones move to round {(p?.round ?? 0) + 1}, so
+				the next pass starts clean.
+			</Dialog.Description>
+		</Dialog.Header>
+		<form onsubmit={finishRound}>
+			<Field.Group>
+				<Field.Field>
+					<Field.Label for="round-name">Name (optional)</Field.Label>
+					<Input
+						id="round-name"
+						bind:value={roundName}
+						placeholder="e.g. First draft"
+						maxlength={80}
+					/>
+				</Field.Field>
+				<Dialog.Footer>
+					<Button type="submit">Close round</Button>
+				</Dialog.Footer>
+			</Field.Group>
+		</form>
+	</Dialog.Content>
+</Dialog.Root>
