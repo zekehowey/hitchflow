@@ -3,7 +3,15 @@
 import { and, eq } from 'drizzle-orm';
 import { schema, type Db } from '../db';
 import { itemScopeSql } from '../permissions';
-import { canCms, collectionRule, fieldMode, type Policy } from '../../permissions/policy';
+import {
+	canCms,
+	collectionRule,
+	editScope,
+	grantsFor,
+	itemFieldModes,
+	itemInScope,
+	type Policy
+} from '../../permissions/policy';
 import type { CmsField } from '../../cms/types';
 
 export interface CmsPageMatch {
@@ -151,7 +159,7 @@ export async function suggestionTarget(
 			.where(eq(schema.wfCollections.id, match.collectionId))
 			.get(),
 		db
-			.select({ fieldData: schema.wfItems.fieldData })
+			.select({ fieldData: schema.wfItems.fieldData, createdBy: schema.wfItems.createdBy })
 			.from(schema.wfItems)
 			.where(
 				and(
@@ -163,13 +171,27 @@ export async function suggestionTarget(
 			.get()
 	]);
 	if (!collection || !item) return { match, location: null };
-	const rule = collectionRule(policy, match.collectionId);
+	// With several roles: the fields and the way changes land (live, draft, approval) of those
+	// that reach this item, as saving it would.
+	const modes = itemFieldModes(
+		policy,
+		match.collectionId,
+		collection.fields.map((f) => f.slug),
+		item,
+		userId
+	);
 	const location = locateText(
 		collection.fields,
 		item.fieldData,
-		(slug) => fieldMode(rule, slug),
+		(slug) => modes[slug],
 		before,
 		after
 	);
+	const way = grantsFor(policy, match.collectionId).find(
+		(p) =>
+			canCms(p, 'edit', match.collectionId).ok &&
+			itemInScope(editScope(collectionRule(p, match.collectionId)), item, userId)
+	);
+	const rule = collectionRule(way ?? policy, match.collectionId);
 	return { match, location, writeMode: rule.writeMode };
 }

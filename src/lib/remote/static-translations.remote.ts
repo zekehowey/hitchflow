@@ -60,11 +60,24 @@ async function secondary(site: SiteAccess['site'], tag: string) {
 	return { locale, locales };
 }
 
+/** Whether a role may translate pages and components in a language (Viewers see them only). */
+const mayTranslate = (policy: Policy, tag: string) =>
+	policy.editPages && canWriteLocale(policy, tag);
+
+/** As requirePages, for saving a translation: the role must change pages, in that language. */
+async function requireTranslator(siteId: string, tag: string) {
+	const access = await requirePages(siteId);
+	if (!access.policy.editPages) error(403, 'Your role can see pages but not change them.');
+	const locale = await requireLocale(access, { tag });
+	if (!locale || locale.primary) error(404, 'That language is not on this site.');
+	return { access, locale };
+}
+
 const describe = (policy: Policy, locale: SiteLocale) => ({
 	tag: locale.tag,
 	displayName: locale.displayName,
 	subdirectory: locale.subdirectory,
-	canEdit: canWriteLocale(policy, locale.tag)
+	canEdit: mayTranslate(policy, locale.tag)
 });
 
 /** The settings a translation can change, from a page's view. */
@@ -181,7 +194,7 @@ export const pageTranslation = query(
 		}
 		const view = pageView(primary);
 		const names = await componentNames(client, site.webflowSiteId);
-		const canEdit = canWriteLocale(policy, locale.tag);
+		const canEdit = mayTranslate(policy, locale.tag);
 		return {
 			page: {
 				id: view.id,
@@ -202,7 +215,11 @@ export const pageTranslation = query(
 				site.domainsCache?.[0]?.url ?? (site.shortName ? `${site.shortName}.webflow.io` : null),
 			rights: {
 				edit: canEdit,
-				why: canEdit ? null : `Your role can't change content in ${locale.displayName}.`
+				why: canEdit
+					? null
+					: policy.editPages
+						? `Your role can't change content in ${locale.displayName}.`
+						: 'Your role can see pages but not change them.'
 			}
 		};
 	}
@@ -220,9 +237,7 @@ export const savePageTranslation = command(
 		force: v.optional(v.array(v.string()), [])
 	}),
 	async (input) => {
-		const access = await requirePages(input.siteId);
-		const locale = await requireLocale(access, { tag: input.locale });
-		if (!locale || locale.primary) error(404, 'That language is not on this site.');
+		const { access, locale } = await requireTranslator(input.siteId, input.locale);
 		refuseUnsafe(input.strings);
 		const client = await clientForSite(access.site);
 		const force = new Set(input.force);
@@ -313,7 +328,7 @@ export const componentTranslation = query(
 			explainPages(e, 'component');
 		}
 		const names = Object.fromEntries(list.map((c) => [c.id, c.name ?? 'Component']));
-		const canEdit = canWriteLocale(policy, locale.tag);
+		const canEdit = mayTranslate(policy, locale.tag);
 		return {
 			component: { id: componentId, name: names[componentId] ?? 'Component' },
 			strings: [
@@ -328,7 +343,11 @@ export const componentTranslation = query(
 			primaryLanguage: locales.find((x) => x.primary)?.displayName ?? 'Primary',
 			rights: {
 				edit: canEdit,
-				why: canEdit ? null : `Your role can't change content in ${locale.displayName}.`
+				why: canEdit
+					? null
+					: policy.editPages
+						? `Your role can't change content in ${locale.displayName}.`
+						: 'Your role can see pages but not change them.'
 			}
 		};
 	}
@@ -344,9 +363,7 @@ export const saveComponentTranslation = command(
 		force: v.optional(v.array(v.string()), [])
 	}),
 	async (input) => {
-		const access = await requirePages(input.siteId);
-		const locale = await requireLocale(access, { tag: input.locale });
-		if (!locale || locale.primary) error(404, 'That language is not on this site.');
+		const { access, locale } = await requireTranslator(input.siteId, input.locale);
 		refuseUnsafe(input.strings);
 		const client = await clientForSite(access.site);
 		const wf = access.site.webflowSiteId;

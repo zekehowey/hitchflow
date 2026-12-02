@@ -15,7 +15,18 @@ import { clientForSite } from '#lib/server/webflow/access.js';
 import { itemScopeSql } from '#lib/server/permissions.js';
 import { refreshItems } from '#lib/server/cms/sync.js';
 import { explain, stripHidden, visibleCollection } from '#lib/server/cms/guard.js';
-import { canCms, canWriteLocale, collectionRule, type Policy } from '#lib/permissions/policy.js';
+import {
+	anyLocales,
+	canCms,
+	canWriteLocale,
+	cmsPolicy,
+	collectionRule,
+	editScope,
+	grantsFor,
+	itemFieldModes,
+	itemInScope,
+	type Policy
+} from '#lib/permissions/policy.js';
 import {
 	isTranslatable,
 	translationState,
@@ -70,7 +81,7 @@ async function secondary(site: Parameters<typeof findLocale>[0], tag: string) {
 export const siteLanguages = query(Id, async (siteId) => {
 	const { policy, site } = await requireSite(siteId);
 	const locales = await languagesOf(site);
-	return { locales: locales.map((locale) => describe(policy, locale)) };
+	return { locales: locales.map((locale) => describe(anyLocales(policy), locale)) };
 });
 
 /** Per collection and language: how many items are translated, partly, not at all, or behind. */
@@ -141,7 +152,7 @@ export const translationOverview = query(Id, async (siteId) => {
 		outdated: 0
 	});
 	return {
-		languages: languages.map((locale) => describe(policy, locale)),
+		languages: languages.map((locale) => describe(anyLocales(policy), locale)),
 		primary: all.find((x) => x.primary)?.displayName ?? null,
 		modules: { cms: policy.modules.cms, pages: policy.modules.pages },
 		collections: collections.map((c) => ({
@@ -221,7 +232,7 @@ export const translationItems = query(
 		]);
 		return {
 			collection: { id: collection.id, displayName: collection.displayName },
-			language: describe(policy, locale),
+			language: describe(cmsPolicy(policy, collectionId), locale),
 			items: rows.map((r) => ({
 				id: r.id,
 				name: r.name,
@@ -248,11 +259,7 @@ export const getTranslation = query(
 	v.object({ siteId: Id, collectionId: Id, itemId: Id, locale: Tag }),
 	async ({ siteId, collectionId, itemId, locale: tag }) => {
 		const { user, policy, site } = await requireSite(siteId);
-		const { collection, fields, modes, rule } = await visibleCollection(
-			policy,
-			siteId,
-			collectionId
-		);
+		const { collection, rule } = await visibleCollection(policy, siteId, collectionId);
 		const { locale, locales } = await secondary(site, tag);
 		const scope = itemScopeSql(rule, user.id);
 		const primary = await db()
@@ -261,6 +268,23 @@ export const getTranslation = query(
 			.where(and(eq(p.collectionId, collectionId), eq(p.id, itemId), eq(p.localeId, ''), scope))
 			.get();
 		if (!primary) error(404, 'Item not found. It may have been deleted in Webflow.');
+		const modes = itemFieldModes(
+			policy,
+			collectionId,
+			collection.fields.map((f) => f.slug),
+			primary,
+			user.id
+		);
+		const fields = collection.fields.filter((f) => modes[f.slug] !== 'hidden');
+		// The roles that may change this item in this language (saving checks the same).
+		const ways = grantsFor(policy, collectionId).filter(
+			(w) =>
+				itemInScope(editScope(collectionRule(w, collectionId)), primary, user.id) &&
+				canWriteLocale(w, locale.tag)
+		);
+		const editing = ways.find((w) => canCms(w, 'edit', collectionId).ok);
+		const publishing = ways.find((w) => canCms(w, 'publish', collectionId).ok);
+		const languages = cmsPolicy(policy, collectionId);
 		const local = await db()
 			.select()
 			.from(p)
@@ -287,7 +311,8 @@ export const getTranslation = query(
 				: []
 		).filter((r) => canCms(policy, 'view', r.collectionId).ok);
 
-		const mayChange = canWriteLocale(policy, locale.tag);
+		const mayChange = canWriteLocale(languages, locale.tag);
+		const writing = editing ? collectionRule(editing, collectionId) : rule;
 		return {
 			collection: {
 				id: collection.id,
@@ -296,9 +321,9 @@ export const getTranslation = query(
 				fields: fields.map((f) => ({ ...f, translatable: isTranslatable(f) }))
 			},
 			modes,
-			richText: rule.richText,
-			language: describe(policy, locale),
-			languages: secondaryLocales(locales).map((x) => describe(policy, x)),
+			richText: writing.richText,
+			language: describe(languages, locale),
+			languages: secondaryLocales(locales).map((x) => describe(languages, x)),
 			primaryLanguage: locales.find((x) => x.primary)?.displayName ?? 'Primary',
 			primary: {
 				name: primary.name,
@@ -325,11 +350,16 @@ export const getTranslation = query(
 				refs.map((r) => [r.id, { name: r.name, collectionId: r.collectionId }])
 			),
 			rights: {
-				edit: mayChange && canCms(policy, 'edit', collectionId).ok,
-				publish:
-					mayChange && canCms(policy, 'publish', collectionId).ok && rule.writeMode === 'direct',
-				writeMode: rule.writeMode,
-				why: mayChange ? null : `Your role can't change content in ${locale.displayName}.`
+				edit: !!editing,
+				publish: !!publishing,
+				writeMode: writing.writeMode,
+				why: editing
+					? null
+					: !canCms(policy, 'edit', collectionId).ok
+						? canCms(policy, 'edit', collectionId, collection.displayName).reason
+						: !mayChange
+							? `Your role can't change content in ${locale.displayName}.`
+							: 'Your role can only change some items here, and not this one.'
 			}
 		};
 	}

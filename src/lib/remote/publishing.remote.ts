@@ -10,11 +10,11 @@ import { schema } from '#lib/server/db/index.js';
 import { requireSite } from '#lib/server/guard.js';
 import { audit } from '#lib/server/audit.js';
 import { publish } from '#lib/server/realtime.js';
-import { itemScopeSql } from '#lib/server/permissions.js';
+import { writer } from '#lib/server/cms/guard.js';
 import { clientForSite } from '#lib/server/webflow/access.js';
 import { WebflowApiError } from '#lib/server/webflow/client.js';
 import { topics } from '#lib/realtime/protocol.js';
-import { canCms, collectionRule } from '#lib/permissions/policy.js';
+import { canCms } from '#lib/permissions/policy.js';
 
 const db = () => getRequestEvent().locals.db;
 const Id = v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]{8,64}$/));
@@ -177,32 +177,13 @@ export const scheduleItems = command(
 		at: v.pipe(v.string(), v.isoTimestamp())
 	}),
 	async ({ siteId, collectionId, itemIds, at }) => {
-		const { policy, user } = await requireSite(siteId);
-		const collection = await db()
-			.select()
-			.from(schema.wfCollections)
-			.where(
-				and(eq(schema.wfCollections.id, collectionId), eq(schema.wfCollections.siteId, siteId))
-			)
-			.get();
-		if (!collection) error(404, 'Collection not found.');
-		const decision = canCms(policy, 'publish', collectionId, collection.displayName);
-		if (!decision.ok) error(403, decision.reason);
-		const scope = itemScopeSql(collectionRule(policy, collectionId), user.id);
+		// Publishing puts the primary language live, through one role that may publish every item.
+		const { user, collection } = await writer(siteId, collectionId, 'publish', {}, { itemIds });
 		const t = schema.wfItems;
 		const rows = await db()
 			.select({ id: t.id, name: t.name })
 			.from(t)
-			.where(
-				and(
-					eq(t.collectionId, collectionId),
-					eq(t.localeId, ''),
-					inArray(t.id, itemIds),
-					...(scope ? [scope] : [])
-				)
-			);
-		if (rows.length !== new Set(itemIds).size)
-			error(403, 'Your role can only publish some of these items.');
+			.where(and(eq(t.collectionId, collectionId), eq(t.localeId, ''), inArray(t.id, itemIds)));
 		if (new Date(at).getTime() < Date.now()) error(400, 'Choose a time in the future.');
 		const label =
 			rows.length === 1

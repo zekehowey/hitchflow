@@ -12,21 +12,19 @@ import * as v from 'valibot';
 import { canCms, richTextViolations, type CollectionRule } from '#lib/permissions/policy.js';
 import { itemScopeSql } from '#lib/server/permissions.js';
 import { schema } from '#lib/server/db/index.js';
-import { requireLocale } from '#lib/server/locale-guard.js';
 import { requireSite } from '#lib/server/guard.js';
 import { audit } from '#lib/server/audit.js';
 import { recordRevision } from '#lib/server/cms/history.js';
 import { createItems, updateItems } from '#lib/server/cms/write.js';
-import { clientForSite } from '#lib/server/webflow/access.js';
 import { WebflowApiError } from '#lib/server/webflow/client.js';
 import {
 	STATUSES,
 	announce,
-	checkFields,
 	explain,
 	statusWhere,
 	visibleCollection,
-	webflowSaid
+	webflowSaid,
+	writer
 } from '#lib/server/cms/guard.js';
 import {
 	ID_COLUMN,
@@ -223,26 +221,21 @@ function richTextCheck(rule: CollectionRule) {
 
 /** Checks the person may import these columns and loads what planning the rows needs. */
 async function requireImport(input: ImportInput) {
-	const access = await requireSite(input.siteId);
-	const { policy, user } = access;
-	const { collection, rule, modes } = await visibleCollection(
-		policy,
-		input.siteId,
-		input.collectionId
-	);
-	if (rule.writeMode === 'approval') {
-		error(403, 'Changes to this collection need approval, so your role can’t import into it.');
-	}
-	const canCreate = canCms(policy, 'create', input.collectionId).ok;
-	const canEdit = canCms(policy, 'edit', input.collectionId).ok;
-	if (!canCreate && !canEdit) error(403, 'Your role can’t add or edit items in this collection.');
-	// Imports write the primary language.
-	await requireLocale(access);
-
 	const columns = input.columns as ImportColumn[];
 	const mapped = columns.filter((c): c is string => !!c && c !== ID_COLUMN);
 	if (new Set(mapped).size !== mapped.length) error(400, 'Two columns go to the same field.');
-	checkFields(collection.fields, modes, Object.fromEntries(mapped.map((slug) => [slug, null])));
+	// Through one role that changes items directly, in the primary language, with every column's
+	// field; its rule (items, creating, limits, rich text, drafts) applies to the whole import.
+	const access = await writer(
+		input.siteId,
+		input.collectionId,
+		'edit',
+		{},
+		{ fieldData: Object.fromEntries(mapped.map((slug) => [slug, null])), direct: true }
+	);
+	const { collection, rule, user, policy } = access;
+	const canCreate = canCms(access.way, 'create', input.collectionId).ok;
+	const canEdit = true;
 	const fields = collection.fields.filter((f) => mapped.includes(f.slug));
 	for (const field of fields) {
 		if (!importable(field)) error(400, `${field.displayName} can’t be imported.`);
@@ -257,7 +250,7 @@ async function requireImport(input: ImportInput) {
 	const keys = input.rows.map((r) => rowKeys(columns, r.cells));
 	const ids = [...new Set(keys.map((k) => k.id).filter((id) => /^[A-Za-z0-9_-]{8,64}$/.test(id)))];
 	const slugs = [...new Set(keys.map((k) => k.slug).filter(Boolean))];
-	const scope = itemScopeSql(rule, user.id);
+	const scope = itemScopeSql(rule, user.id, 'edit');
 	const found = await db()
 		.select({
 			id: t.id,
@@ -381,8 +374,7 @@ export const runImport = command(
 	v.object({ ...importInput(100).entries, draft: v.boolean() }),
 	async (input) => {
 		const { access, collection, rule, plans } = await requireImport(input);
-		const { user, site } = access;
-		const client = await clientForSite(site);
+		const { user, site, client } = access;
 		const { db } = getRequestEvent().locals;
 		const isDraft = rule.writeMode === 'direct' ? input.draft : true;
 		const outcomes = new Map<number, ImportOutcome>();
