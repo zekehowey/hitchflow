@@ -40,7 +40,15 @@
 					...(current.can.publishSite
 						? [{ title: 'Publish', href: `/s/${current.id}/publish`, icon: 'SendIcon' } as NavItem]
 						: []),
-					{ title: 'Pages & SEO', icon: 'FileTextIcon', soon: 'Phase 5' },
+					...(current.can.modules.pages
+						? [
+								{
+									title: 'Pages & SEO',
+									href: `/s/${current.id}/pages`,
+									icon: 'FileTextIcon'
+								} as NavItem
+							]
+						: []),
 					{ title: 'Assets', icon: 'ImageIcon', soon: 'Phase 2' },
 					{ title: 'Forms', icon: 'InboxIcon', soon: 'Phase 5' },
 					...(current.can.modules.review
